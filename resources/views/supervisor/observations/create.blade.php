@@ -6,29 +6,62 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Schedule Observation – InternTrack</title>
+    <link rel="icon" href="{{ asset('images/CTE.jpg') }}">
     @vite(['resources/css/app.css', 'resources/js/app.js'])
     <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.x.x/dist/cdn.min.js"></script>
 </head>
 
+@php
+    $inputClass = 'w-full px-3.5 py-2.5 rounded-xl border-2 border-slate-200 bg-white text-sm text-slate-700 outline-none transition-all duration-200 focus:ring-2 focus:ring-blue-300 focus:border-blue-400 disabled:bg-slate-50 disabled:text-slate-400';
+    $labelClass = 'block text-xs font-bold uppercase tracking-widest text-slate-400 mb-1.5';
+@endphp
+
 <body class="min-h-screen bg-slate-50 text-slate-900 antialiased">
 
-{{-- ══ NAV ══ --}}
 <x-supervisor-nav />
 
-<main class="max-w-screen-xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-6">
+<main class="max-w-screen-xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-6"
+      x-data="{
+          students: {{ \Illuminate\Support\Js::from($students) }},
+          stage: {{ \Illuminate\Support\Js::from((string) old('stage', '')) }},
+          major: {{ \Illuminate\Support\Js::from((string) old('major', '')) }},
+          block: {{ \Illuminate\Support\Js::from((string) old('block', '')) }},
+          selected: {{ \Illuminate\Support\Js::from(array_map('strval', (array) old('student_ids', []))) }},
 
-    {{-- ── Page Header ── --}}
-    <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-        <div>
-            <p class="text-[11px] font-bold tracking-[0.2em] uppercase text-blue-500 mb-0.5">Supervisor</p>
-            <h1 class="text-2xl font-extrabold text-slate-800 leading-tight">Schedule Observation</h1>
-            <p class="text-sm text-slate-400 mt-0.5">Set an observation schedule for one of your assigned students</p>
-        </div>
+          init() {
+              this.$watch('stage', () => { this.major = ''; this.block = ''; this.selected = []; });
+              this.$watch('major', () => { this.block = ''; this.selected = []; });
+              this.$watch('block', () => { this.selected = []; });
+          },
 
-       
+          get isInternship() { return this.stage === 'Internship'; },
+
+          get majors() {
+              return [...new Set(this.students.filter(s => s.stage === this.stage).map(s => s.major))].sort();
+          },
+          get blocks() {
+              return [...new Set(this.students
+                  .filter(s => s.stage === this.stage && s.major === this.major)
+                  .map(s => s.block))].sort();
+          },
+          get list() {
+              if (!this.stage || !this.major || this.block === null) return [];
+              return this.students.filter(s => s.stage === this.stage && s.major === this.major && s.block === this.block);
+          },
+          get selectable() { return this.list.filter(s => !s.already_scheduled); },
+          get allSelected() { return this.selectable.length > 0 && this.selected.length === this.selectable.length; },
+
+          selectAll() { this.selected = this.selectable.map(s => String(s.id)); },
+          clearAll()  { this.selected = []; },
+          blockLabel(b) { return b === '' ? 'No block' : 'Block ' + b; }
+      }">
+
+    <div>
+        <p class="text-[11px] font-bold tracking-[0.2em] uppercase text-blue-500 mb-0.5">Supervisor</p>
+        <h1 class="text-2xl font-extrabold text-slate-800 leading-tight">Schedule Observation</h1>
+        <p class="text-sm text-slate-400 mt-0.5">Schedule a whole block at once: pick the stage, program and block, then check the students</p>
     </div>
 
-    {{-- ── Validation Errors ── --}}
     @if ($errors->any())
         <div class="px-4 py-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-600 text-sm">
             <p class="font-semibold mb-1">Please fix the following:</p>
@@ -40,103 +73,148 @@
         </div>
     @endif
 
-    {{-- ── Form Card ── --}}
-    <div class="bg-white rounded-2xl border border-slate-100 shadow-sm shadow-blue-50 px-6 py-6 max-w-2xl">
+    <div class="bg-white rounded-2xl border border-slate-100 shadow-sm shadow-blue-50 px-6 py-6 max-w-3xl">
 
+        @if ($students->isEmpty())
+            <div class="px-4 py-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-700 text-sm">
+                You have no active assigned students to schedule an observation for.
+            </div>
+        @else
         <form method="POST" action="{{ route('supervisor.observations.store') }}" class="space-y-5">
             @csrf
 
-            {{-- Student --}}
-            <div>
-                <label for="student_id" class="block text-xs font-bold uppercase tracking-widest text-slate-400 mb-1.5">
-                    Student
-                </label>
-
-                @if ($students->isEmpty())
-                    <div class="px-4 py-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-700 text-sm">
-                        You have no active assigned students to schedule an observation for.
-                    </div>
-                @else
-                    <select name="student_id" id="student_id" required
-                            class="w-full px-3.5 py-2.5 rounded-xl border-2 border-slate-200 bg-white text-sm text-slate-700
-                                   outline-none transition-all duration-200 focus:ring-2 focus:ring-blue-300 focus:border-blue-400">
-                        <option value="" disabled {{ old('student_id') ? '' : 'selected' }}>Select a student…</option>
-                        @foreach ($students as $student)
-                            <option value="{{ $student['id'] }}" {{ (string) old('student_id') === (string) $student['id'] ? 'selected' : '' }}>
-                                {{ $student['name'] }} — {{ $student['student_number'] }}
-                                @if ($student['school'])
-                                    ({{ $student['school'] }})
-                                @endif
-                            </option>
-                        @endforeach
+            {{-- Stage / Program / Block --}}
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-5">
+                <div>
+                    <label for="stage" class="{{ $labelClass }}">Stage</label>
+                    <select name="stage" id="stage" required x-model="stage" class="{{ $inputClass }}">
+                        <option value="" disabled>Select stage…</option>
+                        <option value="Field Study">Field Study (Visit)</option>
+                        <option value="Internship">Internship (Final observation)</option>
                     </select>
-                @endif
+                </div>
+
+                <div>
+                    <label for="major" class="{{ $labelClass }}">Program</label>
+                    <select name="major" id="major" required x-model="major" :disabled="!stage" class="{{ $inputClass }}">
+                        <option value="" disabled>Select program…</option>
+                        <template x-for="m in majors" :key="m">
+                            <option :value="m" x-text="m" :selected="m === major"></option>
+                        </template>
+                    </select>
+                </div>
+
+                <div>
+                    <label for="block" class="{{ $labelClass }}">Block</label>
+                    <select name="block" id="block" x-model="block" :disabled="!major" class="{{ $inputClass }}">
+                        <option value="" disabled x-show="false"></option>
+                        <template x-for="b in blocks" :key="b">
+                            <option :value="b" x-text="blockLabel(b)" :selected="b === block"></option>
+                        </template>
+                    </select>
+                </div>
+            </div>
+
+            <p x-show="isInternship" x-cloak class="text-[11px] text-indigo-600 font-semibold">
+                Only Internship students are listed. Only one final observation is allowed per student.
+            </p>
+
+            {{-- Students --}}
+            <div x-show="stage && major" x-cloak class="rounded-xl border border-slate-100 bg-slate-50">
+                <div class="flex flex-wrap items-center justify-between gap-2 px-4 py-3 border-b border-slate-100">
+                    <p class="text-xs font-bold uppercase tracking-widest text-slate-400">
+                        Students
+                        <span class="normal-case font-semibold text-slate-500"
+                              x-text="'(' + selected.length + ' of ' + selectable.length + ' selected)'"></span>
+                    </p>
+                    <div class="flex items-center gap-2">
+                        <button type="button" @click="selectAll()" :disabled="selectable.length === 0"
+                                class="px-3 py-1.5 rounded-lg text-xs font-bold bg-blue-50 text-blue-700 border border-blue-200/60 hover:bg-blue-600 hover:text-white hover:border-blue-600 transition-all duration-150 disabled:opacity-50">
+                            Select all
+                        </button>
+                        <button type="button" @click="clearAll()" :disabled="selected.length === 0"
+                                class="px-3 py-1.5 rounded-lg text-xs font-bold bg-white text-slate-600 border border-slate-200 hover:bg-slate-100 transition-all duration-150 disabled:opacity-50">
+                            Clear
+                        </button>
+                    </div>
+                </div>
+
+                <p x-show="isInternship" class="px-4 pt-3 text-[11px] text-slate-500">
+                    Check the students who are finished. Use <strong>Select all</strong>, then uncheck the ones who are not.
+                </p>
+
+                <div class="p-4 space-y-2">
+                    <template x-if="list.length === 0">
+                        <p class="text-sm text-slate-400">No students found for this selection.</p>
+                    </template>
+
+                    <template x-for="s in list" :key="s.id">
+                        <label class="flex items-center gap-3 px-3 py-2.5 rounded-xl border bg-white cursor-pointer transition-colors"
+                               :class="s.already_scheduled ? 'border-slate-100 opacity-60 cursor-not-allowed' : 'border-slate-200 hover:bg-blue-50/40'">
+                            <input type="checkbox" name="student_ids[]" :value="s.id" x-model="selected"
+                                   :disabled="s.already_scheduled"
+                                   class="w-4 h-4 rounded border-slate-300 text-blue-600 focus:ring-blue-300" />
+                            <div class="leading-tight flex-1 min-w-0">
+                                <p class="text-sm font-semibold text-slate-800" x-text="s.name"></p>
+                                <p class="text-xs text-slate-400 truncate">
+                                    <span class="font-mono" x-text="s.student_number"></span>
+                                    <span x-show="s.school"> · <span x-text="s.school"></span></span>
+                                </p>
+                            </div>
+                            <span x-show="s.already_scheduled"
+                                  class="px-2 py-0.5 rounded-full bg-slate-100 text-slate-500 text-[10px] font-semibold whitespace-nowrap">
+                                Already scheduled
+                            </span>
+                        </label>
+                    </template>
+                </div>
             </div>
 
             {{-- Date / Time --}}
             <div class="grid grid-cols-1 sm:grid-cols-2 gap-5">
                 <div>
-                    <label for="observation_date" class="block text-xs font-bold uppercase tracking-widest text-slate-400 mb-1.5">
-                        Observation Date
-                    </label>
+                    <label for="observation_date" class="{{ $labelClass }}">Observation Date</label>
                     <input type="date" name="observation_date" id="observation_date"
-                           value="{{ old('observation_date') }}" required
-                           class="w-full px-3.5 py-2.5 rounded-xl border-2 border-slate-200 bg-white text-sm text-slate-700
-                                  outline-none transition-all duration-200 focus:ring-2 focus:ring-blue-300 focus:border-blue-400" />
+                           value="{{ old('observation_date') }}" min="{{ now()->toDateString() }}" required
+                           class="{{ $inputClass }}" />
                 </div>
 
                 <div>
-                    <label for="observation_time" class="block text-xs font-bold uppercase tracking-widest text-slate-400 mb-1.5">
+                    <label for="observation_time" class="{{ $labelClass }}">
                         Observation Time
+                        <span x-show="! isInternship" class="normal-case font-medium text-slate-400">(optional for visits)</span>
                     </label>
                     <input type="time" name="observation_time" id="observation_time"
-                           value="{{ old('observation_time') }}" required
-                           class="w-full px-3.5 py-2.5 rounded-xl border-2 border-slate-200 bg-white text-sm text-slate-700
-                                  outline-none transition-all duration-200 focus:ring-2 focus:ring-blue-300 focus:border-blue-400" />
+                           value="{{ old('observation_time') }}" :required="isInternship"
+                           class="{{ $inputClass }}" />
                 </div>
             </div>
 
-            {{-- Venue --}}
-            <div>
-                <label for="venue" class="block text-xs font-bold uppercase tracking-widest text-slate-400 mb-1.5">
-                    Venue
-                </label>
-                <input type="text" name="venue" id="venue"
-                       value="{{ old('venue') }}" required maxlength="255"
-                       placeholder="e.g. Room 204, ABC Elementary School"
-                       class="w-full px-3.5 py-2.5 rounded-xl border-2 border-slate-200 bg-white text-sm text-slate-700
-                              placeholder-slate-400 outline-none transition-all duration-200 focus:ring-2 focus:ring-blue-300 focus:border-blue-400" />
-            </div>
+            <p class="text-[11px] text-slate-400">The venue is filled automatically with each student's cooperating school.</p>
 
             {{-- Remarks --}}
             <div>
-                <label for="remarks" class="block text-xs font-bold uppercase tracking-widest text-slate-400 mb-1.5">
+                <label for="remarks" class="{{ $labelClass }}">
                     Remarks <span class="normal-case font-medium text-slate-400">(optional)</span>
                 </label>
-                <textarea name="remarks" id="remarks" rows="4" maxlength="2000"
+                <textarea name="remarks" id="remarks" rows="3" maxlength="2000"
                           placeholder="Any notes for this observation…"
-                          class="w-full px-3.5 py-2.5 rounded-xl border-2 border-slate-200 bg-white text-sm text-slate-700
-                                 placeholder-slate-400 outline-none transition-all duration-200 focus:ring-2 focus:ring-blue-300 focus:border-blue-400 resize-none">{{ old('remarks') }}</textarea>
+                          class="{{ $inputClass }} placeholder-slate-400 resize-none">{{ old('remarks') }}</textarea>
             </div>
 
-            {{-- Actions --}}
             <div class="flex items-center gap-3 pt-2">
-                <button type="submit" @if ($students->isEmpty()) disabled @endif
-                        class="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl
-                               bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold transition-all duration-150
-                               shadow-sm shadow-blue-200 focus:outline-none focus:ring-2 focus:ring-blue-400 focus:ring-offset-1
-                               disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:bg-blue-600">
-                    Schedule Observation
+                <button type="submit" :disabled="selected.length === 0"
+                        class="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold transition-all duration-150 shadow-sm shadow-blue-200 focus:outline-none focus:ring-2 focus:ring-blue-400 focus:ring-offset-1 disabled:opacity-50 disabled:cursor-not-allowed">
+                    <span x-text="selected.length > 1 ? 'Schedule ' + selected.length + ' students' : 'Schedule'"></span>
                 </button>
 
                 <a href="{{ route('supervisor.observations.index') }}"
-                   class="px-5 py-2.5 rounded-xl border-2 border-slate-200 hover:bg-slate-100
-                          text-slate-600 text-sm font-semibold transition-all duration-150">
+                   class="px-5 py-2.5 rounded-xl border-2 border-slate-200 hover:bg-slate-100 text-slate-600 text-sm font-semibold transition-all duration-150">
                     Cancel
                 </a>
             </div>
-
         </form>
+        @endif
     </div>
 </main>
 

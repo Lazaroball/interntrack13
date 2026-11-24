@@ -12,6 +12,13 @@ use Illuminate\Http\Request;
 class DeploymentController extends Controller
 {
     /**
+     * When a deployment is approved without dates (for example from the
+     * bulk approve modal), it starts today and runs this many weeks.
+     * Keep it in line with MAX_WEEKS in Student\RequirementController.
+     */
+    private const DEFAULT_DURATION_WEEKS = 15;
+
+    /**
      * Deployment Dashboard
      */
     public function index(Request $request)
@@ -154,6 +161,7 @@ class DeploymentController extends Controller
      *
      * A student may have one Field Study AND one Internship deployment.
      * Duplicates of the same program are blocked by eligibilityError().
+     * Field Study 1 and 2 share this one deployment.
      */
     public function store(Request $request)
     {
@@ -164,6 +172,8 @@ class DeploymentController extends Controller
             'program'           => ['required', 'in:Field Study,Internship'],
             'school_year'       => ['required', 'string', 'max:20'],
             'semester'          => ['required', 'string', 'in:1st Semester,2nd Semester,Summer'],
+            'start_date'        => ['required', 'date'],
+            'end_date'          => ['required', 'date', 'after_or_equal:start_date'],
             'remarks'           => ['nullable', 'string', 'max:1000'],
         ]);
 
@@ -182,6 +192,8 @@ class DeploymentController extends Controller
             'program'           => $validated['program'],
             'school_year'       => $validated['school_year'],
             'semester'          => $validated['semester'],
+            'start_date'        => $validated['start_date'],
+            'end_date'          => $validated['end_date'],
             'status'            => $supervisorId ? 'deployed' : 'pending',
             'remarks'           => $validated['remarks'] ?? null,
             'coordinator_id'    => optional(auth()->user()->coordinator)->id,
@@ -225,6 +237,8 @@ class DeploymentController extends Controller
             'partner_school_id' => ['required', 'exists:partner_schools,id'],
             'supervisor_id'     => ['nullable', 'exists:supervisors,id'],
             'program'           => ['required', 'in:Field Study,Internship'],
+            'start_date'        => ['required', 'date'],
+            'end_date'          => ['required', 'date', 'after_or_equal:start_date'],
             'remarks'           => ['nullable', 'string', 'max:1000'],
         ]);
 
@@ -245,6 +259,8 @@ class DeploymentController extends Controller
         $deployment->update([
             'partner_school_id' => $validated['partner_school_id'],
             'supervisor_id'     => $supervisorId,
+            'start_date'        => $validated['start_date'],
+            'end_date'          => $validated['end_date'],
             'remarks'           => $validated['remarks'] ?? null,
             'coordinator_id'    => optional(auth()->user()->coordinator)->id,
             'deployment_date'   => $deployment->deployment_date
@@ -268,14 +284,11 @@ class DeploymentController extends Controller
             'supervisor_id'    => ['required', 'exists:supervisors,id'],
         ]);
 
-        Deployment::whereIn('id', $validated['deployment_ids'])
+        $deployments = Deployment::whereIn('id', $validated['deployment_ids'])
             ->waiting()
-            ->update([
-                'supervisor_id'   => $validated['supervisor_id'],
-                'coordinator_id'  => optional(auth()->user()->coordinator)->id,
-                'deployment_date' => now(),
-                'status'          => 'deployed',
-            ]);
+            ->get();
+
+        $this->approveDeployments($deployments, (int) $validated['supervisor_id']);
 
         return redirect()
             ->route('coordinator.deployments.index')
@@ -291,12 +304,9 @@ class DeploymentController extends Controller
             'supervisor_id' => ['required', 'exists:supervisors,id'],
         ]);
 
-        $this->applyFilters(Deployment::waiting(), $request)->update([
-            'supervisor_id'   => $validated['supervisor_id'],
-            'coordinator_id'  => optional(auth()->user()->coordinator)->id,
-            'deployment_date' => now(),
-            'status'          => 'deployed',
-        ]);
+        $deployments = $this->applyFilters(Deployment::waiting(), $request)->get();
+
+        $this->approveDeployments($deployments, (int) $validated['supervisor_id']);
 
         return redirect()
             ->route('coordinator.deployments.index')
@@ -338,12 +348,7 @@ class DeploymentController extends Controller
             return back()->with('error', 'A completed or cancelled deployment cannot be changed.');
         }
 
-        $deployment->update([
-            'supervisor_id'   => $validated['supervisor_id'],
-            'coordinator_id'  => optional(auth()->user()->coordinator)->id,
-            'deployment_date' => $deployment->deployment_date ?? now(),
-            'status'          => 'deployed',
-        ]);
+        $this->approveDeployments(collect([$deployment]), (int) $validated['supervisor_id']);
 
         return back()->with('success', 'Supervisor updated.');
     }
@@ -383,6 +388,34 @@ class DeploymentController extends Controller
     | Helpers
     |--------------------------------------------------------------------------
     */
+
+    /**
+     * Approve deployments with a supervisor.
+     *
+     * Dates the coordinator already set are kept. A deployment that has none
+     * (for example a student's own school request) starts today and runs
+     * DEFAULT_DURATION_WEEKS weeks. The coordinator can change both later
+     * from the Edit page.
+     */
+    private function approveDeployments($deployments, int $supervisorId): void
+    {
+        $coordinatorId = optional(auth()->user()->coordinator)->id;
+
+        foreach ($deployments as $deployment) {
+            $start = $deployment->start_date ?? now()->startOfDay();
+            $end   = $deployment->end_date
+                ?? $start->copy()->addWeeks(self::DEFAULT_DURATION_WEEKS)->subDay();
+
+            $deployment->update([
+                'supervisor_id'   => $supervisorId,
+                'coordinator_id'  => $coordinatorId,
+                'deployment_date' => $deployment->deployment_date ?? now(),
+                'start_date'      => $start,
+                'end_date'        => $end,
+                'status'          => 'deployed',
+            ]);
+        }
+    }
 
     /**
      * Why (if at all) can this student NOT get a deployment of this type?

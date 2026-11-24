@@ -1,13 +1,25 @@
+{{-- resources/views/components/supervisor-nav.blade.php --}}
 @php
     $user = auth()->user();
 
-    $links = [
-        ['label' => 'Dashboard',            'route' => 'supervisor.dashboard',                'active' => 'supervisor.dashboard'],
-        ['label' => 'Students', 'route' => 'supervisor.students.index', 'active' => 'supervisor.students.*'],
-        ['label' => 'Observation',          'route' => 'supervisor.observations.index',       'active' => 'supervisor.observations.*'],
-        ['label' => 'Evaluation',           'route' => 'supervisor.evaluations.index',        'active' => 'supervisor.evaluations.*'],
-        ['label' => 'Field Study Requests', 'route' => 'supervisor.field-study-requests.index', 'active' => 'supervisor.field-study-requests.*'],
-    ];
+    // Students whose completion request (from the coordinator) is waiting for this supervisor's pass
+    $supervisorRecord = \App\Models\Supervisor::where('user_id', $user?->id)->first();
+    $waitingForPass   = $supervisorRecord
+        ? \App\Models\Student::awaitingSupervisorPass($supervisorRecord->id)->count()
+        : 0;
+
+   $links = [
+    ['label' => 'Dashboard',            'route' => 'supervisor.dashboard',                         'active' => 'supervisor.dashboard'],
+    ['label' => 'Students',             'route' => 'supervisor.students.index',                    'active' => 'supervisor.students.*'],
+    ['label' => 'Observation',          'route' => 'supervisor.observations.index',                'active' => 'supervisor.observations.*', 'except' => 'supervisor.observations.history'],
+    ['label' => 'Visit History',        'route' => 'supervisor.observations.history',              'active' => 'supervisor.observations.history'],
+    ['label' => 'Evaluation',           'route' => 'supervisor.evaluations.index',                 'active' => 'supervisor.evaluations.*'],
+    ['label' => 'Field Study Forms',    'route' => 'supervisor.field-study-forms.index',           'active' => 'supervisor.field-study-forms.*'],
+    ['label' => 'Internship Passing',   'route' => 'supervisor.internship-passing-requests.index', 'active' => 'supervisor.internship-passing-requests.*', 'badge' => $waitingForPass],
+];
+
+    $isActive = fn ($link) => request()->routeIs($link['active'])
+        && ! (isset($link['except']) && request()->routeIs($link['except']));
 @endphp
 
 <header class="sticky top-0 z-50 bg-white border-b border-slate-100 shadow-sm shadow-blue-50"
@@ -26,15 +38,18 @@
             </a>
 
             {{-- Desktop links --}}
-            <nav class="hidden md:flex items-center gap-1" aria-label="Supervisor navigation">
+            <nav class="hidden lg:flex items-center gap-0.5" aria-label="Supervisor navigation">
                 @foreach($links as $link)
                     <a href="{{ route($link['route']) }}"
                        @class([
-                           'px-3.5 py-1.5 rounded-lg text-sm transition-colors duration-150',
-                           'bg-blue-600 text-white font-semibold' => request()->routeIs($link['active']),
-                           'font-medium text-slate-500 hover:text-slate-800 hover:bg-slate-100' => ! request()->routeIs($link['active']),
+                           'px-2.5 py-1.5 rounded-lg text-[13px] whitespace-nowrap transition-colors duration-150',
+                           'bg-blue-600 text-white font-semibold' => $isActive($link),
+                           'font-medium text-slate-500 hover:text-slate-800 hover:bg-slate-100' => ! $isActive($link),
                        ])>
                         {{ $link['label'] }}
+                        @if (! empty($link['badge']))
+                            <span class="ml-1 inline-flex items-center justify-center min-w-[1.1rem] px-1 rounded-full bg-amber-500 text-white text-[10px] font-bold">{{ $link['badge'] }}</span>
+                        @endif
                     </a>
                 @endforeach
             </nav>
@@ -47,7 +62,7 @@
                 </div>
 
                 <button type="button" @click="mobileOpen = !mobileOpen" aria-label="Toggle menu"
-                        class="md:hidden w-9 h-9 rounded-xl border border-slate-200 bg-white flex items-center
+                        class="lg:hidden w-9 h-9 rounded-xl border border-slate-200 bg-white flex items-center
                                justify-center text-slate-500 hover:bg-blue-50 hover:text-blue-600">
                     <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
                          stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="w-4 h-4">
@@ -92,15 +107,18 @@
         </div>
 
         {{-- Mobile links --}}
-        <div x-show="mobileOpen" x-transition style="display:none" class="md:hidden pb-4 space-y-1">
+        <div x-show="mobileOpen" x-transition style="display:none" class="lg:hidden pb-4 space-y-1">
             @foreach($links as $link)
                 <a href="{{ route($link['route']) }}"
                    @class([
                        'block px-3.5 py-2 rounded-lg text-sm',
-                       'font-semibold text-white bg-blue-600' => request()->routeIs($link['active']),
-                       'font-medium text-slate-500 hover:text-slate-800 hover:bg-slate-100' => ! request()->routeIs($link['active']),
+                       'font-semibold text-white bg-blue-600' => $isActive($link),
+                       'font-medium text-slate-500 hover:text-slate-800 hover:bg-slate-100' => ! $isActive($link),
                    ])>
                     {{ $link['label'] }}
+                    @if (! empty($link['badge']))
+                        <span class="ml-1 inline-flex items-center justify-center min-w-[1.1rem] px-1 rounded-full bg-amber-500 text-white text-[10px] font-bold">{{ $link['badge'] }}</span>
+                    @endif
                 </a>
             @endforeach
         </div>

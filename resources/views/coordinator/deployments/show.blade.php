@@ -360,9 +360,19 @@
                 <dd class="mt-1 text-sm text-slate-700">{{ $deployment->created_at->format('M d, Y') }}</dd>
             </div>
 
-            <div>
+                                  <div>
                 <dt class="text-[10px] font-bold uppercase tracking-wider text-slate-400">Deployment Date</dt>
                 <dd class="mt-1 text-sm text-slate-700">{{ optional($deployment->deployment_date)->format('M d, Y') ?? '—' }}</dd>
+            </div>
+
+            <div>
+                <dt class="text-[10px] font-bold uppercase tracking-wider text-slate-400">Start Date</dt>
+                <dd class="mt-1 text-sm text-slate-700">{{ optional($deployment->start_date)->format('M d, Y') ?? '—' }}</dd>
+            </div>
+
+            <div>
+                <dt class="text-[10px] font-bold uppercase tracking-wider text-slate-400">End Date</dt>
+                <dd class="mt-1 text-sm text-slate-700">{{ optional($deployment->end_date)->format('M d, Y') ?? '—' }}</dd>
             </div>
 
             @if ($deployment->completed_at)
@@ -428,11 +438,6 @@
             <div>
                 <dt class="text-[10px] font-bold uppercase tracking-wider text-slate-400">Field Study Status</dt>
                 <dd class="mt-1 text-sm text-slate-700">{{ $student->field_study_status_label }}</dd>
-            </div>
-
-            <div>
-                <dt class="text-[10px] font-bold uppercase tracking-wider text-slate-400">Internship Status</dt>
-                <dd class="mt-1 text-sm text-slate-700">{{ $student->internship_status_label }}</dd>
             </div>
         </dl>
     </div>

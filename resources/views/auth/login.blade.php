@@ -23,18 +23,19 @@
 
         <div class="flex flex-col gap-5">
 
-            {{-- Email --}}
+            {{-- Student ID or Email (the field is still named "email") --}}
             <div class="flex flex-col gap-1.5">
                 <label for="email" class="text-sm font-semibold text-slate-700 tracking-wide">
-                    Email <span class="text-blue-500 font-bold" aria-hidden="true">*</span>
+                    Student ID <span class="text-blue-500 font-bold" aria-hidden="true">*</span>
                 </label>
                 <input
                     id="email"
                     name="email"
-                    type="email"
+                    type="text"
                     value="{{ old('email') }}"
-                    placeholder="you@ucu.edu.ph"
-                    autocomplete="email"
+                    placeholder="Student ID"
+                    autocomplete="username"
+                    autocapitalize="none"
                     autofocus
                     required
                     class="w-full px-3.5 py-2.5 rounded-xl border-2 text-sm text-slate-800
@@ -111,22 +112,6 @@
                        focus:ring-2 focus:ring-blue-400 focus:ring-offset-2">
                 Sign In
             </button>
-
-            {{-- Divider --}}
-            <div class="flex items-center gap-3" aria-hidden="true">
-                <div class="h-px flex-1 bg-slate-100"></div>
-                <span class="text-xs text-slate-400 font-medium">or</span>
-                <div class="h-px flex-1 bg-slate-100"></div>
-            </div>
-
-            {{-- Create Account --}}
-            <a href="{{ route('register') }}"
-               class="w-full py-2.5 px-4 rounded-xl border-2 border-slate-200
-                      hover:border-blue-300 hover:bg-blue-50 text-slate-600 hover:text-blue-600
-                      text-sm font-semibold text-center transition-all duration-200
-                      focus:outline-none focus:ring-2 focus:ring-blue-300 focus:ring-offset-2">
-                Create Account
-            </a>
 
             {{-- Forgot Password --}}
             <p class="text-center text-xs text-slate-400">

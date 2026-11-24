@@ -4,7 +4,7 @@
             <div>
                 <p class="text-[11px] font-bold tracking-[0.2em] uppercase text-blue-500 mb-0.5">Super Admin</p>
                 <h1 class="text-2xl font-extrabold text-slate-800 leading-tight">User Management</h1>
-                <p class="text-sm text-slate-400 mt-0.5">Coordinator and supervisor accounts</p>
+                <p class="text-sm text-slate-400 mt-0.5">Coordinator, supervisor, program head and cooperating teacher accounts</p>
             </div>
             <a href="{{ route('admin.users.create') }}"
                class="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700
@@ -45,6 +45,22 @@
                 </div>
             @endif
 
+            {{-- ── Error alert ── --}}
+            @if(session('error'))
+                <div x-data="{ show: true }" x-show="show"
+                     class="flex items-center justify-between gap-3 rounded-xl border border-red-200
+                            bg-red-50 px-4 py-3 text-sm text-red-700">
+                    <span class="font-medium">{{ session('error') }}</span>
+                    <button @click="show = false" class="text-red-500 hover:text-red-700">
+                        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none"
+                             stroke="currentColor" stroke-width="2.5" stroke-linecap="round"
+                             stroke-linejoin="round" class="w-4 h-4">
+                            <line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>
+                        </svg>
+                    </button>
+                </div>
+            @endif
+
             {{-- ── Password Reset alert ── --}}
             @if(session('password_reset'))
                 @php $pr = session('password_reset'); @endphp
@@ -64,7 +80,13 @@
                             {{ $pr['password'] }}
                         </code>
                     </p>
-                    <p class="text-xs text-blue-500">Share this securely. The user will be prompted to change it on next login.</p>
+                    <p class="text-xs text-blue-500">
+                        @if (($pr['role'] ?? null) === 'cooperating_teacher')
+                            Share this securely. They can change it any time from their profile page.
+                        @else
+                            Share this securely. The user will be prompted to change it on next login.
+                        @endif
+                    </p>
                     <button @click="show = false"
                             class="mt-1 text-xs font-semibold text-blue-600 hover:underline">Dismiss</button>
                 </div>
@@ -96,15 +118,17 @@
                 </div>
 
                 {{-- Role filter --}}
-                <div class="w-44">
+                <div class="w-52">
                     <label class="block text-xs font-semibold text-slate-500 mb-1.5 uppercase tracking-wide">Role</label>
                     <select name="role"
                             class="w-full appearance-none rounded-lg border border-slate-200 px-3 py-2.5
                                    text-sm text-slate-700 outline-none focus:ring-2 focus:ring-blue-300
                                    focus:border-blue-400 hover:border-blue-300 transition-all duration-150 bg-white">
                         <option value="">All Roles</option>
-                        <option value="coordinator" @selected(request('role') === 'coordinator')>Coordinator</option>
-                        <option value="supervisor"  @selected(request('role') === 'supervisor')>Supervisor</option>
+                        <option value="coordinator"         @selected(request('role') === 'coordinator')>Coordinator</option>
+                        <option value="supervisor"          @selected(request('role') === 'supervisor')>Supervisor</option>
+                        <option value="program_head"        @selected(request('role') === 'program_head')>Program Head</option>
+                        <option value="cooperating_teacher" @selected(request('role') === 'cooperating_teacher')>Cooperating Teacher</option>
                     </select>
                 </div>
 
@@ -161,7 +185,7 @@
                                 @if(request()->hasAny(['search','role','status']))
                                     Try adjusting your filters.
                                 @else
-                                    Add a Coordinator or Supervisor to get started.
+                                    Add a Coordinator, Supervisor, Program Head or Cooperating Teacher to get started.
                                 @endif
                             </p>
                         </div>
@@ -218,15 +242,32 @@
                                         <td class="px-5 py-4">
                                             @php
                                                 $roleStyle = match($user->role) {
-                                                    'coordinator' => 'bg-purple-50 text-purple-700 border-purple-200',
-                                                    'supervisor'  => 'bg-blue-50 text-blue-700 border-blue-200',
-                                                    default       => 'bg-slate-50 text-slate-600 border-slate-200',
+                                                    'coordinator'         => 'bg-purple-50 text-purple-700 border-purple-200',
+                                                    'supervisor'          => 'bg-blue-50 text-blue-700 border-blue-200',
+                                                    'program_head'        => 'bg-emerald-50 text-emerald-700 border-emerald-200',
+                                                    'cooperating_teacher' => 'bg-amber-50 text-amber-700 border-amber-200',
+                                                    default               => 'bg-slate-50 text-slate-600 border-slate-200',
+                                                };
+                                                $roleLabel = match($user->role) {
+                                                    'program_head'        => 'Program Head',
+                                                    'cooperating_teacher' => 'Cooperating Teacher',
+                                                    default               => ucfirst($user->role),
                                                 };
                                             @endphp
                                             <span class="inline-flex items-center rounded-full border px-2.5 py-0.5
                                                          text-xs font-semibold {{ $roleStyle }}">
-                                                {{ ucfirst($user->role) }}
+                                                {{ $roleLabel }}
                                             </span>
+                                            @if($user->role === 'program_head' && $user->programHead)
+                                                <span class="ml-1.5 text-xs font-mono font-semibold text-slate-500">
+                                                    {{ $user->programHead->courseCodes->pluck('course_code')->implode(', ') }}
+                                                </span>
+                                            @endif
+                                            @if($user->role === 'cooperating_teacher' && $user->cooperatingTeacher)
+                                                <p class="mt-1 text-xs text-slate-500">
+                                                    {{ $user->cooperatingTeacher->partnerSchool?->school_name ?? 'School removed' }}
+                                                </p>
+                                            @endif
                                         </td>
 
                                         {{-- Status --}}
@@ -368,4 +409,4 @@
 
         </div>
     </div>
-</x-app-layout>
+</x-admin-layout>

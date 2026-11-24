@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Supervisor;
 
 use App\Http\Controllers\Controller;
+use App\Models\Evaluation;
 use App\Models\Requirement;
 use App\Models\RequirementDefinition;
 use App\Models\Student;
@@ -101,13 +102,22 @@ class SupervisorStudentController extends Controller
 
         $allRequiredApproved = $student->hasAllRequiredApproved('Internship');
 
-        // Shown to the supervisor so they know why the Pass button is disabled.
-        $canPassInternship = $internshipDeployment !== null
-            && $internshipDeployment->is_approved
-            && $student->internship_status === 'accepted'
-            && $student->internship_completed_at === null
-            && $student->internship_supervisor_passed_at === null
-            && $allRequiredApproved;
+        // Latest confirmed evaluation by this supervisor (still visible after the deployment closes).
+        $internshipEvaluation = Evaluation::where('student_id', $student->id)
+            ->where('supervisor_id', $supervisor->id)
+            ->whereNotNull('confirmed_at')
+            ->latest('confirmed_at')
+            ->first();
+
+        // ── Supervisor pass (answers the coordinator's completion request) ──
+        // Blocker is only computed while a request is pending. The model decides.
+        $internshipPassBlocker = $student->is_internship_pass_pending
+            ? $student->internshipPassBlocker()
+            : null;
+
+        $canPassInternship = $student->is_internship_pass_pending
+            && $internshipPassBlocker === null
+            && $internshipDeployment !== null;
 
         return view('supervisor.students.show', compact(
             'student',
@@ -120,29 +130,40 @@ class SupervisorStudentController extends Controller
             'submissions',
             'internshipDeployment',
             'allRequiredApproved',
-            'canPassInternship'
+            'canPassInternship',
+            'internshipPassBlocker',
+            'internshipEvaluation'
         ));
     }
 
     /**
-     * Supervisor "Pass" for the Internship.
+     * PATCH /supervisor/students/{student}/pass-internship
      *
-     * This alone does NOT make the student valid. The student only becomes
-     * valid once the coordinator has also passed.
+     * The coordinator passed the student first (completion request). This
+     * supervisor pass finishes it: the Internship is completed and the
+     * student becomes valid. No decline option.
      */
     public function passInternship(Request $request, Student $student)
     {
         $supervisor = $this->supervisor($request);
 
+        // Must be this supervisor's student.
+        abort_unless(
+            $supervisor->deployments()->where('student_id', $student->id)->exists(),
+            403,
+            'This student is not assigned to you.'
+        );
+
+        if ($student->internship_completed_at) {
+            return back()->with('error', 'This student has already completed the Internship.');
+        }
+
+        // Must be an open Internship deployment under this supervisor.
         abort_unless(
             $this->internshipDeploymentFor($supervisor, $student->id),
             403,
-            'This student is not assigned to you for Internship.'
+            'This student has no open Internship deployment under you.'
         );
-
-        if ($student->internship_supervisor_passed_at) {
-            return back()->with('error', 'You have already passed this student for the Internship.');
-        }
 
         try {
             $student->passInternshipAsSupervisor($supervisor->id);
@@ -150,14 +171,9 @@ class SupervisorStudentController extends Controller
             return back()->with('error', $e->getMessage());
         }
 
-        $student->refresh();
-
-        return back()->with(
-            'success',
-            $student->is_internship_valid
-                ? 'Both the coordinator and supervisor have passed. The student is now VALID for the Internship.'
-                : 'Your Pass was recorded. The student becomes valid once the coordinator also passes.'
-        );
+        return redirect()
+            ->route('supervisor.students.show', $student->id)
+            ->with('success', 'You passed the student. The Internship is complete and the student is now VALID.');
     }
 
     /**

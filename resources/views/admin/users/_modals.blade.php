@@ -22,6 +22,11 @@
             This will prevent <span class="font-semibold">{{ $user->name }}</span> from signing in.
             You can reactivate the account at any time.
         </p>
+        @if ($user->role === 'cooperating_teacher')
+            <p class="text-xs text-slate-500">
+                While this account is inactive, the school has no Cooperating Teacher to review attendance.
+            </p>
+        @endif
         <div class="flex justify-end gap-3">
             <button onclick="this.closest('[x-data]').style.display='none'"
                     class="rounded-lg border border-slate-200 bg-white px-4 py-2 text-sm font-semibold
@@ -99,7 +104,12 @@
         </div>
         <p class="text-sm text-slate-600">
             A temporary password (format: <code class="font-mono bg-slate-100 px-1 rounded">Intern@XXXXXX</code>)
-            will be generated. The user will be required to change it on next login.
+            will be generated.
+            @if ($user->role === 'cooperating_teacher')
+                They are not forced to change it, but they can do so from their profile page.
+            @else
+                The user will be required to change it on next login.
+            @endif
         </p>
         <div class="flex justify-end gap-3">
             <button onclick="this.closest('[x-data]').style.display='none'"
@@ -146,6 +156,11 @@
             The account for <span class="font-semibold">{{ $user->name }}</span> ({{ $user->email }})
             will be permanently removed from the system.
         </p>
+        @if ($user->role === 'cooperating_teacher')
+            <p class="text-xs text-slate-500">
+                A Cooperating Teacher who already reviewed attendance or sent reports cannot be deleted. Deactivate the account instead.
+            </p>
+        @endif
         <div class="flex justify-end gap-3">
             <button onclick="this.closest('[x-data]').style.display='none'"
                     class="rounded-lg border border-slate-200 bg-white px-4 py-2 text-sm font-semibold

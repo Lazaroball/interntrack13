@@ -20,34 +20,26 @@ class AuthenticatedSessionController extends Controller
     }
 
     /**
- * Handle login
- */
-public function store(LoginRequest $request): RedirectResponse
-{
-    $request->authenticate();
+     * Handle login
+     */
+    public function store(LoginRequest $request): RedirectResponse
+    {
+        $request->authenticate();
 
-    $request->session()->regenerate();
+        $request->session()->regenerate();
 
-    $user = Auth::user();
+        $user = Auth::user();
 
-    // Save last login date & time
-    $user->update([
-        'last_login_at' => now(),
-    ]);
+        // Save last login date & time
+        $user->update([
+            'last_login_at' => now(),
+        ]);
 
-    return match ($user->role) {
+        // /dashboard sends every role to its own home.
+        // Students without a completed profile are then sent to the profile form by middleware.
+        return redirect()->route('dashboard');
+    }
 
-        'admin' => redirect()->route('admin.dashboard'),
-
-        'coordinator' => redirect()->route('coordinator.dashboard'),
-
-        'supervisor' => redirect()->route('supervisor.dashboard'),
-
-        'student' => redirect()->route('student.dashboard'),
-
-        default => redirect()->route('login'),
-    };
-}
     /**
      * Logout
      */

@@ -4,6 +4,9 @@
     $navFullName  = $navStudent->full_name ?? auth()->user()->name ?? 'Student';
     $navFirstName = $navStudent->first_name ?? explode(' ', trim($navFullName))[0];
 
+    // One module at a time: Internship-track students only get Internship links.
+    $navIsIntern = (bool) optional($navStudent)->is_internship_unlocked;
+
     $onRequirements = request()->routeIs('student.field-study.requirements*', 'student.internship.requirements*');
 
     $studentNav = [
@@ -14,25 +17,40 @@
         ],
         [
             'label'  => 'Requirements',
-            'url'    => route('student.field-study.requirements'),
+            'url'    => route($navIsIntern ? 'student.internship.requirements' : 'student.field-study.requirements'),
             'active' => $onRequirements,
         ],
         [
             'label'  => 'My Progress',
-            'url'    => route('student.field-study'),
+            'url'    => route($navIsIntern ? 'student.internship' : 'student.field-study'),
             'active' => request()->routeIs('student.field-study', 'student.internship'),
+        ],
+        [
+            'label'  => 'Activities',
+            'url'    => route('student.activities'),
+            'active' => request()->routeIs('student.activities'),
         ],
         [
             'label'  => 'Select School',
             'url'    => route('student.deployment.select'),
             'active' => request()->routeIs('student.deployment.*'),
+            // Unlocks when the requirements are accepted, disappears once the deployment is approved.
+            'show'   => (bool) optional($navStudent)->can_see_select_school,
         ],
         [
             'label'  => 'Teaching Hours',
             'url'    => route('student.teaching-hours'),
             'active' => request()->routeIs('student.teaching-hours*'),
         ],
+        [
+            'label'  => 'Student Head',
+            'url'    => route('student.head.index'),
+            'active' => request()->routeIs('student.head.*'),
+            'show'   => (bool) optional($navStudent)->is_student_head,
+        ],
     ];
+
+    $studentNav = array_values(array_filter($studentNav, fn ($item) => $item['show'] ?? true));
 @endphp
 
 <header class="sticky top-0 z-50 bg-white border-b border-slate-100 shadow-sm shadow-blue-50" x-data="{ mobileOpen: false }">
@@ -74,7 +92,14 @@
                             class="flex items-center gap-2 pl-1 pr-2.5 py-1 rounded-xl border border-slate-200
                                    bg-white hover:bg-blue-50 hover:border-blue-200 transition-colors duration-150
                                    focus:outline-none focus:ring-2 focus:ring-blue-400 focus:ring-offset-1">
-                        <div class="w-7 h-7 rounded-lg bg-blue-600 flex items-center justify-center text-white text-xs font-bold select-none">
+                        @php $navPhoto = auth()->user()->profile_photo ? asset('storage/' . auth()->user()->profile_photo) : null; @endphp
+<div class="w-7 h-7 rounded-lg bg-blue-600 overflow-hidden flex items-center justify-center text-white text-xs font-bold select-none">
+    @if ($navPhoto)
+        <img src="{{ $navPhoto }}" alt="" class="w-full h-full object-cover">
+    @else
+        {{ strtoupper(substr($navFirstName ?: 'S', 0, 1)) }}
+    @endif
+</div>
                             {{ strtoupper(substr($navFirstName ?: 'S', 0, 1)) }}
                         </div>
                         <span class="hidden sm:block text-sm font-semibold text-slate-700">{{ $navFirstName }}</span>
@@ -88,6 +113,10 @@
                             <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="w-4 h-4"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
                             My Profile
                         </a>
+                        <a href="{{ route('student.profile.settings') }}" class="flex items-center gap-2.5 px-4 py-2.5 text-sm text-slate-600 hover:bg-blue-50 hover:text-blue-700 transition-colors">
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="w-4 h-4"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h0a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51h0a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v0a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+    Profile Settings
+</a>
                         <div class="my-1 border-t border-slate-100"></div>
                         <form method="POST" action="{{ route('logout') }}">
                             @csrf

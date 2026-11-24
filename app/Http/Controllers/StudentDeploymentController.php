@@ -4,21 +4,16 @@ namespace App\Http\Controllers;
 
 use App\Models\Deployment;
 use App\Models\PartnerSchool;
+use App\Models\StagePeriod;
 use App\Models\Student;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 
 class StudentDeploymentController extends Controller
 {
-    // TODO: move these to a settings table / config when you add term management.
-    private const SCHOOL_YEAR = '2025-2026';
-    private const SEMESTER    = '1st Semester';
+    // TODO: move to a settings table when you add term management.
+    private const SEMESTER = '1st Semester';
 
-    /**
-     * Which deployment is this student choosing a school for?
-     * Internship ONLY after the coordinator cleared Field Study.
-     * Everyone else is choosing for Field Study.
-     */
     private function resolveProgram(Student $student): string
     {
         return $student->is_internship_unlocked
@@ -26,10 +21,6 @@ class StudentDeploymentController extends Controller
             : 'Field Study';
     }
 
-    /**
-     * Why (if at all) can this student NOT choose a school right now?
-     * Returns null when allowed. Enforced on the server, not just the UI.
-     */
     private function blockReason(Student $student, string $program): ?string
     {
         if ($program === 'Internship') {
@@ -44,6 +35,10 @@ class StudentDeploymentController extends Controller
             return null;
         }
 
+        if ($student->field_study_completed_at) {
+            return 'Your Field Study is already completed.';
+        }
+
         if ($student->field_study_status !== 'accepted') {
             return 'Your Field Study requirements must be accepted by the coordinator before you can choose a school.';
         }
@@ -51,13 +46,20 @@ class StudentDeploymentController extends Controller
         return null;
     }
 
+    private function requirementsRoute(string $program): string
+    {
+        return $program === 'Internship'
+            ? 'student.internship.requirements'
+            : 'student.field-study.requirements';
+    }
+
+    /** The student's open (not completed, not cancelled) deployment for this program. */
     private function existingDeployment(Student $student, string $program): ?Deployment
     {
         return Deployment::where('student_id', $student->id)
             ->where('program', $program)
-            ->where('school_year', self::SCHOOL_YEAR)
-            ->where('semester', self::SEMESTER)
             ->where('status', '!=', 'cancelled')
+            ->whereNull('completed_at')
             ->latest('id')
             ->first();
     }
@@ -70,13 +72,20 @@ class StudentDeploymentController extends Controller
             abort(404, 'Student profile not found.');
         }
 
-        $program            = $this->resolveProgram($student);
+        $program = $this->resolveProgram($student);
+
+        if (! $student->can_see_select_school) {
+            $reason = $this->blockReason($student, $program);
+
+            return redirect()
+                ->route($this->requirementsRoute($program))
+                ->with($reason ? 'error' : 'success', $reason ?? 'Your deployment is already approved.');
+        }
+
         $blockReason        = $this->blockReason($student, $program);
         $existingDeployment = $this->existingDeployment($student, $program);
 
-        $partnerSchools = PartnerSchool::where('accepting_interns', true)
-            ->orderBy('school_name')
-            ->get();
+       $partnerSchools = PartnerSchool::orderBy('school_name')->get();
 
         return view(
             'student.deployment.select-school',
@@ -133,15 +142,14 @@ class StudentDeploymentController extends Controller
                 'student_id'        => $student->id,
                 'partner_school_id' => $school->id,
                 'program'           => $program,
-                'school_year'       => self::SCHOOL_YEAR,
+                'school_year'       => StagePeriod::currentSchoolYear(),
                 'semester'          => self::SEMESTER,
                 'status'            => 'pending',
             ]);
         }
 
-        return back()->with(
-            'success',
-            'Your preferred partner school has been submitted successfully.'
-        );
+        return redirect()
+            ->route($this->requirementsRoute($program))
+            ->with('success', 'Your preferred partner school has been submitted. Please wait for your coordinator to approve your deployment.');
     }
 }

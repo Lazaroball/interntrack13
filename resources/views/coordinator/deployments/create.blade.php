@@ -236,7 +236,6 @@
                     @endforeach
                 </select>
             </div>
-
             {{-- Supervisor --}}
             <div>
                 <label for="supervisor_id" class="mb-1 block text-[10px] font-bold uppercase tracking-wider text-slate-400">
@@ -294,7 +293,7 @@
                 >
             </div>
 
-            {{-- Semester --}}
+                        {{-- Semester --}}
             <div class="sm:col-span-2">
                 <label for="semester" class="mb-1 block text-[10px] font-bold uppercase tracking-wider text-slate-400">
                     Semester <span class="text-rose-500">*</span>
@@ -310,8 +309,36 @@
                     <option value="Summer" @selected(old('semester') == 'Summer')>Summer</option>
                 </select>
             </div>
-        </div>
 
+            {{-- Start Date --}}
+            <div>
+                <label for="start_date" class="mb-1 block text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                    Start Date <span class="text-rose-500">*</span>
+                </label>
+                <input
+                    type="date"
+                    name="start_date"
+                    id="start_date"
+                    value="{{ old('start_date', now()->toDateString()) }}"
+                    required
+                    class="w-full px-3 py-2.5 rounded-xl border border-slate-200 text-sm text-slate-700 focus:ring-4 focus:ring-blue-100 focus:border-blue-500 outline-none transition-all"
+                >
+            </div>
+
+            {{-- End Date --}}
+            <div>
+                <label for="end_date" class="mb-1 block text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                    End Date <span class="text-rose-500">*</span>
+                </label>
+                <input
+                    type="date"
+                    name="end_date"
+                    id="end_date"
+                    value="{{ old('end_date') }}"
+                    required
+                    class="w-full px-3 py-2.5 rounded-xl border border-slate-200 text-sm text-slate-700 focus:ring-4 focus:ring-blue-100 focus:border-blue-500 outline-none transition-all"
+                >
+            </div>
         {{-- Remarks --}}
         <div>
             <label for="remarks" class="mb-1 block text-[10px] font-bold uppercase tracking-wider text-slate-400">

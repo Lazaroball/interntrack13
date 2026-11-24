@@ -18,6 +18,14 @@ use App\Http\Controllers\StudentDeploymentController;
 use App\Http\Controllers\Coordinator\RequirementDefinitionController;
 use App\Http\Controllers\Coordinator\RequirementReviewController;
 use App\Http\Controllers\Coordinator\CoordinatorFieldStudyRequestController;
+use App\Http\Controllers\Coordinator\StudentHeadController as CoordinatorStudentHeadController;
+use App\Http\Controllers\Coordinator\GradeController as CoordinatorGradeController;
+use App\Http\Controllers\Coordinator\ExpiredAttendanceController;
+use App\Http\Controllers\Coordinator\SchoolReportController;
+use App\Http\Controllers\Coordinator\FieldStudyFormReviewController;
+use App\Http\Controllers\Coordinator\ActivityController;
+use App\Http\Controllers\Coordinator\InternshipEvaluationController;
+use App\Http\Controllers\Coordinator\InternshipPassingController as CoordinatorInternshipPassingController;
 
 // Supervisor
 use App\Http\Controllers\SupervisorDashboardController;
@@ -25,30 +33,50 @@ use App\Http\Controllers\Supervisor\SupervisorStudentController;
 use App\Http\Controllers\Supervisor\ObservationScheduleController;
 use App\Http\Controllers\Supervisor\SupervisorEvaluationController;
 use App\Http\Controllers\Supervisor\OtherEvaluatorResultController;
-use App\Http\Controllers\Supervisor\FieldStudyRequestController;
+use App\Http\Controllers\Supervisor\InternshipPassingRequestController;
+use App\Http\Controllers\Supervisor\EvaluatorAccessCodeController;
+use App\Http\Controllers\Supervisor\FieldStudySchoolGradeController;
+
+// Evaluator (code login)
+use App\Http\Controllers\Evaluator\EvaluatorAuthController;
+use App\Http\Controllers\Evaluator\EvaluatorSubmissionController;
+
+// Program Head
+use App\Http\Controllers\ProgramHead\ProgramHeadDashboardController;
+use App\Http\Controllers\ProgramHead\ProgramHeadImportController;
 
 // Student
 use App\Http\Controllers\Student\StudentDashboardController;
 use App\Http\Controllers\Student\StudentProfileController;
 use App\Http\Controllers\Student\FieldStudyController;
-use App\Http\Controllers\Student\InternshipController; // NEW
+use App\Http\Controllers\Student\InternshipController;
 use App\Http\Controllers\Student\RequirementController;
 use App\Http\Controllers\Student\StudentFieldStudyRequestController;
 use App\Http\Controllers\Student\DailyLogController;
+use App\Http\Controllers\Student\StudentHeadController;
+use App\Http\Controllers\Student\StudentActivityController;
+use App\Http\Controllers\Student\StudentHeadReportController;
+use App\Http\Controllers\Student\StudentProfileSetupController;
+
+// Cooperating Teacher
+use App\Http\Controllers\Teacher\TeacherAttendanceController;
+use App\Http\Controllers\Teacher\TeacherStudentController;
+use App\Http\Controllers\Teacher\TeacherReportController;
+use App\Http\Controllers\Teacher\TeacherProfileController;
+use App\Http\Controllers\Teacher\TeacherFieldStudyFormController;
+use App\Http\Controllers\Teacher\TeacherNotificationController;
 
 /*
 |--------------------------------------------------------------------------
 | Home
 |--------------------------------------------------------------------------
+| Public registration was removed. Student accounts are created by the
+| Coordinator or the Program Head through the student import.
 */
 
 Route::get('/', function () {
     return redirect()->route('login');
 });
-
-Route::get('/register-success', function () {
-    return view('auth.register-success');
-})->name('register.success');
 
 /*
 |--------------------------------------------------------------------------
@@ -76,9 +104,9 @@ Route::middleware(['auth', 'role:admin'])->group(function () {
         ->name('admin.dashboard');
 });
 
-
-// Student record controller
-Route::prefix('admin/student-records')
+// Student record controller (admin only)
+Route::middleware(['auth', 'role:admin'])
+    ->prefix('admin/student-records')
     ->name('admin.student-records.')
     ->group(function () {
         Route::get('/', [StudentRecordController::class, 'index'])->name('index');
@@ -98,6 +126,11 @@ Route::middleware(['auth', 'role:coordinator'])
     ->name('coordinator.')
     ->group(function () {
 
+        // ── Stage dates (one per stage per school year) ──
+        Route::put('/requirements/periods', [RequirementDefinitionController::class, 'updatePeriods'])->name('requirements.periods.update');
+        Route::patch('/requirements/periods/reopen', [RequirementDefinitionController::class, 'reopenPeriod'])->name('requirements.periods.reopen');
+        Route::patch('/requirements/periods/close', [RequirementDefinitionController::class, 'closeReopened'])->name('requirements.periods.close');
+
         Route::get('/dashboard', [CoordinatorDashboardController::class, 'index'])
             ->name('dashboard');
 
@@ -114,11 +147,74 @@ Route::middleware(['auth', 'role:coordinator'])
         Route::patch('/students/{student}/pass-internship', [StudentManagementController::class, 'passInternship'])
             ->name('students.pass-internship');
 
+        Route::patch('/students/{student}/complete-field-study-1', [StudentManagementController::class, 'completeFieldStudy1'])
+            ->name('students.complete-field-study-1');
+
+        // ── Grades ──
+        Route::prefix('grades')
+            ->name('grades.')
+            ->group(function () {
+                // Field Study 1 / 2 (coordinator enters the grade)
+                Route::get('/', [CoordinatorGradeController::class, 'index'])->name('index');
+                Route::get('/field-study', [CoordinatorGradeController::class, 'fieldStudy'])->name('field-study');
+
+                Route::get('/field-study/{student}/form-photo', [CoordinatorGradeController::class, 'fieldStudyFormPhoto'])->name('field-study.form-photo');
+                // Internship results (read-only; passing uses coordinator.students.pass-internship)
+                Route::get('/internship', [CoordinatorGradeController::class, 'internship'])->name('internship');
+                Route::get('/internship/{student}', [CoordinatorGradeController::class, 'internshipShow'])->name('internship.show');
+            });
+
+        // ── Internship final evaluation: confirm, reopen, correct an evaluator grade ──
+        Route::prefix('internship-evaluations')
+            ->name('internship-evaluations.')
+            ->group(function () {
+                Route::post('/{student}/confirm', [InternshipEvaluationController::class, 'confirm'])->name('confirm');
+                Route::post('/{student}/reopen', [InternshipEvaluationController::class, 'reopen'])->name('reopen');
+                Route::post('/results/{result}/correct', [InternshipEvaluationController::class, 'correct'])->name('correct');
+            });
+
+        // ── Internship Passing (students with a grade. The coordinator passes first,
+        //    which sends the Internship Passing Request to the supervisor) ──
+        Route::prefix('internship-passing')
+            ->name('internship-passing.')
+            ->group(function () {
+                Route::get('/', [CoordinatorInternshipPassingController::class, 'index'])->name('index');
+            });
+
+        // ── Activities (graded work, replaces Ongoing Requirements) ──
+        Route::prefix('activities')
+            ->name('activities.')
+            ->group(function () {
+                Route::get('/', [ActivityController::class, 'index'])->name('index');
+                Route::get('/create', [ActivityController::class, 'create'])->name('create');
+                Route::post('/', [ActivityController::class, 'store'])->name('store');
+
+                // Activity stage dates (own dates, reopen and close)
+                Route::put('/periods', [ActivityController::class, 'updatePeriods'])->name('periods.update');
+                Route::patch('/periods/reopen', [ActivityController::class, 'reopenPeriod'])->name('periods.reopen');
+                Route::patch('/periods/close', [ActivityController::class, 'closeReopened'])->name('periods.close');
+
+                Route::get('/students', [ActivityController::class, 'students'])->name('students');
+                Route::get('/students/{student}', [ActivityController::class, 'student'])->name('student');
+                Route::post('/students/{student}/scores', [ActivityController::class, 'saveScores'])->name('scores');
+                Route::post('/students/{student}/score', [ActivityController::class, 'scoreSlot'])->name('score');
+                Route::post('/students/{student}/extra', [ActivityController::class, 'storeExtra'])->name('extra');
+                Route::patch('/submissions/{submission}/reject', [ActivityController::class, 'reject'])->name('submissions.reject');
+                Route::post('/submissions/{submission}/send-back', [ActivityController::class, 'reject'])->name('submissions.send-back');
+                Route::get('/submissions/{submission}/file', [ActivityController::class, 'file'])->name('submissions.file');
+                Route::get('/{activity}/edit', [ActivityController::class, 'edit'])->name('edit');
+                Route::put('/{activity}', [ActivityController::class, 'update'])->name('update');
+                Route::patch('/{activity}/toggle', [ActivityController::class, 'toggle'])->name('toggle');
+                Route::delete('/{activity}', [ActivityController::class, 'destroy'])->name('destroy');
+            });
+
         // ── Partner Schools ──
         Route::get('/partner-schools', [PartnerSchoolController::class, 'index'])->name('partner-schools.index');
         Route::get('/partner-schools/create', [PartnerSchoolController::class, 'create'])->name('partner-schools.create');
         Route::post('/partner-schools', [PartnerSchoolController::class, 'store'])->name('partner-schools.store');
         Route::get('/partner-schools/{partnerSchool}', [PartnerSchoolController::class, 'show'])->name('partner-schools.show');
+        Route::get('/partner-schools/{partnerSchool}/transfer', [PartnerSchoolController::class, 'transferForm'])->name('partner-schools.transfer');
+        Route::post('/partner-schools/{partnerSchool}/transfer', [PartnerSchoolController::class, 'transfer'])->name('partner-schools.transfer.store');
         Route::get('/partner-schools/{partnerSchool}/edit', [PartnerSchoolController::class, 'edit'])->name('partner-schools.edit');
         Route::put('/partner-schools/{partnerSchool}', [PartnerSchoolController::class, 'update'])->name('partner-schools.update');
         Route::delete('/partner-schools/{partnerSchool}', [PartnerSchoolController::class, 'destroy'])->name('partner-schools.destroy');
@@ -150,11 +246,12 @@ Route::middleware(['auth', 'role:coordinator'])
         // 4. Individual actions
         Route::patch('/deployments/{deployment}/supervisor', [CoordinatorDeploymentController::class, 'updateSupervisor'])
             ->name('deployments.update-supervisor');
-       
+
         Route::patch('/deployments/{deployment}/cancel', [CoordinatorDeploymentController::class, 'cancel'])
             ->name('deployments.cancel');
 
-        // ── Student Import ──
+        // ── Student Import (upload -> check every row -> confirm) ──
+        // The Program Head has the same feature under program-head.students.import.*
         Route::get('/student-import', [StudentImportController::class, 'index'])->name('students.import');
         Route::get('/student-import/template', [StudentImportController::class, 'downloadTemplate'])->name('students.import.template');
         Route::post('/student-import/upload', [StudentImportController::class, 'upload'])->name('students.import.upload');
@@ -171,6 +268,8 @@ Route::middleware(['auth', 'role:coordinator'])
                 Route::put('/{definition}', [RequirementDefinitionController::class, 'update'])->name('update');
                 Route::patch('/{definition}/toggle-active', [RequirementDefinitionController::class, 'toggleActive'])->name('toggle-active');
                 Route::delete('/{definition}', [RequirementDefinitionController::class, 'destroy'])->name('destroy');
+                Route::patch('/{definition}/reopen', [RequirementDefinitionController::class, 'reopenTerminal'])->name('reopen');
+                Route::patch('/{definition}/close', [RequirementDefinitionController::class, 'closeTerminal'])->name('close');
             });
 
         // ── Requirement Review (?stage=Field Study | Internship) ──
@@ -184,20 +283,66 @@ Route::middleware(['auth', 'role:coordinator'])
 
                 // Field Study
                 Route::patch('/{student}/accept', [RequirementReviewController::class, 'acceptFieldStudy'])->name('accept');
-                Route::patch('/{student}/reject', [RequirementReviewController::class, 'rejectFieldStudy'])->name('reject');
 
                 // Internship
                 Route::patch('/{student}/accept-internship', [RequirementReviewController::class, 'acceptInternship'])->name('accept-internship');
-                Route::patch('/{student}/reject-internship', [RequirementReviewController::class, 'rejectInternship'])->name('reject-internship');
+
+                Route::post('/{student}/requirements', [RequirementReviewController::class, 'storeExtraRequirement'])->name('store-requirement');
+                Route::post('/{student}/ongoing-requirements', [RequirementReviewController::class, 'storeOngoingRequirement'])->name('store-ongoing-requirement');
             });
 
-        // ── Field Study Completion Requests ──
+        // ── Field Study Completion Requests (the coordinator decides alone) ──
         Route::prefix('field-study-requests')
             ->name('field-study-requests.')
             ->group(function () {
                 Route::get('/', [CoordinatorFieldStudyRequestController::class, 'index'])->name('index');
                 Route::patch('/{fieldStudyRequest}/approve', [CoordinatorFieldStudyRequestController::class, 'approve'])->name('approve');
                 Route::patch('/{fieldStudyRequest}/reject', [CoordinatorFieldStudyRequestController::class, 'reject'])->name('reject');
+            });
+
+        // ── Reports (Cooperating Teacher and head reports) ──
+        Route::prefix('reports')
+            ->name('reports.')
+            ->group(function () {
+                Route::get('/', [SchoolReportController::class, 'index'])->name('index');
+                Route::patch('/{report}/acknowledge', [SchoolReportController::class, 'acknowledge'])->name('acknowledge');
+                Route::patch('/{report}/reply', [SchoolReportController::class, 'reply'])->name('reply');
+                Route::patch('/{report}/resolve', [SchoolReportController::class, 'resolve'])->name('resolve');
+                Route::get('/{report}/attachment', [SchoolReportController::class, 'attachment'])->name('attachment');
+            });
+
+        // ── Expired attendance (waited 15 days) ──
+        Route::prefix('expired-attendance')
+            ->name('expired.')
+            ->group(function () {
+                Route::get('/', [ExpiredAttendanceController::class, 'index'])->name('index');
+                Route::post('/{log}/accept', [ExpiredAttendanceController::class, 'accept'])->name('accept');
+                Route::post('/{log}/edit', [ExpiredAttendanceController::class, 'edit'])->name('edit');
+                Route::post('/{log}/reject', [ExpiredAttendanceController::class, 'reject'])->name('reject');
+            });
+
+        // ── Student Heads (one per program + block) ──
+        Route::prefix('student-heads')
+            ->name('student-heads.')
+            ->group(function () {
+                Route::get('/', [CoordinatorStudentHeadController::class, 'index'])->name('index');
+                Route::post('/assign', [CoordinatorStudentHeadController::class, 'assign'])->name('assign');
+                Route::patch('/{assignment}/end', [CoordinatorStudentHeadController::class, 'end'])->name('end');
+                Route::patch('/reports/{report}/dismiss', [CoordinatorStudentHeadController::class, 'dismissReport'])->name('reports.dismiss');
+                Route::get('/logs/{log}/photo', [CoordinatorStudentHeadController::class, 'photo'])->name('photo');
+                Route::patch('/{assignment}/dismiss-flag', [CoordinatorStudentHeadController::class, 'dismissFlag'])->name('dismiss-flag');
+                Route::get('/list', [CoordinatorStudentHeadController::class, 'list'])->name('list');
+            });
+
+        // ── Field Study school forms: check, confirm or return for changes ──
+        Route::prefix('field-study-forms')
+            ->name('field-study-forms.')
+            ->group(function () {
+                Route::get('/', [FieldStudyFormReviewController::class, 'index'])->name('index');
+                Route::get('/{student}', [FieldStudyFormReviewController::class, 'show'])->name('show');
+                Route::post('/{student}/confirm', [FieldStudyFormReviewController::class, 'confirm'])->name('confirm');
+                Route::post('/{student}/return', [FieldStudyFormReviewController::class, 'returnForChanges'])->name('return');
+                Route::get('/{student}/photo', [FieldStudyFormReviewController::class, 'photo'])->name('photo');
             });
     });
 
@@ -222,6 +367,7 @@ Route::middleware(['auth', 'role:supervisor'])
         Route::get('/students/{student}', [SupervisorStudentController::class, 'show'])
             ->name('students.show');
 
+        // Kept so older pages keep working. The Internship Passing page below is the main way.
         Route::patch('/students/{student}/pass-internship', [SupervisorStudentController::class, 'passInternship'])
             ->name('students.pass-internship');
 
@@ -234,6 +380,7 @@ Route::middleware(['auth', 'role:supervisor'])
             ->group(function () {
                 Route::get('/', [ObservationScheduleController::class, 'index'])->name('index');
                 Route::get('/create', [ObservationScheduleController::class, 'create'])->name('create');
+                Route::get('/history', [ObservationScheduleController::class, 'history'])->name('history'); // BEFORE {observation}
                 Route::post('/', [ObservationScheduleController::class, 'store'])->name('store');
                 Route::get('/{observation}', [ObservationScheduleController::class, 'show'])->name('show');
                 Route::get('/{observation}/edit', [ObservationScheduleController::class, 'edit'])->name('edit');
@@ -242,43 +389,123 @@ Route::middleware(['auth', 'role:supervisor'])
                 Route::patch('/{observation}/cancel', [ObservationScheduleController::class, 'cancel'])->name('cancel');
             });
 
-        // ── Evaluations ──
+        // ── Evaluations (Internship only) ──
         Route::get(
             'observation-schedules/{observationSchedule}/students/{student}/evaluate',
             [SupervisorEvaluationController::class, 'create']
         )->name('evaluations.create');
 
+        Route::get('evaluations', [SupervisorEvaluationController::class, 'index'])->name('evaluations.index');
         Route::post('evaluations', [SupervisorEvaluationController::class, 'store'])->name('evaluations.store');
         Route::get('evaluations/{evaluation}', [SupervisorEvaluationController::class, 'show'])->name('evaluations.show');
         Route::get('evaluations/{evaluation}/edit', [SupervisorEvaluationController::class, 'edit'])->name('evaluations.edit');
         Route::put('evaluations/{evaluation}', [SupervisorEvaluationController::class, 'update'])->name('evaluations.update');
-        Route::get('evaluations', [SupervisorEvaluationController::class, 'index'])->name('evaluations.index');
+        Route::get('evaluations/{evaluation}/review', [SupervisorEvaluationController::class, 'review'])->name('evaluations.review');
+        Route::post('evaluations/{evaluation}/confirm', [SupervisorEvaluationController::class, 'confirm'])->name('evaluations.confirm');
 
-        // Other Evaluator Results
-        Route::prefix('evaluations/{evaluation}/other-evaluator-results')
-            ->name('evaluations.other-evaluator-results.')
+        // ── Evaluator codes: one code per program + block, you pick the students ──
+        Route::get('evaluator-codes', [EvaluatorAccessCodeController::class, 'blocks'])->name('evaluator-codes.index');
+        Route::post('evaluator-codes', [EvaluatorAccessCodeController::class, 'store'])->name('evaluator-codes.store');
+
+        Route::prefix('evaluations/{evaluation}/evaluator-codes')
+            ->name('evaluations.evaluator-codes.')
             ->group(function () {
-                Route::get('/', [OtherEvaluatorResultController::class, 'index'])->name('index');
-                Route::post('/', [OtherEvaluatorResultController::class, 'store'])->name('store');
+                Route::get('/', [EvaluatorAccessCodeController::class, 'index'])->name('index');
+                Route::post('/', [EvaluatorAccessCodeController::class, 'storeForEvaluation'])->name('store');
             });
+
+        Route::patch('evaluator-codes/{evaluatorAccessCode}/revoke', [EvaluatorAccessCodeController::class, 'revoke'])
+            ->name('evaluator-codes.revoke');
+
+        Route::patch('evaluator-codes/{evaluatorAccessCode}/capacity', [EvaluatorAccessCodeController::class, 'capacity'])
+            ->name('evaluator-codes.capacity');
+
+        // ── Other Evaluator Results (view / delete only. Evaluators submit through their code) ──
+        Route::get('evaluations/{evaluation}/other-evaluator-results', [OtherEvaluatorResultController::class, 'index'])
+            ->name('evaluations.other-evaluator-results.index');
 
         Route::prefix('other-evaluator-results/{otherEvaluatorResult}')
             ->name('other-evaluator-results.')
             ->group(function () {
                 Route::get('/', [OtherEvaluatorResultController::class, 'show'])->name('show');
-                // POST + _method=PUT for multipart file upload
-                Route::post('/', [OtherEvaluatorResultController::class, 'update'])->name('update');
                 Route::delete('/', [OtherEvaluatorResultController::class, 'destroy'])->name('destroy');
             });
 
-        // ── Field Study Completion Requests ──
-        Route::prefix('field-study-requests')
-            ->name('field-study-requests.')
+        // ── Field Study form: opening date per block, read-only submissions ──
+        Route::prefix('field-study-forms')
+            ->name('field-study-forms.')
             ->group(function () {
-                Route::get('/', [FieldStudyRequestController::class, 'index'])->name('index');
-                Route::patch('/{fieldStudyRequest}/approve', [FieldStudyRequestController::class, 'approve'])->name('approve');
-                Route::patch('/{fieldStudyRequest}/reject', [FieldStudyRequestController::class, 'reject'])->name('reject');
+                Route::get('/', [FieldStudySchoolGradeController::class, 'index'])->name('index');
+                Route::put('/schedule', [FieldStudySchoolGradeController::class, 'saveSchedule'])->name('schedule');
+                Route::get('/{student}/photo', [FieldStudySchoolGradeController::class, 'photo'])->name('photo');
             });
+
+        // ── Internship Passing Requests (the coordinator passed first, the supervisor gives the final pass) ──
+        Route::prefix('internship-passing-requests')
+            ->name('internship-passing-requests.')
+            ->group(function () {
+                Route::get('/', [InternshipPassingRequestController::class, 'index'])->name('index');
+                Route::patch('/{student}/pass', [InternshipPassingRequestController::class, 'pass'])->name('pass');
+            });
+
+        // Old link, so any page that still points to it keeps working.
+        Route::get('field-study-requests', fn () => redirect()->route('supervisor.internship-passing-requests.index'))
+            ->name('field-study-requests.index');
+    });
+
+/*
+|--------------------------------------------------------------------------
+| Other Evaluator (code login, no account)
+| Must stay OUTSIDE every auth / role group.
+|--------------------------------------------------------------------------
+*/
+
+Route::prefix('evaluator')
+    ->name('evaluator.')
+    ->group(function () {
+
+        Route::get('/login', [EvaluatorAuthController::class, 'showLogin'])->name('login');
+        Route::post('/login', [EvaluatorAuthController::class, 'login'])
+            ->middleware('throttle:8,1')
+            ->name('login.store');
+
+        Route::get('/done', [EvaluatorSubmissionController::class, 'done'])->name('done');
+
+        Route::middleware('evaluator.session')->group(function () {
+            Route::get('/profile', [EvaluatorAuthController::class, 'showProfile'])->name('profile');
+            Route::post('/profile', [EvaluatorAuthController::class, 'saveProfile'])->name('profile.save');
+
+            Route::get('/form', [EvaluatorSubmissionController::class, 'form'])->name('form');
+            Route::get('/students/{student}', [EvaluatorSubmissionController::class, 'student'])->name('student');
+            Route::post('/students/{student}', [EvaluatorSubmissionController::class, 'submit'])
+                ->middleware('throttle:20,1')
+                ->name('submit');
+
+            Route::post('/logout', [EvaluatorAuthController::class, 'logout'])->name('logout');
+        });
+    });
+
+/*
+|--------------------------------------------------------------------------
+| Program Head Routes
+|--------------------------------------------------------------------------
+*/
+
+Route::middleware(['auth', 'role:program_head'])
+    ->prefix('program-head')
+    ->name('program-head.')
+    ->group(function () {
+
+        Route::get('/dashboard', [ProgramHeadDashboardController::class, 'index'])
+            ->name('dashboard');
+
+        // ── Student Import (same feature as the coordinator, limited to this head's course codes) ──
+        Route::get('/student-import', [ProgramHeadImportController::class, 'index'])->name('students.import');
+        Route::get('/student-import/template', [ProgramHeadImportController::class, 'downloadTemplate'])->name('students.import.template');
+        Route::post('/student-import/upload', [ProgramHeadImportController::class, 'upload'])->name('students.import.upload');
+        Route::post('/student-import/process', [ProgramHeadImportController::class, 'process'])->name('students.import.process');
+
+        // Students list and profile routes are added here in the next steps.
     });
 
 /*
@@ -287,13 +514,28 @@ Route::middleware(['auth', 'role:supervisor'])
 |--------------------------------------------------------------------------
 */
 
-Route::middleware(['auth', 'role:student'])->group(function () {
+Route::middleware(['auth', 'role:student', 'student.profile'])->group(function () {
+
+    // Complete profile (email, mobile, block). The middleware lets these through.
+    Route::get('/student/profile/complete', [StudentProfileSetupController::class, 'edit'])
+        ->name('student.profile.complete');
+
+    Route::post('/student/profile/complete', [StudentProfileSetupController::class, 'update'])
+        ->name('student.profile.complete.store');
 
     Route::get('/student/dashboard', [StudentDashboardController::class, 'index'])
         ->name('student.dashboard');
 
     Route::get('/student/profile', [StudentProfileController::class, 'index'])
         ->name('student.profile');
+
+            Route::get('/student/profile/settings', [StudentProfileController::class, 'settings'])
+        ->name('student.profile.settings');
+
+    Route::put('/student/profile/settings', [StudentProfileController::class, 'updateSettings'])
+        ->name('student.profile.settings.update');
+
+    // ... everything else in the student group stays exactly as it is ...
 
     // School selection (Field Study or Internship, decided by the controller)
     Route::get('/student/deployment/select-school', [StudentDeploymentController::class, 'index'])
@@ -319,7 +561,7 @@ Route::middleware(['auth', 'role:student'])->group(function () {
     Route::post('/student/field-study/request-completion', [StudentFieldStudyRequestController::class, 'store'])
         ->name('student.field-study.completion-request.store');
 
-    // Internship Overview // NEW
+    // Internship Overview
     Route::get('/student/internship', [InternshipController::class, 'index'])
         ->name('student.internship');
 
@@ -331,16 +573,115 @@ Route::middleware(['auth', 'role:student'])->group(function () {
     Route::post('/student/internship/requirements', [RequirementController::class, 'store'])
         ->name('student.internship.requirements.store');
 
+    // Activities (points and grade, read only)
+    Route::get('/student/activities', [StudentActivityController::class, 'index'])
+        ->name('student.activities');
+    Route::post('/student/activities', [StudentActivityController::class, 'store'])->name('student.activities.store');
+    Route::get('/student/activities/submissions/{submission}/file', [StudentActivityController::class, 'show'])->name('student.activities.file');
+
     // Teaching hours / daily logs
     Route::get('/student/teaching-hours', [DailyLogController::class, 'index'])
         ->name('student.teaching-hours');
 
     Route::post('/student/teaching-hours/time-in', [DailyLogController::class, 'timeIn'])
+        ->middleware('throttle:20,1')
         ->name('student.teaching-hours.time-in');
 
     Route::post('/student/teaching-hours/time-out', [DailyLogController::class, 'timeOut'])
+        ->middleware('throttle:20,1')
         ->name('student.teaching-hours.time-out');
+
+    // "Student Head unavailable" report (limited so it cannot be spammed)
+    Route::post('/student/teaching-hours/report-head', [DailyLogController::class, 'report'])
+        ->middleware('throttle:5,1')
+        ->name('student.teaching-hours.report-head');
+
+    // ── Student Head (attendance review) ──
+    Route::middleware('student.head')
+        ->prefix('student/head')
+        ->name('student.head.')
+        ->group(function () {
+            Route::get('/', [StudentHeadController::class, 'index'])->name('index');
+
+            Route::post('/logs/{log}/accept', [StudentHeadController::class, 'accept'])->name('accept');
+            Route::post('/logs/{log}/edit',   [StudentHeadController::class, 'edit'])->name('edit');
+            Route::post('/logs/{log}/cancel', [StudentHeadController::class, 'cancel'])->name('cancel');
+            Route::post('/logs/{log}/pause',  [StudentHeadController::class, 'pause'])->name('pause');
+            Route::get('/logs/{log}/photo',   [StudentHeadController::class, 'photo'])->name('photo');
+
+            Route::get('/record',  [StudentHeadController::class, 'recordForm'])->name('record');
+            Route::post('/record', [StudentHeadController::class, 'record'])->middleware('throttle:20,1')->name('record.store');
+
+            // Reports to the coordinator
+            Route::prefix('reports')->name('reports.')->group(function () {
+                Route::get('/', [StudentHeadReportController::class, 'index'])->name('index');
+                Route::get('/create', [StudentHeadReportController::class, 'create'])->name('create');
+                Route::post('/', [StudentHeadReportController::class, 'store'])->middleware('throttle:10,60')->name('store');
+                Route::get('/{report}', [StudentHeadReportController::class, 'show'])->name('show');
+                Route::get('/{report}/edit', [StudentHeadReportController::class, 'edit'])->name('edit');
+                Route::put('/{report}', [StudentHeadReportController::class, 'update'])->middleware('throttle:20,60')->name('update');
+                Route::delete('/{report}', [StudentHeadReportController::class, 'destroy'])->name('destroy');
+                Route::get('/{report}/attachment', [StudentHeadReportController::class, 'attachment'])->name('attachment');
+            });
+        });
 });
+
+/*
+|--------------------------------------------------------------------------
+| Cooperating Teacher Routes (one per partner school)
+|--------------------------------------------------------------------------
+*/
+
+Route::middleware(['auth', 'role:cooperating_teacher', 'cooperating.teacher'])
+    ->prefix('teacher')
+    ->name('teacher.')
+    ->group(function () {
+
+        // Attendance review
+        Route::get('/', [TeacherAttendanceController::class, 'index'])->name('dashboard');
+
+        Route::post('/logs/{log}/accept', [TeacherAttendanceController::class, 'accept'])->name('accept');
+        Route::post('/logs/{log}/edit',   [TeacherAttendanceController::class, 'edit'])->name('edit');
+        Route::post('/logs/{log}/cancel', [TeacherAttendanceController::class, 'cancel'])->name('cancel');
+        Route::post('/logs/{log}/pause',  [TeacherAttendanceController::class, 'pause'])->name('pause');
+        Route::get('/logs/{log}/photo',   [TeacherAttendanceController::class, 'photo'])->name('photo');
+
+        Route::get('/record',  [TeacherAttendanceController::class, 'recordForm'])->name('record');
+        Route::post('/record', [TeacherAttendanceController::class, 'record'])->middleware('throttle:20,1')->name('record.store');
+
+        // Students (read-only)
+        Route::get('/students', [TeacherStudentController::class, 'index'])->name('students.index');
+
+        // Reports to the coordinator
+        Route::prefix('reports')->name('reports.')->group(function () {
+            Route::get('/', [TeacherReportController::class, 'index'])->name('index');
+            Route::get('/create', [TeacherReportController::class, 'create'])->name('create');
+            Route::post('/', [TeacherReportController::class, 'store'])->middleware('throttle:10,60')->name('store');
+            Route::get('/{report}', [TeacherReportController::class, 'show'])->name('show');
+            Route::get('/{report}/edit', [TeacherReportController::class, 'edit'])->name('edit');
+            Route::put('/{report}', [TeacherReportController::class, 'update'])->middleware('throttle:20,60')->name('update');
+            Route::delete('/{report}', [TeacherReportController::class, 'destroy'])->name('destroy');
+            Route::get('/{report}/attachment', [TeacherReportController::class, 'attachment'])->name('attachment');
+        });
+
+        // Profile
+        Route::get('/profile', [TeacherProfileController::class, 'edit'])->name('profile.edit');
+        Route::patch('/profile', [TeacherProfileController::class, 'update'])->name('profile.update');
+        Route::put('/profile/password', [TeacherProfileController::class, 'password'])->name('profile.password');
+
+        // Notifications (CT)
+        Route::get('/notifications', [TeacherNotificationController::class, 'index'])->name('notifications.index');
+
+        // Field Study grading form
+        Route::prefix('field-study')->name('field-study.')->group(function () {
+            Route::get('/', [TeacherFieldStudyFormController::class, 'index'])->name('index');
+            Route::get('/{student}', [TeacherFieldStudyFormController::class, 'form'])->name('form');
+            Route::post('/{student}', [TeacherFieldStudyFormController::class, 'save'])->middleware('throttle:10,1')->name('save');
+            Route::get('/{student}/photo', [TeacherFieldStudyFormController::class, 'photo'])->name('photo');
+            Route::put('/{student}', [TeacherFieldStudyFormController::class, 'update'])->middleware('throttle:10,1')->name('update');
+            Route::delete('/{student}', [TeacherFieldStudyFormController::class, 'destroy'])->middleware('throttle:10,1')->name('destroy');
+        });
+    });
 
 /*
 |--------------------------------------------------------------------------
@@ -350,11 +691,13 @@ Route::middleware(['auth', 'role:student'])->group(function () {
 
 Route::middleware('auth')->get('/dashboard', function () {
     return match (auth()->user()->role) {
-        'admin'       => redirect()->route('admin.dashboard'),
-        'coordinator' => redirect()->route('coordinator.dashboard'),
-        'supervisor'  => redirect()->route('supervisor.dashboard'),
-        'student'     => redirect()->route('student.dashboard'),
-        default       => abort(403),
+        'admin'               => redirect()->route('admin.dashboard'),
+        'coordinator'         => redirect()->route('coordinator.dashboard'),
+        'supervisor'          => redirect()->route('supervisor.dashboard'),
+        'program_head'        => redirect()->route('program-head.dashboard'),
+        'student'             => redirect()->route('student.dashboard'),
+        'cooperating_teacher' => redirect()->route('teacher.dashboard'),
+        default               => abort(403),
     };
 })->name('dashboard');
 

@@ -382,7 +382,6 @@
                     Choose the supervisor who will approve
                     <span x-text="mode === 'all' ? 'every student currently pending.' : ids.length + ' selected student(s).'"></span>
                 </p>
-
                 <form
                     method="POST"
                     x-bind:action="mode === 'all' ? '{{ route('coordinator.deployments.approve-all') }}' : '{{ route('coordinator.deployments.approve-selected') }}'"
@@ -497,7 +496,7 @@
                             <th class="px-6 py-4">Partner School</th>
                             <th class="px-6 py-4">Type</th>
                             <th class="px-6 py-4">School Year</th>
-                            <th class="px-6 py-4">Deployed On</th>
+                            <th class="px-6 py-4">Start &ndash; End</th>
                             <th class="px-6 py-4 text-right">Actions</th>
                         </tr>
                     </thead>
@@ -531,7 +530,11 @@
                                     <span class="inline-flex px-2 py-0.5 rounded text-[10px] font-extrabold uppercase bg-slate-100 text-slate-500 border border-slate-200/50">{{ $deployment->program }}</span>
                                 </td>
                                 <td class="px-6 py-4 text-slate-500">{{ $deployment->school_year }}</td>
-                                <td class="px-6 py-4 text-slate-400">{{ optional($deployment->deployment_date)->format('M d, Y') }}</td>
+                                                               <td class="px-6 py-4 text-slate-400 whitespace-nowrap">
+                                    {{ optional($deployment->start_date)->format('M d, Y') ?? '—' }}
+                                    &ndash;
+                                    {{ optional($deployment->end_date)->format('M d, Y') ?? '—' }}
+                                </td>
                                 <td class="px-6 py-4">
                                     <div class="flex items-center justify-end gap-2">
                                         <a href="{{ route('coordinator.deployments.show', $deployment) }}" class="inline-flex items-center justify-center px-3.5 py-2 rounded-xl text-xs font-bold bg-slate-100 hover:bg-slate-200 text-slate-700 transition">View</a>

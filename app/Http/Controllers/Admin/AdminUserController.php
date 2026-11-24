@@ -7,26 +7,33 @@ use App\Http\Controllers\Controller;
 use App\Models\User;
 use App\Models\Coordinator;
 use App\Models\Supervisor;
+use App\Models\CooperatingTeacher;
+use App\Models\DailyLog;
+use App\Models\HeadUnavailabilityReport;
+use App\Models\PartnerSchool;
+use App\Models\ProgramHeadCourseCode;
 
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 
 class AdminUserController extends Controller
 {
     /**
-     * Only Coordinator and Supervisor accounts are managed here.
-     * Admin and Student accounts are never touched.
+     * Only Coordinator, Supervisor, Program Head and Cooperating Teacher accounts
+     * are managed here. Admin and Student accounts are never touched.
      */
-    private const MANAGED_ROLES = ['coordinator', 'supervisor'];
+    private const MANAGED_ROLES = ['coordinator', 'supervisor', 'program_head', 'cooperating_teacher'];
 
     // ─────────────────────────────────────────────
     //  INDEX
     // ─────────────────────────────────────────────
     public function index(Request $request)
     {
-        $query = User::whereIn('role', self::MANAGED_ROLES)
+        $query = User::with(['programHead.courseCodes', 'cooperatingTeacher.partnerSchool'])
+            ->whereIn('role', self::MANAGED_ROLES)
             ->orderBy('created_at', 'desc');
 
         // Search
@@ -61,7 +68,9 @@ class AdminUserController extends Controller
     // ─────────────────────────────────────────────
     public function create()
     {
-        return view('admin.users.create');
+        return view('admin.users.create', [
+            'schools' => $this->availableSchools(),
+        ]);
     }
 
     // ─────────────────────────────────────────────
@@ -76,10 +85,33 @@ class AdminUserController extends Controller
             'email'         => ['required', 'email', 'max:255', 'unique:users,email'],
             'mobile_number' => ['nullable', 'string', 'max:20'],
             'role'          => ['required', Rule::in(self::MANAGED_ROLES)],
+            'course_codes'  => ['required_if:role,program_head', 'nullable', 'string', 'max:255'],
+
+            // Cooperating Teacher only (ignored for every other role)
+            'partner_school_id' => [
+                'exclude_unless:role,cooperating_teacher',
+                'required',
+                'integer',
+                Rule::exists('partner_schools', 'id')->whereNull('deleted_at'),
+                Rule::unique('cooperating_teachers', 'partner_school_id'),
+            ],
+            'position'      => ['exclude_unless:role,cooperating_teacher', 'nullable', 'string', 'max:100'],
+
             'password'      => ['required', 'string', 'min:8', 'confirmed'],
+        ], [
+            'course_codes.required_if'     => 'Enter at least one course code for a Program Head.',
+            'partner_school_id.required'   => 'Choose the school this Cooperating Teacher belongs to.',
+            'partner_school_id.unique'     => 'That school already has a Cooperating Teacher.',
+            'partner_school_id.exists'     => 'Choose a valid partner school.',
         ]);
 
-        DB::transaction(function () use ($validated) {
+        // Parsed and checked BEFORE anything is saved, so a bad or duplicate
+        // course code never leaves a half-created account behind.
+        $courseCodes = $validated['role'] === 'program_head'
+            ? $this->parseCourseCodes($validated['course_codes'] ?? '')
+            : [];
+
+        DB::transaction(function () use ($validated, $courseCodes) {
 
             /*
             |--------------------------------------------------------------------------
@@ -134,6 +166,42 @@ class AdminUserController extends Controller
                 ]);
             }
 
+            /*
+            |--------------------------------------------------------------------------
+            | Create Program Head Profile + Course Codes
+            |--------------------------------------------------------------------------
+            */
+            if ($validated['role'] === 'program_head') {
+
+                $head = $user->programHead()->create([
+                    'employee_number' => null,
+                    'first_name'      => $validated['first_name'],
+                    'middle_name'     => $validated['middle_name'] ?? null,
+                    'last_name'       => $validated['last_name'],
+                    'status'          => true,
+                ]);
+
+                $head->syncCourseCodes($courseCodes);
+            }
+
+            /*
+            |--------------------------------------------------------------------------
+            | Create Cooperating Teacher Profile (one per partner school)
+            |--------------------------------------------------------------------------
+            */
+            if ($validated['role'] === 'cooperating_teacher') {
+
+                $user->cooperatingTeacher()->create([
+                    'partner_school_id' => $validated['partner_school_id'],
+                    'first_name'        => $validated['first_name'],
+                    'middle_name'       => $validated['middle_name'] ?? null,
+                    'last_name'         => $validated['last_name'],
+                    'position'          => $validated['position'] ?? null,
+                    'contact_number'    => $validated['mobile_number'] ?? null,
+                    'status'            => true,
+                ]);
+            }
+
             // Record Admin activity
             ActivityLog::record(
                 'Created account',
@@ -155,7 +223,12 @@ class AdminUserController extends Controller
     {
         $this->authorizeManaged($user);
 
-        return view('admin.users.edit', compact('user'));
+        $user->load(['programHead.courseCodes', 'cooperatingTeacher']);
+
+        return view('admin.users.edit', [
+            'user'    => $user,
+            'schools' => $this->availableSchools($user->cooperatingTeacher?->partner_school_id),
+        ]);
     }
 
     // ─────────────────────────────────────────────
@@ -165,6 +238,8 @@ class AdminUserController extends Controller
     {
         $this->authorizeManaged($user);
 
+        $teacher = $user->cooperatingTeacher;
+
         $validated = $request->validate([
             'first_name'    => ['required', 'string', 'max:100'],
             'last_name'     => ['required', 'string', 'max:100'],
@@ -172,8 +247,34 @@ class AdminUserController extends Controller
             'email'         => ['required', 'email', 'max:255', Rule::unique('users', 'email')->ignore($user->id)],
             'mobile_number' => ['nullable', 'string', 'max:20'],
             'role'          => ['required', Rule::in(self::MANAGED_ROLES)],
+            'course_codes'  => ['required_if:role,program_head', 'nullable', 'string', 'max:255'],
+
+            // Cooperating Teacher only (ignored for every other role)
+            'partner_school_id' => [
+                'exclude_unless:role,cooperating_teacher',
+                'required',
+                'integer',
+                Rule::exists('partner_schools', 'id')->whereNull('deleted_at'),
+                Rule::unique('cooperating_teachers', 'partner_school_id')->ignore($teacher?->id),
+            ],
+            'position'      => ['exclude_unless:role,cooperating_teacher', 'nullable', 'string', 'max:100'],
+
             'status'        => ['required', 'boolean'],
+        ], [
+            'course_codes.required_if'     => 'Enter at least one course code for a Program Head.',
+            'partner_school_id.required'   => 'Choose the school this Cooperating Teacher belongs to.',
+            'partner_school_id.unique'     => 'That school already has a Cooperating Teacher.',
+            'partner_school_id.exists'     => 'Choose a valid partner school.',
         ]);
+
+        // Parsed and checked BEFORE anything is saved. The Program Head's own
+        // existing codes are ignored by the "already assigned" check.
+        $courseCodes = $validated['role'] === 'program_head'
+            ? $this->parseCourseCodes($validated['course_codes'] ?? '', $user->programHead?->id)
+            : [];
+
+        // Also checked BEFORE anything is saved.
+        $this->guardTeacherChange($user, $validated['role'], $validated['partner_school_id'] ?? null);
 
         // Save old role before updating
         $oldRole = $user->role;
@@ -198,13 +299,22 @@ class AdminUserController extends Controller
 
         if ($oldRole !== $validated['role']) {
 
-            // Remove old profile
+            // Remove old profile (a Program Head's course codes go with it)
             if ($oldRole === 'coordinator' && $user->coordinator) {
                 $user->coordinator()->delete();
             }
 
             if ($oldRole === 'supervisor' && $user->supervisor) {
                 $user->supervisor()->delete();
+            }
+
+            if ($oldRole === 'program_head' && $user->programHead) {
+                $user->programHead()->delete();
+            }
+
+            // Already checked above: a Cooperating Teacher with history never gets here.
+            if ($oldRole === 'cooperating_teacher' && $user->cooperatingTeacher) {
+                $user->cooperatingTeacher()->delete();
             }
 
             // Create Coordinator profile
@@ -234,6 +344,34 @@ class AdminUserController extends Controller
                 ]);
             }
 
+            // Create Program Head profile + course codes
+            if ($validated['role'] === 'program_head') {
+
+                $head = $user->programHead()->create([
+                    'employee_number' => 'PH-' . time(),
+                    'first_name'      => $validated['first_name'],
+                    'middle_name'     => $validated['middle_name'] ?? null,
+                    'last_name'       => $validated['last_name'],
+                    'status'          => (bool) $validated['status'],
+                ]);
+
+                $head->syncCourseCodes($courseCodes);
+            }
+
+            // Create Cooperating Teacher profile
+            if ($validated['role'] === 'cooperating_teacher') {
+
+                $user->cooperatingTeacher()->create([
+                    'partner_school_id' => $validated['partner_school_id'],
+                    'first_name'        => $validated['first_name'],
+                    'middle_name'       => $validated['middle_name'] ?? null,
+                    'last_name'         => $validated['last_name'],
+                    'position'          => $validated['position'] ?? null,
+                    'contact_number'    => $validated['mobile_number'] ?? null,
+                    'status'            => (bool) $validated['status'],
+                ]);
+            }
+
         } else {
 
             // Update existing Coordinator profile
@@ -255,6 +393,33 @@ class AdminUserController extends Controller
                     'middle_name' => $validated['middle_name'] ?? null,
                     'last_name'   => $validated['last_name'],
                     'status'      => (bool) $validated['status'],
+                ]);
+            }
+
+            // Update existing Program Head profile + course codes
+            if ($user->role === 'program_head' && $user->programHead) {
+
+                $user->programHead->update([
+                    'first_name'  => $validated['first_name'],
+                    'middle_name' => $validated['middle_name'] ?? null,
+                    'last_name'   => $validated['last_name'],
+                    'status'      => (bool) $validated['status'],
+                ]);
+
+                $user->programHead->syncCourseCodes($courseCodes);
+            }
+
+            // Update existing Cooperating Teacher profile
+            if ($user->role === 'cooperating_teacher' && $user->cooperatingTeacher) {
+
+                $user->cooperatingTeacher->update([
+                    'partner_school_id' => $validated['partner_school_id'],
+                    'first_name'        => $validated['first_name'],
+                    'middle_name'       => $validated['middle_name'] ?? null,
+                    'last_name'         => $validated['last_name'],
+                    'position'          => $validated['position'] ?? null,
+                    'contact_number'    => $validated['mobile_number'] ?? null,
+                    'status'            => (bool) $validated['status'],
                 ]);
             }
         }
@@ -279,6 +444,14 @@ class AdminUserController extends Controller
     {
         $this->authorizeManaged($user);
 
+        // A Cooperating Teacher who already reviewed attendance or sent reports
+        // stays, so those entries keep showing who decided them.
+        if ($user->cooperatingTeacher && $this->teacherHasHistory($user->cooperatingTeacher)) {
+            return redirect()
+                ->route('admin.users.index')
+                ->with('error', "{$user->name} already reviewed attendance or sent reports, so the account cannot be deleted. Deactivate it instead.");
+        }
+
         // Record Admin activity before deleting the user
         ActivityLog::record(
             'Deleted account',
@@ -293,6 +466,14 @@ class AdminUserController extends Controller
 
         if ($user->supervisor) {
             $user->supervisor->delete();
+        }
+
+        if ($user->programHead) {
+            $user->programHead->delete();
+        }
+
+        if ($user->cooperatingTeacher) {
+            $user->cooperatingTeacher->delete();
         }
 
         $user->delete();
@@ -321,6 +502,18 @@ class AdminUserController extends Controller
 
         if ($user->supervisor) {
             $user->supervisor->update([
+                'status' => true,
+            ]);
+        }
+
+        if ($user->programHead) {
+            $user->programHead->update([
+                'status' => true,
+            ]);
+        }
+
+        if ($user->cooperatingTeacher) {
+            $user->cooperatingTeacher->update([
                 'status' => true,
             ]);
         }
@@ -361,6 +554,18 @@ class AdminUserController extends Controller
             ]);
         }
 
+        if ($user->programHead) {
+            $user->programHead->update([
+                'status' => false,
+            ]);
+        }
+
+        if ($user->cooperatingTeacher) {
+            $user->cooperatingTeacher->update([
+                'status' => false,
+            ]);
+        }
+
         // Record Admin activity
         ActivityLog::record(
             'Deactivated account',
@@ -384,9 +589,11 @@ class AdminUserController extends Controller
         $random    = strtoupper(substr(bin2hex(random_bytes(3)), 0, 6));
         $temporary = "Intern@{$random}";
 
+        // A Cooperating Teacher is not forced to change it; they can do it
+        // from their own profile page.
         $user->update([
-            'password'            => Hash::make($temporary),
-            'must_change_password' => true,
+            'password'             => Hash::make($temporary),
+            'must_change_password' => $user->role !== 'cooperating_teacher',
         ]);
 
         // Record Admin activity
@@ -402,17 +609,130 @@ class AdminUserController extends Controller
             ->route('admin.users.index')
             ->with('password_reset', [
                 'name'     => $user->name,
+                'role'     => $user->role,
                 'password' => $temporary,
             ]);
     }
 
     // ─────────────────────────────────────────────
-    //  GUARD: only allow coordinator / supervisor
+    //  GUARDS / HELPERS
     // ─────────────────────────────────────────────
+
+    /** Only allow coordinator / supervisor / program head / cooperating teacher accounts. */
     private function authorizeManaged(User $user): void
     {
         if (! in_array($user->role, self::MANAGED_ROLES)) {
             abort(403, 'This account cannot be managed here.');
         }
+    }
+
+    /**
+     * Schools that can still get a Cooperating Teacher (one per school).
+     * $keepSchoolId is the school the edited teacher already has.
+     */
+    private function availableSchools(?int $keepSchoolId = null)
+    {
+        return PartnerSchool::query()
+            ->where(function ($q) use ($keepSchoolId) {
+                $q->whereDoesntHave('cooperatingTeacher');
+
+                if ($keepSchoolId) {
+                    $q->orWhere('id', $keepSchoolId);
+                }
+            })
+            ->orderBy('school_name')
+            ->get(['id', 'school_name']);
+    }
+
+    /** Has this teacher reviewed, paused, cancelled or recorded an entry, or sent a report? */
+    private function teacherHasHistory(CooperatingTeacher $teacher): bool
+    {
+        $columns = [
+            'time_in_reviewed_by_teacher',
+            'time_out_reviewed_by_teacher',
+            'paused_by_teacher',
+            'cancelled_by_teacher',
+            'recorded_by_teacher',
+        ];
+
+        $reviewed = DailyLog::query()
+            ->where(function ($q) use ($columns, $teacher) {
+                foreach ($columns as $column) {
+                    $q->orWhere($column, $teacher->id);
+                }
+            })
+            ->exists();
+
+        return $reviewed
+            || HeadUnavailabilityReport::where('cooperating_teacher_id', $teacher->id)->exists();
+    }
+
+    /**
+     * Stops two changes that would orphan attendance:
+     *  - taking the Cooperating Teacher role away from a teacher with history;
+     *  - moving a teacher to another school while the old school has waiting entries.
+     */
+    private function guardTeacherChange(User $user, string $newRole, ?int $newSchoolId): void
+    {
+        $teacher = $user->cooperatingTeacher;
+
+        if (! $teacher) {
+            return;
+        }
+
+        if ($newRole !== 'cooperating_teacher') {
+            if ($this->teacherHasHistory($teacher)) {
+                throw ValidationException::withMessages([
+                    'role' => 'This Cooperating Teacher already reviewed attendance or sent reports, so the role cannot be changed. Deactivate the account instead.',
+                ]);
+            }
+
+            return;
+        }
+
+        if ($newSchoolId
+            && (int) $newSchoolId !== (int) $teacher->partner_school_id
+            && $teacher->logsQuery()->waiting()->exists()) {
+            throw ValidationException::withMessages([
+                'partner_school_id' => 'The current school still has waiting attendance entries. Clear them before moving this teacher to another school.',
+            ]);
+        }
+    }
+
+    /**
+     * "c234, C235 ; c236" -> ['C234', 'C235', 'C236'].
+     * Rejects bad formats and codes that already belong to another Program Head.
+     */
+    private function parseCourseCodes(string $input, ?int $ignoreHeadId = null): array
+    {
+        $codes = collect(preg_split('/[\s,;]+/', strtoupper($input), -1, PREG_SPLIT_NO_EMPTY))
+            ->unique()
+            ->values();
+
+        if ($codes->isEmpty()) {
+            throw ValidationException::withMessages([
+                'course_codes' => 'Enter at least one course code.',
+            ]);
+        }
+
+        $invalid = $codes->reject(fn ($c) => preg_match('/^[A-Z0-9\-]{2,20}$/', $c));
+
+        if ($invalid->isNotEmpty()) {
+            throw ValidationException::withMessages([
+                'course_codes' => 'Invalid course code: ' . $invalid->implode(', ') . '. Use letters and numbers only.',
+            ]);
+        }
+
+        $taken = ProgramHeadCourseCode::whereIn('course_code', $codes)
+            ->when($ignoreHeadId, fn ($q) => $q->where('program_head_id', '!=', $ignoreHeadId))
+            ->pluck('course_code');
+
+        if ($taken->isNotEmpty()) {
+            throw ValidationException::withMessages([
+                'course_codes' => 'Already assigned to another Program Head: ' . $taken->implode(', ') . '.',
+            ]);
+        }
+
+        return $codes->all();
     }
 }

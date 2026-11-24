@@ -1,9 +1,23 @@
 {{-- resources/views/coordinator/partials/navbar.blade.php --}}
-{{-- Shared coordinator navigation (same as the dashboard). Usage: @include('coordinator.partials.navbar') --}}
+{{-- Shared coordinator navigation. Usage: @include('coordinator.partials.navbar') --}}
 
 @php
     $user = $user ?? auth()->user();
 
+    // Badge counts (each query runs once)
+    $headReports    = \App\Models\HeadUnavailabilityReport::headUnavailable()->open()->count();
+    $expiredPending = \App\Models\DailyLog::expiredPending()->count();
+    $formsWaiting   = \App\Models\FieldStudySchoolGrade::awaitingConfirmation()->count();
+    $internshipWait = \App\Models\Evaluation::whereNotNull('confirmed_at')->whereNull('coordinator_confirmed_at')->count();
+    $openReports = \App\Models\HeadUnavailabilityReport::open()
+        ->whereIn('reporter_type', [
+            \App\Models\HeadUnavailabilityReport::REPORTER_TEACHER,
+            \App\Models\HeadUnavailabilityReport::REPORTER_HEAD,
+        ])->count();
+    /*
+    | Items with 'children' become a dropdown. The dropdown button is highlighted
+    | when any child is active, and its badge is the sum of the children's badges.
+    */
     $coordinatorNav = [
         [
             'label'  => 'Dashboard',
@@ -21,16 +35,86 @@
             'active' => request()->routeIs('coordinator.requirements.*'),
         ],
         [
-            'label'  => 'Partner Schools',
-            'url'    => route('coordinator.partner-schools.index'),
-            'active' => request()->routeIs('coordinator.partner-schools.*'),
+            'label'  => 'Activities',
+            'url'    => route('coordinator.activities.index'),
+            'active' => request()->routeIs('coordinator.activities.*'),
         ],
         [
-            'label'  => 'Deployments',
-            'url'    => route('coordinator.deployments.index'),
-            'active' => request()->routeIs('coordinator.deployments.*'),
+            'label'    => 'Grades',
+            'children' => [
+                [
+                    'label'  => 'Overview',
+                    'url'    => route('coordinator.grades.index'),
+                    'active' => request()->routeIs('coordinator.grades.index'),
+                ],
+                [
+                    'label'  => 'Field Study Grades',
+                    'url'    => route('coordinator.grades.field-study'),
+                    'active' => request()->routeIs('coordinator.grades.field-study*'),
+                ],
+                [
+                    'label'  => 'Field Study Forms',
+                    'url'    => route('coordinator.field-study-forms.index'),
+                    'active' => request()->routeIs('coordinator.field-study-forms.*'),
+                    'badge'  => $formsWaiting,
+                ],
+                [
+                    'label'  => 'Internship Results',
+                    'url'    => route('coordinator.grades.internship'),
+                    'active' => request()->routeIs('coordinator.grades.internship*'),
+                    'badge'  => $internshipWait,
+                ],
+            ],
+        ],
+        [
+            'label'    => 'Placement',
+            'children' => [
+                [
+                    'label'  => 'Partner Schools',
+                    'url'    => route('coordinator.partner-schools.index'),
+                    'active' => request()->routeIs('coordinator.partner-schools.*'),
+                ],
+                [
+                    'label'  => 'Deployments',
+                    'url'    => route('coordinator.deployments.index'),
+                    'active' => request()->routeIs('coordinator.deployments.*'),
+                ],
+            ],
+        ],
+        [
+            'label'    => 'Attendance',
+            'children' => [
+                [
+                    'label'  => 'Student Heads',
+                    'url'    => route('coordinator.student-heads.index'),
+                    'active' => request()->routeIs('coordinator.student-heads.*'),
+                    'badge'  => $headReports,
+                ],
+                [
+                    'label'  => 'Expired Attendance',
+                    'url'    => route('coordinator.expired.index'),
+                    'active' => request()->routeIs('coordinator.expired.*'),
+                    'badge'  => $expiredPending,
+                ],
+                                [
+                    'label'  => 'Reports',
+                    'url'    => route('coordinator.reports.index'),
+                    'active' => request()->routeIs('coordinator.reports.*'),
+                    'badge'  => $openReports,
+                ],
+            ],
         ],
     ];
+
+    // Work out active state and badge total for every dropdown
+    $coordinatorNav = collect($coordinatorNav)->map(function ($item) {
+        if (isset($item['children'])) {
+            $item['active'] = collect($item['children'])->contains(fn ($c) => $c['active']);
+            $item['badge']  = collect($item['children'])->sum(fn ($c) => $c['badge'] ?? 0);
+        }
+
+        return $item;
+    })->all();
 @endphp
 
 <style>[x-cloak] { display: none !important; }</style>
@@ -39,33 +123,75 @@
     <div class="max-w-screen-xl mx-auto px-4 sm:px-6 lg:px-8">
         <div class="flex items-center justify-between h-16">
 
-           {{-- Brand --}}
-<a href="{{ route('coordinator.dashboard') }}" class="flex items-center gap-3">
-    <img src="{{ asset('images/CTE.jpg') }}" alt="CTE logo"
-         class="w-9 h-9 rounded-lg object-cover flex-shrink-0">
-    <div class="leading-tight">
-        <span class="text-base font-extrabold text-slate-800 tracking-tight">InternTrack</span>
-        <span class="hidden sm:block text-[10px] font-semibold text-blue-500 tracking-widest uppercase -mt-0.5">UCU · CTE</span>
-    </div>
-</a>
+            {{-- Brand --}}
+            <a href="{{ route('coordinator.dashboard') }}" class="flex items-center gap-3">
+                <img src="{{ asset('images/CTE.jpg') }}" alt="CTE logo"
+                     class="w-9 h-9 rounded-lg object-cover flex-shrink-0">
+                <div class="leading-tight">
+                    <span class="text-base font-extrabold text-slate-800 tracking-tight">InternTrack</span>
+                    <span class="hidden sm:block text-[10px] font-semibold text-blue-500 tracking-widest uppercase -mt-0.5">UCU · CTE</span>
+                </div>
+            </a>
 
             {{-- Center Nav --}}
-            <nav class="hidden md:flex items-center gap-1" aria-label="Coordinator navigation">
+            <nav class="hidden lg:flex items-center gap-1" aria-label="Coordinator navigation">
                 @foreach ($coordinatorNav as $item)
-                    <a href="{{ $item['url'] }}"
-                       @if ($item['active']) aria-current="page" @endif
-                       class="px-3.5 py-1.5 rounded-lg text-sm font-medium transition-all duration-150
-                       {{ $item['active']
-                            ? 'bg-blue-600 text-white font-semibold shadow-sm'
-                            : 'text-slate-500 hover:text-slate-800 hover:bg-slate-100' }}">
-                        {{ $item['label'] }}
-                    </a>
+                    @if (isset($item['children']))
+                        {{-- Dropdown group --}}
+                        <div class="relative" x-data="{ open: false }" @click.outside="open = false" @keydown.escape.window="open = false">
+                            <button type="button" @click="open = !open" :aria-expanded="open"
+                                    class="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-sm whitespace-nowrap font-medium transition-all duration-150
+                                           {{ $item['active']
+                                                ? 'bg-blue-600 text-white font-semibold shadow-sm'
+                                                : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100' }}">
+                                {{ $item['label'] }}
+                                @if (! empty($item['badge']))
+                                    <span class="inline-flex items-center justify-center min-w-[1.1rem] px-1 rounded-full bg-amber-500 text-white text-[10px] font-bold">{{ $item['badge'] }}</span>
+                                @endif
+                                <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"
+                                     class="w-3.5 h-3.5 transition-transform duration-150" :class="open ? 'rotate-180' : ''"><polyline points="6 9 12 15 18 9"/></svg>
+                            </button>
+
+                            <div x-show="open" x-cloak
+                                 x-transition:enter="transition ease-out duration-100"
+                                 x-transition:enter-start="opacity-0 scale-95"
+                                 x-transition:enter-end="opacity-100 scale-100"
+                                 x-transition:leave="transition ease-in duration-75"
+                                 x-transition:leave-start="opacity-100 scale-100"
+                                 x-transition:leave-end="opacity-0 scale-95"
+                                 class="absolute left-0 mt-2 w-56 bg-white rounded-xl border border-slate-100 shadow-lg shadow-slate-200/60 py-1.5 z-50" role="menu">
+                                @foreach ($item['children'] as $child)
+                                    <a href="{{ $child['url'] }}" role="menuitem"
+                                       @if ($child['active']) aria-current="page" @endif
+                                       class="flex items-center justify-between gap-3 px-4 py-2 text-sm transition-colors
+                                              {{ $child['active']
+                                                    ? 'bg-blue-50 text-blue-700 font-semibold'
+                                                    : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900' }}">
+                                        <span>{{ $child['label'] }}</span>
+                                        @if (! empty($child['badge']))
+                                            <span class="inline-flex items-center justify-center min-w-[1.1rem] px-1 rounded-full bg-amber-500 text-white text-[10px] font-bold">{{ $child['badge'] }}</span>
+                                        @endif
+                                    </a>
+                                @endforeach
+                            </div>
+                        </div>
+                    @else
+                        {{-- Single link --}}
+                        <a href="{{ $item['url'] }}"
+                           @if ($item['active']) aria-current="page" @endif
+                           class="px-3 py-1.5 rounded-lg text-sm whitespace-nowrap font-medium transition-all duration-150
+                                  {{ $item['active']
+                                        ? 'bg-blue-600 text-white font-semibold shadow-sm'
+                                        : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100' }}">
+                            {{ $item['label'] }}
+                        </a>
+                    @endif
                 @endforeach
             </nav>
 
             {{-- Right Controls --}}
             <div class="flex items-center gap-3">
-                <div class="hidden sm:flex flex-col items-end leading-tight">
+                <div class="hidden xl:flex flex-col items-end leading-tight">
                     <span class="text-[10px] font-bold uppercase tracking-widest text-slate-400">Last Login</span>
                     <span class="text-xs font-medium text-slate-600">
                         {{ $user?->last_login_at
@@ -77,7 +203,7 @@
                 {{-- Mobile Menu Trigger --}}
                 <button type="button"
                         @click="mobileOpen = !mobileOpen"
-                        class="md:hidden w-9 h-9 rounded-xl border border-slate-200 bg-white flex items-center justify-center
+                        class="lg:hidden w-9 h-9 rounded-xl border border-slate-200 bg-white flex items-center justify-center
                                text-slate-500 hover:bg-blue-50 hover:text-blue-600 transition-colors duration-150"
                         aria-label="Toggle menu">
                     <svg x-show="!mobileOpen" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
@@ -148,17 +274,34 @@
 
         </div>
 
-        {{-- Mobile nav panel --}}
-        <div x-show="mobileOpen" x-cloak x-transition class="md:hidden pb-4 space-y-1">
+        {{-- Mobile nav panel (groups are shown as headings with their links under them) --}}
+        <div x-show="mobileOpen" x-cloak x-transition class="lg:hidden pb-4 space-y-1">
             @foreach ($coordinatorNav as $item)
-                <a href="{{ $item['url'] }}"
-                   @if ($item['active']) aria-current="page" @endif
-                   class="block px-3.5 py-2 rounded-lg text-sm
-                          {{ $item['active']
-                                ? 'font-semibold text-white bg-blue-600'
-                                : 'font-medium text-slate-500 hover:text-slate-800 hover:bg-slate-100' }}">
-                    {{ $item['label'] }}
-                </a>
+                @if (isset($item['children']))
+                    <p class="px-3.5 pt-3 pb-1 text-[11px] font-bold uppercase tracking-widest text-slate-500">{{ $item['label'] }}</p>
+                    @foreach ($item['children'] as $child)
+                        <a href="{{ $child['url'] }}"
+                           @if ($child['active']) aria-current="page" @endif
+                           class="block ml-3 px-3.5 py-2 rounded-lg text-sm
+                                  {{ $child['active']
+                                        ? 'font-semibold text-white bg-blue-600'
+                                        : 'font-medium text-slate-600 hover:text-slate-900 hover:bg-slate-100' }}">
+                            {{ $child['label'] }}
+                            @if (! empty($child['badge']))
+                                <span class="ml-1 inline-flex items-center justify-center min-w-[1.1rem] px-1 rounded-full bg-amber-500 text-white text-[10px] font-bold">{{ $child['badge'] }}</span>
+                            @endif
+                        </a>
+                    @endforeach
+                @else
+                    <a href="{{ $item['url'] }}"
+                       @if ($item['active']) aria-current="page" @endif
+                       class="block px-3.5 py-2 rounded-lg text-sm
+                              {{ $item['active']
+                                    ? 'font-semibold text-white bg-blue-600'
+                                    : 'font-medium text-slate-600 hover:text-slate-900 hover:bg-slate-100' }}">
+                        {{ $item['label'] }}
+                    </a>
+                @endif
             @endforeach
         </div>
     </div>

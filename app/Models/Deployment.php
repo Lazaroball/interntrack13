@@ -9,6 +9,13 @@ class Deployment extends Model
 {
     use HasFactory;
 
+    /**
+     * Weekday keys in calendar order (Monday first).
+     * Kept here only because other classes still use it for week/day math.
+     * Which days a requirement appears on is now decided by the requirement.
+     */
+    public const DAYS = ['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday'];
+
     protected $fillable = [
         'student_id',
         'supervisor_id',
@@ -17,7 +24,9 @@ class Deployment extends Model
         'program',          // placement type: "Field Study" or "Internship"
         'school_year',
         'semester',
-        'deployment_date',
+        'deployment_date',  // the day the coordinator approved / deployed the student
+        'start_date',       // first day of the placement
+        'end_date',         // last day of the placement
         'completed_at',
         'status',
         'remarks',
@@ -25,6 +34,8 @@ class Deployment extends Model
 
     protected $casts = [
         'deployment_date' => 'date',
+        'start_date'      => 'date',
+        'end_date'        => 'date',
         'completed_at'    => 'datetime',
     ];
 
@@ -39,10 +50,10 @@ class Deployment extends Model
         return $this->belongsTo(Student::class);
     }
 
-    public function partnerSchool()
-    {
-        return $this->belongsTo(PartnerSchool::class);
-    }
+   public function partnerSchool()
+{
+    return $this->belongsTo(PartnerSchool::class)->withTrashed();
+}
 
     public function supervisor()
     {
@@ -60,32 +71,26 @@ class Deployment extends Model
     |--------------------------------------------------------------------------
     */
 
-    /**
-     * Not completed and not cancelled.
-     */
+    /** Not completed and not cancelled. */
     public function scopeOpen($query)
     {
         return $query->whereNull('completed_at')
-                     ->where('status', '!=', 'cancelled');
+                     ->where('deployments.status', '!=', 'cancelled');
     }
 
-    /**
-     * Students waiting for coordinator approval.
-     */
+    /** Students waiting for coordinator approval. */
     public function scopeWaiting($query)
     {
         return $query->whereNull('supervisor_id')
-                     ->where('status', '!=', 'cancelled');
+                     ->where('deployments.status', '!=', 'cancelled');
     }
 
-    /**
-     * Students already deployed.
-     */
+    /** Students already deployed. */
     public function scopeDeployed($query)
     {
         return $query->whereNotNull('supervisor_id')
                      ->whereNotNull('deployment_date')
-                     ->where('status', '!=', 'cancelled');
+                     ->where('deployments.status', '!=', 'cancelled');
     }
 
     public function scopeForTerm($query, $schoolYear, $semester)
@@ -103,9 +108,7 @@ class Deployment extends Model
         return $query->where('program', $program);
     }
 
-    /**
-     * Filter by the STUDENT'S program (BEED / BSED / BPED).
-     */
+    /** Filter by the STUDENT'S program (BEED / BSED / BPED). */
     public function scopeStudentProgram($query, $program)
     {
         return $query->whereHas('student', fn ($q) => $q->where('program', $program));
@@ -137,17 +140,13 @@ class Deployment extends Model
     |--------------------------------------------------------------------------
     */
 
-    /**
-     * True once the coordinator has assigned a supervisor.
-     */
+    /** True once the coordinator has assigned a supervisor. */
     public function getIsApprovedAttribute()
     {
         return ! is_null($this->supervisor_id) && $this->status !== 'cancelled';
     }
 
-    /**
-     * True if the student can still change their school.
-     */
+    /** True if the student can still change their school. */
     public function getCanEditAttribute()
     {
         return is_null($this->supervisor_id) && $this->status !== 'cancelled';

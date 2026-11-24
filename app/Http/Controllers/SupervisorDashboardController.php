@@ -1,160 +1,142 @@
 <?php
 
 namespace App\Http\Controllers;
+
+use App\Models\Evaluation;
+use App\Models\Student;
 use App\Models\ObservationSchedule;
 use App\Models\Supervisor;
 use Illuminate\Http\Request;
 
 class SupervisorDashboardController extends Controller
 {
-    /**
-     * Supervisor Dashboard.
-     */
     public function index(Request $request)
     {
-        /*
-        |--------------------------------------------------------------------------
-        | Supervisor
-        |--------------------------------------------------------------------------
-        */
-
-        $supervisor = Supervisor::where(
-            'user_id',
-            $request->user()->id
-        )->firstOrFail();
+        $supervisor = Supervisor::where('user_id', $request->user()->id)->firstOrFail();
 
         /*
         |--------------------------------------------------------------------------
-        | Assigned Students
+        | Assigned students (one number, split by program)
         |--------------------------------------------------------------------------
-        |
-        | A student is considered assigned to this supervisor when the
-        | deployment contains this supervisor's ID.
-        |
         */
 
-        $assignedStudents = $supervisor->deployments()
-            ->with([
-                'student',
-                'partnerSchool',
-            ])
+        $openDeployments = $supervisor->deployments()
+            ->with(['student.fieldStudySchoolGrade', 'partnerSchool'])
             ->whereNull('completed_at')
-            ->latest('deployment_date')
+            ->where('status', '!=', 'cancelled')
+            ->get()
+            ->filter(fn ($d) => $d->student);
+
+        $assignedTotal      = $openDeployments->count();
+        $fieldStudyCount    = $openDeployments->where('program', 'Field Study')->count();
+        $internshipCount    = $openDeployments->where('program', 'Internship')->count();
+
+        /*
+        |--------------------------------------------------------------------------
+        | Needs action
+        |--------------------------------------------------------------------------
+        */
+
+        $today = now()->toDateString();
+
+        // Scheduled observations whose date has passed and were never completed.
+        $overdueObservations = ObservationSchedule::where('supervisor_id', $supervisor->id)
+            ->scheduled()
+            ->whereDate('observation_date', '<', $today)
+            ->count();
+
+        // Completed Internship final observations that have no evaluation yet.
+        $evaluationsToStart = ObservationSchedule::where('supervisor_id', $supervisor->id)
+            ->internship()
+            ->completed()
+            ->whereDoesntHave('evaluation')
+            ->count();
+
+        // Saved evaluations that are not confirmed (still editable).
+        $draftEvaluations = Evaluation::where('supervisor_id', $supervisor->id)
+            ->whereNull('confirmed_at')
+            ->count();
+
+        // Field Study 2 students still missing the school grading form.
+        $fieldStudyFormsToSubmit = $openDeployments
+            ->where('program', 'Field Study')
+            ->filter(fn ($d) => $d->student->field_study_1_completed_at !== null)
+            ->filter(fn ($d) => ! $d->student->fieldStudySchoolGrade?->submitted_at)
+            ->count();
+
+       // Internship Passing Requests: the coordinator passed, waiting for this supervisor's final pass.
+        $pendingInternshipPasses = Student::awaitingSupervisorPass($supervisor->id)->count();
+
+        /*
+        |--------------------------------------------------------------------------
+        | Upcoming observations (next 5)
+        |--------------------------------------------------------------------------
+        */
+
+        $upcomingObservations = ObservationSchedule::with('student')
+            ->where('supervisor_id', $supervisor->id)
+            ->scheduled()
+            ->whereDate('observation_date', '>=', $today)
+            ->orderBy('observation_date')
+            ->orderBy('observation_time')
+            ->limit(5)
             ->get();
 
         /*
         |--------------------------------------------------------------------------
-        | Assigned Students Count
+        | Results (confirmed evaluations: final grade + Passed / Failed)
         |--------------------------------------------------------------------------
         */
 
-        $assignedStudentsCount = $assignedStudents->count();
+        $confirmed = Evaluation::where('supervisor_id', $supervisor->id)
+            ->whereNotNull('confirmed_at');
+
+        $passedCount = (clone $confirmed)->where('result', Evaluation::RESULT_PASSED)->count();
+        $failedCount = (clone $confirmed)->where('result', Evaluation::RESULT_FAILED)->count();
+
+        $latestResults = Evaluation::with('student')
+            ->where('supervisor_id', $supervisor->id)
+            ->whereNotNull('confirmed_at')
+            ->latest('confirmed_at')
+            ->limit(5)
+            ->get();
 
         /*
         |--------------------------------------------------------------------------
-        | Recent Assignments
-        |--------------------------------------------------------------------------
-        |
-        | Show the most recent students assigned to this supervisor.
-        |
-        */
-
-        $recentAssignments = $assignedStudents
-            ->take(5)
-            ->map(function ($deployment) {
-
-                $studentName = 'Unknown Student';
-
-                if ($deployment->student) {
-                    $studentName = trim(
-                        $deployment->student->first_name . ' ' .
-                        $deployment->student->last_name
-                    );
-                }
-
-                return [
-                    'id' => $deployment->id,
-
-                    'name' => $studentName,
-
-                    'program' => $deployment->program,
-
-                    'school' => $deployment->partnerSchool
-                        ? $deployment->partnerSchool->school_name
-                        : 'No Partner School',
-
-                    'deployment_date' => $deployment->deployment_date,
-
-                    'status' => $deployment->status,
-                ];
-            });
-
-        /*
-        |--------------------------------------------------------------------------
-        | Observation Data
-        |--------------------------------------------------------------------------
-        |
-        | Observation schedules are not implemented yet.
-        | We intentionally do NOT create fake counts here.
-        |
-        */
-
-        $pendingObservationsCount = ObservationSchedule::where('supervisor_id', $supervisor->id)
-    ->scheduled()
-    ->count();
-
-$completedObservationsCount = ObservationSchedule::where('supervisor_id', $supervisor->id)
-    ->completed()
-    ->count();
-
-        /*
-        |--------------------------------------------------------------------------
-        | Recent Activity
-        |--------------------------------------------------------------------------
-        |
-        | Until the Observation and Flying Visit modules exist,
-        | use actual deployment activity instead of placeholder text.
-        |
-        */
-
-        $recentActivity = $assignedStudents
-            ->take(5)
-            ->map(function ($deployment) {
-
-                $studentName = 'Unknown Student';
-
-                if ($deployment->student) {
-                    $studentName = trim(
-                        $deployment->student->first_name . ' ' .
-                        $deployment->student->last_name
-                    );
-                }
-
-                return [
-                    'type' => 'assigned',
-
-                    'text' => 'Assigned student: ' . $studentName,
-
-                    'time' => $deployment->deployment_date
-                        ? $deployment->deployment_date->format('M d, Y')
-                        : 'Recently',
-                ];
-            });
-
-        /*
-        |--------------------------------------------------------------------------
-        | Dashboard
+        | Surprise visit history (completed Field Study visits)
         |--------------------------------------------------------------------------
         */
+
+        $recentVisits = ObservationSchedule::with('student')
+            ->where('supervisor_id', $supervisor->id)
+            ->fieldStudy()
+            ->completed()
+            ->latest('completed_at')
+            ->limit(5)
+            ->get();
+
+            $needsActionTotal = $overdueObservations
+            + $evaluationsToStart
+            + $draftEvaluations
+            + $fieldStudyFormsToSubmit
+            + $pendingInternshipPasses;
 
         return view('supervisor.dashboard', compact(
             'supervisor',
-            'assignedStudents',
-            'assignedStudentsCount',
-            'recentAssignments',
-            'pendingObservationsCount',
-            'completedObservationsCount',
-            'recentActivity'
+            'assignedTotal',
+            'fieldStudyCount',
+            'internshipCount',
+            'overdueObservations',
+            'evaluationsToStart',
+            'draftEvaluations',
+            'fieldStudyFormsToSubmit',
+            'pendingInternshipPasses',
+            'needsActionTotal',
+            'upcomingObservations',
+            'passedCount',
+            'failedCount',
+            'latestResults',
+            'recentVisits'
         ));
     }
 }

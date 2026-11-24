@@ -1,4 +1,4 @@
-{{-- resources/views/coordinator/students/import.blade.php --}}
+{{-- resources/views/coordinator/students/import.blade.php (shared by Coordinator and Program Head) --}}
 
 <!DOCTYPE html>
 <html lang="{{ str_replace('_', '-', app()->getLocale()) }}">
@@ -11,25 +11,22 @@
 
 <body class="min-h-screen bg-slate-50 text-slate-900 antialiased">
 
-@include('coordinator.partials.navbar')
-
+@include($ctx['navbar'])
 
 <main class="max-w-screen-xl mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-6">
 
     {{-- ── Breadcrumb ── --}}
     <nav class="flex items-center gap-1.5 text-xs text-slate-400">
-        <a href="{{ route('coordinator.dashboard') }}" class="hover:text-blue-600 font-medium">Dashboard</a>
-        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="w-3 h-3"><polyline points="9 18 15 12 9 6"/></svg>
-        <a href="{{ route('coordinator.students.index') }}" class="hover:text-blue-600 font-medium">Student Management</a>
+        <a href="{{ $ctx['homeRoute'] }}" class="hover:text-blue-600 font-medium">Dashboard</a>
         <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="w-3 h-3"><polyline points="9 18 15 12 9 6"/></svg>
         <span class="text-slate-500 font-medium">Import Student Master List</span>
     </nav>
 
     {{-- ── Page Header ── --}}
     <div>
-        <p class="text-[11px] font-bold tracking-[0.2em] uppercase text-blue-500 mb-0.5">Coordinator</p>
+        <p class="text-[11px] font-bold tracking-[0.2em] uppercase text-blue-500 mb-0.5">{{ $ctx['role'] }}</p>
         <h1 class="text-2xl font-extrabold text-slate-800 leading-tight">Upload Student Master List</h1>
-        <p class="text-sm text-slate-400 mt-0.5">Upload an Excel or CSV file — InternTrack will automatically detect the columns for you.</p>
+        <p class="text-sm text-slate-400 mt-0.5">Upload an Excel or CSV file. You can check every row before anything is saved.</p>
     </div>
 
     {{-- ── Flash Messages ── --}}
@@ -50,17 +47,17 @@
         </div>
     @endif
 
-    {{-- ── Import Summary Alert (Shows only after a successful upload) ── --}}
+    {{-- ── Import Summary (shows only after an import) ── --}}
     @if (session('importSummary'))
         @php $summary = session('importSummary'); @endphp
-        <div class="grid grid-cols-1 sm:grid-cols-4 gap-4">
+        <div class="grid grid-cols-2 sm:grid-cols-4 gap-4">
             <div class="bg-white border border-slate-100 rounded-2xl shadow-sm shadow-blue-50 p-5">
                 <p class="text-2xl font-extrabold text-slate-800">{{ $summary['total'] ?? 0 }}</p>
                 <p class="text-xs font-semibold text-slate-400 mt-1">Total Records</p>
             </div>
             <div class="bg-emerald-50 border border-emerald-100 rounded-2xl shadow-sm p-5">
                 <p class="text-2xl font-extrabold text-emerald-700">{{ $summary['success'] ?? 0 }}</p>
-                <p class="text-xs font-semibold text-emerald-600 mt-1">Imported Successfully</p>
+                <p class="text-xs font-semibold text-emerald-600 mt-1">New Accounts</p>
             </div>
             <div class="bg-red-50 border border-red-100 rounded-2xl shadow-sm p-5">
                 <p class="text-2xl font-extrabold text-red-600">{{ $summary['failed'] ?? 0 }}</p>
@@ -70,18 +67,35 @@
                 <p class="text-2xl font-extrabold text-amber-600">{{ $summary['duplicate'] ?? 0 }}</p>
                 <p class="text-xs font-semibold text-amber-600 mt-1">Duplicate Records</p>
             </div>
+            @foreach ([['moved', 'Moved to Internship'], ['restored', 'Reactivated'], ['held', 'Still in Field Study'], ['archived', 'Archived (skipped)']] as [$key, $label])
+                <div class="bg-white border border-slate-100 rounded-2xl shadow-sm shadow-blue-50 p-5">
+                    <p class="text-2xl font-extrabold text-slate-800">{{ $summary[$key] ?? 0 }}</p>
+                    <p class="text-xs font-semibold text-slate-400 mt-1">{{ $label }}</p>
+                </div>
+            @endforeach
         </div>
+
+        @if (! empty($summary['errors']))
+            <div class="bg-white border border-slate-100 rounded-2xl shadow-sm p-5">
+                <p class="text-sm font-bold text-slate-800 mb-2">Rows that need attention</p>
+                <ul class="text-xs text-slate-600 space-y-1 max-h-64 overflow-y-auto">
+                    @foreach ($summary['errors'] as $e)
+                        <li>Row {{ $e['line'] }} ({{ $e['id'] }}): {{ $e['reason'] }}</li>
+                    @endforeach
+                </ul>
+            </div>
+        @endif
     @endif
 
     <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
 
-        {{-- ── Step 1: Upload Card ── --}}
+        {{-- ── Upload Card ── --}}
         <div class="lg:col-span-2 bg-white rounded-2xl border border-slate-100 shadow-sm shadow-blue-50 p-6 space-y-5">
             <div>
                 <h2 class="text-sm font-bold text-slate-800 tracking-tight">Upload Student Master List</h2>
             </div>
 
-            <form action="{{ route('coordinator.students.import.upload') }}" method="POST" enctype="multipart/form-data"
+            <form action="{{ $ctx['uploadRoute'] }}" method="POST" enctype="multipart/form-data"
                   x-data="{ dragging: false, fileName: null }" class="space-y-5">
                 @csrf
 
@@ -120,9 +134,9 @@
                     <button type="submit"
                             class="w-full sm:w-auto px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold
                                    transition-colors duration-150 focus:outline-none focus:ring-2 focus:ring-blue-400 focus:ring-offset-1">
-                        Upload File
+                        Upload &amp; Check
                     </button>
-                    <a href="{{ route('coordinator.students.import.template') }}"
+                    <a href="{{ $ctx['templateRoute'] }}"
                        class="w-full sm:w-auto text-center px-5 py-2.5 rounded-xl bg-slate-200 hover:bg-slate-300 text-slate-700 text-sm font-semibold
                               transition-colors duration-150">
                         Download Template
@@ -135,34 +149,20 @@
         <div class="bg-white rounded-2xl border border-slate-100 shadow-sm shadow-blue-50 p-6">
             <h2 class="text-sm font-bold text-slate-800 tracking-tight mb-4">Import Guidelines</h2>
             <ul class="space-y-2.5 text-sm text-slate-600">
-                <li class="flex items-start gap-2">
-                    <span class="w-1.5 h-1.5 rounded-full bg-blue-500 mt-1.5 flex-shrink-0"></span>
-                    File must be Excel (.xlsx, .xls) or CSV.
-                </li>
-                <li class="flex items-start gap-2">
-                    <span class="w-1.5 h-1.5 rounded-full bg-blue-500 mt-1.5 flex-shrink-0"></span>
-                    Student Number must be unique.
-                </li>
-                <li class="flex items-start gap-2">
-                    <span class="w-1.5 h-1.5 rounded-full bg-blue-500 mt-1.5 flex-shrink-0"></span>
-                    Email Address is required.
-                </li>
-                <li class="flex items-start gap-2">
-                    <span class="w-1.5 h-1.5 rounded-full bg-blue-500 mt-1.5 flex-shrink-0"></span>
-                    Mobile Number is required.
-                </li>
-                <li class="flex items-start gap-2">
-                    <span class="w-1.5 h-1.5 rounded-full bg-blue-500 mt-1.5 flex-shrink-0"></span>
-                    Duplicate student numbers will be skipped.
-                </li>
-                <li class="flex items-start gap-2">
-                    <span class="w-1.5 h-1.5 rounded-full bg-blue-500 mt-1.5 flex-shrink-0"></span>
-                    Columns are detected automatically — you'll only be asked about anything unclear.
-                </li>
-                <li class="flex items-start gap-2">
-                    <span class="w-1.5 h-1.5 rounded-full bg-blue-500 mt-1.5 flex-shrink-0"></span>
-                    Login credentials will be sent through email.
-                </li>
+                @foreach ([
+                    'File must be Excel (.xlsx, .xls) or CSV.',
+                    'Columns: Student Id, Last name, First Name, Mi, Course, Year, Sex Of birth.',
+                    'Year 3 = Field Study. Year 4 = Internship.',
+                    'Student Id must be unique. Existing students are skipped.',
+                    'Login: Student Id + LASTNAME and last 4 digits (e.g. COSTALES1168).',
+                    'Students add their email, mobile number and block after the first login.',
+                    'No email is sent. Share the login details with the students.',
+                ] as $tip)
+                    <li class="flex items-start gap-2">
+                        <span class="w-1.5 h-1.5 rounded-full bg-blue-500 mt-1.5 flex-shrink-0"></span>
+                        {{ $tip }}
+                    </li>
+                @endforeach
             </ul>
         </div>
     </div>
@@ -190,7 +190,6 @@
                     <tbody class="divide-y divide-slate-50">
                         @foreach ($imports as $import)
                             <tr class="hover:bg-blue-50/40 transition-colors duration-100">
-                                {{-- Cleans up the randomized hashed storage directory and shows original user-facing name --}}
                                 <td class="px-6 py-3 text-slate-700 font-medium">{{ basename($import->file_name) }}</td>
                                 <td class="px-4 py-3 text-slate-600 whitespace-nowrap">
                                     {{ $import->importedBy?->first_name }} {{ $import->importedBy?->last_name }}

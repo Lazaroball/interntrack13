@@ -2,6 +2,8 @@
 
 namespace App\Http\Requests\Auth;
 
+use App\Models\User;
+use App\Support\StudentCredentials;
 use Illuminate\Auth\Events\Lockout;
 use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Foundation\Http\FormRequest;
@@ -12,37 +14,62 @@ use Illuminate\Validation\ValidationException;
 
 class LoginRequest extends FormRequest
 {
-    /**
-     * Determine if the user is authorized to make this request.
-     */
     public function authorize(): bool
     {
         return true;
     }
 
     /**
-     * Get the validation rules that apply to the request.
+     * The field is still called "email" in the form, but it now accepts
+     * an email OR a Student Id.
      *
      * @return array<string, ValidationRule|array<mixed>|string>
      */
     public function rules(): array
     {
         return [
-            'email' => ['required', 'string', 'email'],
+            'email'    => ['required', 'string'],
             'password' => ['required', 'string'],
         ];
     }
 
     /**
-     * Attempt to authenticate the request's credentials.
-     *
      * @throws ValidationException
      */
     public function authenticate(): void
     {
         $this->ensureIsNotRateLimited();
 
-        if (! Auth::attempt($this->only('email', 'password'), $this->boolean('remember'))) {
+        $login = StudentCredentials::clean($this->input('email'));
+
+        $user = str_contains($login, '@')
+            ? User::where('email', $login)->first()
+            : User::where('username', StudentCredentials::studentId($login))->first();
+
+        $password   = (string) $this->input('password');
+        $candidates = [$password];
+
+        // Students: "DE LA CRUZ 0123", "delacruz0123" and "DELACRUZ0123" all work.
+        if ($user && $user->role === 'student') {
+            $alt = StudentCredentials::alnum($password);
+
+            if ($alt !== '' && $alt !== $password) {
+                $candidates[] = $alt;
+            }
+        }
+
+        $ok = false;
+
+        if ($user) {
+            foreach ($candidates as $candidate) {
+                if (Auth::attempt(['id' => $user->id, 'password' => $candidate], $this->boolean('remember'))) {
+                    $ok = true;
+                    break;
+                }
+            }
+        }
+
+        if (! $ok) {
             RateLimiter::hit($this->throttleKey());
 
             throw ValidationException::withMessages([
@@ -54,8 +81,6 @@ class LoginRequest extends FormRequest
     }
 
     /**
-     * Ensure the login request is not rate limited.
-     *
      * @throws ValidationException
      */
     public function ensureIsNotRateLimited(): void
@@ -76,11 +101,8 @@ class LoginRequest extends FormRequest
         ]);
     }
 
-    /**
-     * Get the rate limiting throttle key for the request.
-     */
     public function throttleKey(): string
     {
-        return Str::transliterate(Str::lower($this->string('email')).'|'.$this->ip());
+        return Str::transliterate(Str::lower($this->string('email')) . '|' . $this->ip());
     }
 }

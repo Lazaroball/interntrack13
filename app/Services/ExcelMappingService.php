@@ -2,73 +2,134 @@
 
 namespace App\Services;
 
+use App\Support\StudentCredentials;
 use PhpOffice\PhpSpreadsheet\IOFactory;
+use RuntimeException;
 
+/**
+ * Reads the student master list: finds the columns by header name,
+ * cleans every row and says what is wrong with it.
+ * Used by the preview (dry run) and by the real import.
+ */
 class ExcelMappingService
 {
-    public function getHeaders(string $filePath): array
+    private const HEADERS = [
+        'student_id' => ['studentid', 'studentno', 'studentnumber', 'idnumber'],
+        'last_name'  => ['lastname', 'surname'],
+        'first_name' => ['firstname', 'givenname'],
+        'middle'     => ['mi', 'middleinitial', 'middlename'],
+        'course'     => ['course', 'program', 'coursecode'],
+        'year'       => ['year', 'yearlevel'],
+        'sex'        => ['sexofbirth', 'sex', 'gender'],
+    ];
+
+    public const LABELS = [
+        'student_id' => 'Student Id',
+        'last_name'  => 'Last name',
+        'first_name' => 'First Name',
+        'middle'     => 'Mi',
+        'course'     => 'Course',
+        'year'       => 'Year',
+        'sex'        => 'Sex Of birth',
+    ];
+
+    private const REQUIRED = ['student_id', 'last_name', 'first_name', 'course', 'year'];
+
+    /**
+     * @return array{headers:array,cols:array,rows:array}
+     * @throws RuntimeException when a required column is missing
+     */
+    public function load(string $path): array
     {
-        $extension = strtolower(pathinfo($filePath, PATHINFO_EXTENSION));
+        $rows    = IOFactory::load($path)->getActiveSheet()->toArray(null, true, true, false);
+        $headers = array_map(
+            fn ($h) => StudentCredentials::clean(ltrim((string) $h, "\xEF\xBB\xBF")),
+            array_shift($rows) ?? []
+        );
 
-        if ($extension === 'csv') {
-            $file = fopen($filePath, 'r');
-
-            $headers = fgetcsv($file);
-
-            fclose($file);
-
-            return $headers ?: [];
-        }
-
-        $spreadsheet = IOFactory::load($filePath);
-        $sheet = $spreadsheet->getActiveSheet();
-
-        return $sheet->rangeToArray(
-            'A1:' . $sheet->getHighestColumn() . '1',
-            null,
-            true,
-            true,
-            false
-        )[0];
+        return ['headers' => $headers, 'cols' => $this->locateColumns($headers), 'rows' => $rows];
     }
 
-    public function getPreviewRows(
-        string $filePath,
-        int $rows = 5
-    ): array {
-        $extension = strtolower(pathinfo($filePath, PATHINFO_EXTENSION));
+    /** ['Student Id' => 'STUDENT ID', ...] what was found in the file, for the preview screen. */
+    public function describe(array $cols, array $headers): array
+    {
+        $out = [];
 
-        if ($extension === 'csv') {
-            $file = fopen($filePath, 'r');
+        foreach (self::LABELS as $field => $label) {
+            $out[$label] = isset($cols[$field]) ? $headers[$cols[$field]] : null;
+        }
 
-            $preview = [];
+        return $out;
+    }
 
-            fgetcsv($file); // skip header
+    /** One cleaned row, or null when the row is blank. */
+    public function parseRow(array $row, array $cols): ?array
+    {
+        if (collect($row)->filter(fn ($v) => trim((string) $v) !== '')->isEmpty()) {
+            return null;
+        }
 
-            while (($data = fgetcsv($file)) !== false) {
-                $preview[] = $data;
+        $get = fn (string $key) => isset($cols[$key])
+            ? StudentCredentials::clean($row[$cols[$key]] ?? '')
+            : '';
 
-                if (count($preview) >= $rows) {
+        $year = preg_match('/\d/', $get('year'), $m) ? (int) $m[0] : 0;
+
+        return [
+            'id'     => StudentCredentials::studentId($get('student_id')),
+            'last'   => $get('last_name'),
+            'first'  => $get('first_name'),
+            'mi'     => rtrim($get('middle'), '. '),
+            'course' => strtoupper($get('course')),
+            'year'   => $year,
+            'sex'    => match (strtoupper(substr($get('sex'), 0, 1))) {
+                'M'     => 'Male',
+                'F'     => 'Female',
+                default => null,
+            },
+            'type'   => $year === 4 ? 'Internship' : 'Field Study',
+        ];
+    }
+
+    /** Null when the row is fine, otherwise the reason it can't be imported. */
+    public function problem(array $d, ?array $allowedCourses): ?string
+    {
+        return match (true) {
+            $d['id'] === ''                         => 'Student Id is empty.',
+            $d['last'] === '' || $d['first'] === '' => 'Last name or first name is empty.',
+            $d['course'] === ''                     => 'Course is empty.',
+            ! in_array($d['year'], [3, 4], true)    => 'Year must be 3 or 4.',
+            $allowedCourses !== null && ! in_array($d['course'], $allowedCourses, true)
+                                                    => "Course {$d['course']} is not one of your courses.",
+            default                                 => null,
+        };
+    }
+
+    private function locateColumns(array $headers): array
+    {
+        $found = [];
+
+        foreach ($headers as $index => $title) {
+            $key = preg_replace('/[^a-z0-9]/', '', strtolower($title));
+
+            foreach (self::HEADERS as $field => $aliases) {
+                if (! isset($found[$field]) && in_array($key, $aliases, true)) {
+                    $found[$field] = $index;
                     break;
                 }
-                
             }
-
-            fclose($file);
-
-            return $preview;
         }
 
-        $spreadsheet = IOFactory::load($filePath);
-        $sheet = $spreadsheet->getActiveSheet();
+        $missing = array_diff(self::REQUIRED, array_keys($found));
 
-        return $sheet->rangeToArray(
-            'A2:' . $sheet->getHighestColumn() . ($rows + 1),
-            null,
-            true,
-            true,
-            false
-        );
+        if ($missing) {
+            throw new RuntimeException(
+                'Missing column(s): ' . implode(', ', array_map(fn ($f) => self::LABELS[$f], $missing))
+                . '. Columns found in your file: ' . (implode(', ', array_filter($headers)) ?: 'none')
+                . '. Download the template to see the expected headers.'
+            );
+        }
+
+        return $found;
     }
-    
 }

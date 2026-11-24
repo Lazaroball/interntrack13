@@ -123,7 +123,8 @@
         @csrf
         @method('PUT')
 
-        <fieldset @if ($isLocked) disabled @endif class="space-y-5">
+                <fieldset @if ($isLocked) disabled @endif class="space-y-5">
+        
 
             <div>
                 <label for="partner_school_id" class="mb-1 block text-[10px] font-bold uppercase tracking-wider text-slate-400">Partner School</label>
@@ -183,6 +184,31 @@
                     placeholder="Optional notes about this deployment"
                     class="w-full px-3 py-2.5 rounded-xl border border-slate-200 text-sm text-slate-700 placeholder-slate-400 focus:ring-4 focus:ring-blue-100 focus:border-blue-500 outline-none transition-all"
                 >{{ old('remarks', $deployment->remarks) }}</textarea>
+            </div>
+               <div class="grid grid-cols-1 sm:grid-cols-2 gap-5">
+                <div>
+                    <label for="start_date" class="mb-1 block text-[10px] font-bold uppercase tracking-wider text-slate-400">Start Date</label>
+                    <input
+                        type="date"
+                        id="start_date"
+                        name="start_date"
+                        value="{{ old('start_date', optional($deployment->start_date)->format('Y-m-d')) }}"
+                        required
+                        class="w-full px-3 py-2.5 rounded-xl border border-slate-200 text-sm text-slate-700 focus:ring-4 focus:ring-blue-100 focus:border-blue-500 outline-none transition-all"
+                    >
+                </div>
+
+                <div>
+                    <label for="end_date" class="mb-1 block text-[10px] font-bold uppercase tracking-wider text-slate-400">End Date</label>
+                    <input
+                        type="date"
+                        id="end_date"
+                        name="end_date"
+                        value="{{ old('end_date', optional($deployment->end_date)->format('Y-m-d')) }}"
+                        required
+                        class="w-full px-3 py-2.5 rounded-xl border border-slate-200 text-sm text-slate-700 focus:ring-4 focus:ring-blue-100 focus:border-blue-500 outline-none transition-all"
+                    >
+                </div>
             </div>
         </fieldset>
 

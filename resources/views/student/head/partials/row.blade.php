@@ -1,0 +1,1 @@
+@include('attendance.partials.review-row', ['log' => $log, 'kind' => $kind, 'prefix' => 'student.head'])

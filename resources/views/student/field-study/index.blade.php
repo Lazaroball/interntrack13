@@ -104,7 +104,31 @@
             @endif
         </div>
     </div>
+    {{-- ── School grade (from the Cooperating Teacher, shown only after the coordinator confirms) ── --}}
+    <div class="bg-white rounded-2xl border border-slate-100 shadow-sm shadow-blue-50 p-6">
+        <h2 class="text-sm font-bold text-slate-700 uppercase tracking-wide mb-3">School Grade</h2>
 
+        @if ($schoolForm && $schoolForm->confirmed_at)
+            <div class="flex flex-wrap items-end gap-6">
+                <div>
+                    <p class="text-3xl font-extrabold text-slate-800">{{ number_format((float) $schoolForm->school_grade, 2) }}</p>
+                    <p class="text-xs font-semibold text-slate-500 mt-1">Total Points (confirmed)</p>
+                </div>
+                <div class="text-sm text-slate-600">
+                    <p>Graded by <span class="font-semibold">{{ $schoolForm->cooperating_teacher_name ?: 'your Cooperating Teacher' }}</span></p>
+                    <p class="text-xs text-slate-400">Confirmed {{ $schoolForm->confirmed_at->format('F j, Y') }}</p>
+                </div>
+            </div>
+            @if ($schoolForm->remarks)
+                <p class="text-sm text-slate-600 mt-3 whitespace-pre-line">“{{ $schoolForm->remarks }}”</p>
+            @endif
+            <p class="text-xs text-slate-400 mt-3">Counts 50% of your Field Study 2 final grade. The other 50% is the coordinator's university grade.</p>
+        @elseif ($schoolForm && $schoolForm->submitted_at)
+            <p class="text-sm text-slate-500">Your grading form was submitted. The coordinator is checking it. The grade shows here once it is confirmed.</p>
+        @else
+            <p class="text-sm text-slate-400 italic">Your Cooperating Teacher has not submitted your grading form yet.</p>
+        @endif
+    </div>
     {{-- ── Field Study Progress ── --}}
     <div class="bg-white rounded-2xl border border-slate-100 shadow-sm shadow-blue-50 p-6">
         <div class="flex items-center justify-between mb-4">

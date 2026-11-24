@@ -9,7 +9,8 @@
     <div class="py-8">
         <div class="max-w-3xl mx-auto px-4 sm:px-6 lg:px-8">
             <form method="POST" action="{{ route('admin.users.update', $user) }}"
-                  x-data="{ loading: false }" @submit="loading = true">
+                  x-data="{ loading: false, role: '{{ old('role', $user->role) }}' }"
+                  @submit="loading = true">
                 @csrf
                 @method('PUT')
 
@@ -37,10 +38,18 @@
                                     <span class="w-1.5 h-1.5 rounded-full bg-red-500"></span>Inactive
                                 </span>
                             @endif
+
+                            @php
+                                $roleBadge = match ($user->role) {
+                                    'coordinator'         => ['Coordinator',         'bg-purple-50 text-purple-700 border-purple-200'],
+                                    'program_head'        => ['Program Head',        'bg-emerald-50 text-emerald-700 border-emerald-200'],
+                                    'cooperating_teacher' => ['Cooperating Teacher', 'bg-amber-50 text-amber-700 border-amber-200'],
+                                    default               => ['Supervisor',          'bg-blue-50 text-blue-700 border-blue-200'],
+                                };
+                            @endphp
                             <span class="inline-flex items-center rounded-full border px-2.5 py-0.5
-                                         text-xs font-semibold
-                                         {{ $user->role === 'coordinator' ? 'bg-purple-50 text-purple-700 border-purple-200' : 'bg-blue-50 text-blue-700 border-blue-200' }}">
-                                {{ ucfirst($user->role) }}
+                                         text-xs font-semibold {{ $roleBadge[1] }}">
+                                {{ $roleBadge[0] }}
                             </span>
                         </div>
                     </div>
@@ -161,14 +170,16 @@
                                     Role <span class="text-blue-500">*</span>
                                 </label>
                                 <div class="relative">
-                                    <select id="role" name="role" required
+                                    <select id="role" name="role" required x-model="role"
                                             class="w-full appearance-none rounded-lg border px-4 py-2.5 text-sm
                                                    text-slate-700 outline-none bg-white transition-all duration-150
                                                    focus:ring-2 focus:ring-blue-300 focus:border-blue-400
                                                    hover:border-blue-300
                                                    {{ $errors->has('role') ? 'border-red-400' : 'border-slate-200' }}">
-                                        <option value="coordinator" @selected(old('role', $user->role) === 'coordinator')>Coordinator</option>
-                                        <option value="supervisor"  @selected(old('role', $user->role) === 'supervisor')>Supervisor</option>
+                                        <option value="coordinator"         @selected(old('role', $user->role) === 'coordinator')>Coordinator</option>
+                                        <option value="supervisor"          @selected(old('role', $user->role) === 'supervisor')>Supervisor</option>
+                                        <option value="program_head"        @selected(old('role', $user->role) === 'program_head')>Program Head</option>
+                                        <option value="cooperating_teacher" @selected(old('role', $user->role) === 'cooperating_teacher')>Cooperating Teacher</option>
                                     </select>
                                     <div class="pointer-events-none absolute inset-y-0 right-3 flex items-center">
                                         <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none"
@@ -179,6 +190,84 @@
                                     </div>
                                 </div>
                                 @error('role')
+                                    <p class="mt-1 text-xs font-medium text-red-500">{{ $message }}</p>
+                                @enderror
+                            </div>
+
+                            {{-- Course Codes (Program Head only) --}}
+                            <div class="sm:col-span-2" x-show="role === 'program_head'" style="display: none;">
+                                <label for="course_codes" class="block text-sm font-semibold text-slate-700 mb-1.5">
+                                    Course Codes <span class="text-blue-500">*</span>
+                                </label>
+                                <input type="text" id="course_codes" name="course_codes"
+                                       value="{{ old('course_codes', $user->programHead?->courseCodes?->pluck('course_code')->implode(', ')) }}"
+                                       :required="role === 'program_head'"
+                                       :disabled="role !== 'program_head'"
+                                       placeholder="e.g. C234, C235"
+                                       class="w-full rounded-lg border px-4 py-2.5 text-sm text-slate-800 uppercase
+                                              placeholder:text-slate-400 placeholder:normal-case outline-none transition-all duration-150
+                                              focus:ring-2 focus:ring-blue-300 focus:border-blue-400 hover:border-blue-300
+                                              {{ $errors->has('course_codes') ? 'border-red-400 bg-red-50' : 'border-slate-200 bg-white' }}">
+                                <p class="mt-1 text-xs text-slate-400">
+                                    Separate several codes with commas. They must match the Course Code in the student import file. The Program Head only sees students with these codes.
+                                </p>
+                                @error('course_codes')
+                                    <p class="mt-1 text-xs font-medium text-red-500">{{ $message }}</p>
+                                @enderror
+                            </div>
+
+                            {{-- Partner School (Cooperating Teacher only) --}}
+                            <div class="sm:col-span-2" x-show="role === 'cooperating_teacher'" style="display: none;">
+                                <label for="partner_school_id" class="block text-sm font-semibold text-slate-700 mb-1.5">
+                                    Partner School <span class="text-blue-500">*</span>
+                                </label>
+                                <div class="relative">
+                                    <select id="partner_school_id" name="partner_school_id"
+                                            :required="role === 'cooperating_teacher'"
+                                            :disabled="role !== 'cooperating_teacher'"
+                                            class="w-full appearance-none rounded-lg border px-4 py-2.5 text-sm
+                                                   outline-none transition-all duration-150 bg-white
+                                                   focus:ring-2 focus:ring-blue-300 focus:border-blue-400
+                                                   hover:border-blue-300
+                                                   {{ $errors->has('partner_school_id') ? 'border-red-400 bg-red-50 text-slate-800' : 'border-slate-200 text-slate-700' }}">
+                                        <option value="">Select a school…</option>
+                                        @foreach ($schools as $school)
+                                            <option value="{{ $school->id }}"
+                                                    @selected((string) old('partner_school_id', $user->cooperatingTeacher?->partner_school_id) === (string) $school->id)>
+                                                {{ $school->school_name }}
+                                            </option>
+                                        @endforeach
+                                    </select>
+                                    <div class="pointer-events-none absolute inset-y-0 right-3 flex items-center">
+                                        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none"
+                                             stroke="currentColor" stroke-width="2.5" stroke-linecap="round"
+                                             stroke-linejoin="round" class="w-3.5 h-3.5 text-slate-400">
+                                            <polyline points="6 9 12 15 18 9"/>
+                                        </svg>
+                                    </div>
+                                </div>
+                                <p class="mt-1 text-xs text-slate-400">
+                                    One Cooperating Teacher per school. They review the attendance of the students deployed at that school.
+                                </p>
+                                @error('partner_school_id')
+                                    <p class="mt-1 text-xs font-medium text-red-500">{{ $message }}</p>
+                                @enderror
+                            </div>
+
+                            {{-- Position (Cooperating Teacher only) --}}
+                            <div class="sm:col-span-2" x-show="role === 'cooperating_teacher'" style="display: none;">
+                                <label for="position" class="block text-sm font-semibold text-slate-700 mb-1.5">
+                                    Position <span class="text-slate-400 font-normal text-xs">(optional)</span>
+                                </label>
+                                <input type="text" id="position" name="position"
+                                       value="{{ old('position', $user->cooperatingTeacher?->position) }}"
+                                       :disabled="role !== 'cooperating_teacher'"
+                                       placeholder="e.g. Teacher III"
+                                       class="w-full rounded-lg border border-slate-200 bg-white px-4 py-2.5
+                                              text-sm text-slate-800 placeholder:text-slate-400 outline-none
+                                              focus:ring-2 focus:ring-blue-300 focus:border-blue-400
+                                              hover:border-blue-300 transition-all duration-150">
+                                @error('position')
                                     <p class="mt-1 text-xs font-medium text-red-500">{{ $message }}</p>
                                 @enderror
                             </div>
@@ -243,4 +332,4 @@
             </form>
         </div>
     </div>
-</x-app-layout>
+</x-admin-layout>

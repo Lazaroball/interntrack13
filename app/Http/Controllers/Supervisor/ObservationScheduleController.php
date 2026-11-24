@@ -6,366 +6,324 @@ use App\Http\Controllers\Controller;
 use App\Models\ObservationSchedule;
 use App\Models\Supervisor;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\Rule;
 
 class ObservationScheduleController extends Controller
 {
+    private function supervisor(Request $request): Supervisor
+    {
+        return Supervisor::where('user_id', $request->user()->id)->firstOrFail();
+    }
+
+    private function authorizeOwner(Supervisor $supervisor, ObservationSchedule $observation): void
+    {
+        abort_unless($observation->supervisor_id === $supervisor->id, 403);
+    }
+
+    /** Open (not completed, not cancelled) deployments of this supervisor. */
+    private function openDeployments(Supervisor $supervisor)
+    {
+        return $supervisor->deployments()
+            ->with(['student', 'partnerSchool'])
+            ->whereNull('completed_at')
+            ->where('status', '!=', 'cancelled');
+    }
+
+    /** Student ids that already have an active Internship final observation. */
+    private function internshipScheduledIds(Supervisor $supervisor): array
+    {
+        return $supervisor->observationSchedules()
+            ->internship()
+            ->notCancelled()
+            ->pluck('student_id')
+            ->all();
+    }
+
     /**
-     * Display the supervisor's observations.
+     * Students for the Stage > Program > Block picker.
+     * stage = deployment program (Field Study | Internship)
+     * major = student's course (BEED, BSED-ENG ...)
+     */
+    private function studentOptions(Supervisor $supervisor)
+    {
+        $scheduled = $this->internshipScheduledIds($supervisor);
+
+        return $this->openDeployments($supervisor)
+            ->get()
+            ->filter(fn ($d) => $d->student)
+            ->sortByDesc('id')
+            ->unique('student_id')
+            ->map(fn ($d) => [
+                'id'                => $d->student_id,
+                'name'              => $d->student->full_name,
+                'student_number'    => $d->student->student_number,
+                'stage'             => $d->program,
+                'major'             => (string) $d->student->program,
+                'block'             => (string) ($d->student->block ?? ''),
+                'school'            => $d->partnerSchool?->school_name,
+                'already_scheduled' => $d->program === ObservationSchedule::PROGRAM_INTERNSHIP
+                                        && in_array($d->student_id, $scheduled, true),
+            ])
+            ->sortBy('name')
+            ->values();
+    }
+
+    /**
+     * List observations. Optional filter: ?program=Field Study|Internship
      */
     public function index(Request $request)
     {
-        $supervisor = Supervisor::where('user_id', $request->user()->id)
-            ->firstOrFail();
+        $supervisor = $this->supervisor($request);
+
+        $program = $request->query('program');
+        if (! in_array($program, [ObservationSchedule::PROGRAM_FIELD_STUDY, ObservationSchedule::PROGRAM_INTERNSHIP], true)) {
+            $program = null;
+        }
 
         $observations = $supervisor->observationSchedules()
-            ->with(['student', 'student.currentDeployment.partnerSchool'])
+            ->with(['student', 'deployment.partnerSchool'])
+            ->when($program, fn ($q) => $q->where('program', $program))
             ->latest('observation_date')
             ->latest('observation_time')
-            ->paginate(10);
+            ->paginate(10)
+            ->withQueryString();
 
-        return view(
-            'supervisor.observations.index',
-            compact('observations')
-        );
+        return view('supervisor.observations.index', compact('observations', 'program'));
     }
 
     /**
-     * Show the schedule observation form.
+     * Surprise visit history: completed Field Study visits with their notes.
+     * Route must be declared BEFORE /observations/{observation}.
      */
+    public function history(Request $request)
+    {
+        $supervisor = $this->supervisor($request);
+
+        $visits = $supervisor->observationSchedules()
+            ->with(['student', 'deployment.partnerSchool'])
+            ->fieldStudy()
+            ->completed()
+            ->latest('completed_at')
+            ->paginate(15);
+
+        return view('supervisor.observations.history', compact('visits'));
+    }
+
     public function create(Request $request)
     {
-        $supervisor = Supervisor::where('user_id', $request->user()->id)
-            ->firstOrFail();
+        $supervisor = $this->supervisor($request);
+        $students   = $this->studentOptions($supervisor);
 
-        /*
-        |--------------------------------------------------------------------------
-        | Only students assigned to this supervisor
-        |--------------------------------------------------------------------------
-        */
-
-        $students = $supervisor->deployments()
-            ->with(['student', 'partnerSchool'])
-            ->whereNull('completed_at')
-            ->get()
-            ->map(function ($deployment) {
-                return [
-                    'id' => $deployment->student_id,
-                    'deployment_id' => $deployment->id,
-                    'name' => $deployment->student->full_name,
-                    'student_number' => $deployment->student->student_number,
-                    'school' => $deployment->partnerSchool?->school_name,
-                ];
-            });
-
-        return view(
-            'supervisor.observations.create',
-            compact('students')
-        );
+        return view('supervisor.observations.create', compact('students'));
     }
 
     /**
-     * Store a new observation schedule.
+     * Schedule per Stage + Program + Block.
+     * One observation row is created for every checked student.
      */
     public function store(Request $request)
     {
-        $supervisor = Supervisor::where('user_id', $request->user()->id)
-            ->firstOrFail();
+        $supervisor = $this->supervisor($request);
 
         $validated = $request->validate([
-            'student_id' => [
-                'required',
-                'integer',
-            ],
-
-            'observation_date' => [
-                'required',
-                'date',
-            ],
-
+            'stage'            => ['required', Rule::in([
+                ObservationSchedule::PROGRAM_FIELD_STUDY,
+                ObservationSchedule::PROGRAM_INTERNSHIP,
+            ])],
+            'major'            => ['required', 'string', 'max:255'],
+            'block'            => ['nullable', 'string', 'max:50'],
+            'student_ids'      => ['required', 'array', 'min:1'],
+            'student_ids.*'    => ['integer'],
+            'observation_date' => ['required', 'date', 'after_or_equal:today'],
             'observation_time' => [
-                'required',
+                $request->input('stage') === ObservationSchedule::PROGRAM_INTERNSHIP ? 'required' : 'nullable',
                 'date_format:H:i',
             ],
-
-            'venue' => [
-                'required',
-                'string',
-                'max:255',
-            ],
-
-            'remarks' => [
-                'nullable',
-                'string',
-                'max:2000',
-            ],
+            'remarks'          => ['nullable', 'string', 'max:2000'],
+        ], [
+            'student_ids.required' => 'Select at least one student.',
+            'student_ids.min'      => 'Select at least one student.',
+            'observation_time.required' => 'Observation time is required for the Internship final observation.',
         ]);
 
-        /*
-        |--------------------------------------------------------------------------
-        | Security check
-        |--------------------------------------------------------------------------
-        | Make sure the selected student is actually assigned to this
-        | supervisor.
-        */
+        $stage = $validated['stage'];
+        $major = $validated['major'];
+        $block = (string) ($validated['block'] ?? '');
 
-        $deployment = $supervisor->deployments()
-            ->where('student_id', $validated['student_id'])
-            ->whereNull('completed_at')
-            ->first();
+        // Only this supervisor's open deployments of the chosen stage, and
+        // only students that really belong to the chosen Program + Block.
+        $deployments = $this->openDeployments($supervisor)
+            ->where('program', $stage)
+            ->whereIn('student_id', $validated['student_ids'])
+            ->get()
+            ->filter(fn ($d) => $d->student
+                && (string) $d->student->program === $major
+                && (string) ($d->student->block ?? '') === $block)
+            ->sortByDesc('id')
+            ->unique('student_id');
 
-        if (!$deployment) {
-            return back()
-                ->withInput()
-                ->withErrors([
-                    'student_id' => 'The selected student is not assigned to you.',
-                ]);
+        if ($deployments->isEmpty()) {
+            return back()->withInput()->withErrors([
+                'student_ids' => 'None of the selected students match this stage, program and block.',
+            ]);
         }
 
-        /*
-        |--------------------------------------------------------------------------
-        | Prevent duplicate active observation
-        |--------------------------------------------------------------------------
-        */
+        $alreadyScheduled = $stage === ObservationSchedule::PROGRAM_INTERNSHIP
+            ? $this->internshipScheduledIds($supervisor)
+            : [];
 
-        $existingObservation = $supervisor->observationSchedules()
-            ->where('student_id', $validated['student_id'])
-            ->whereIn('status', ['scheduled'])
-            ->exists();
+        $created = 0;
+        $skipped = 0;
 
-        if ($existingObservation) {
-            return back()
-                ->withInput()
-                ->withErrors([
-                    'student_id' => 'This student already has a scheduled observation.',
+        DB::transaction(function () use ($deployments, $supervisor, $stage, $validated, $alreadyScheduled, &$created, &$skipped) {
+            foreach ($deployments as $deployment) {
+                $student = $deployment->student;
+
+                // Internship = ONE final observation per student.
+                if (in_array($student->id, $alreadyScheduled, true)) {
+                    $skipped++;
+                    continue;
+                }
+
+                ObservationSchedule::create([
+                    'student_id'       => $student->id,
+                    'supervisor_id'    => $supervisor->id,
+                    'deployment_id'    => $deployment->id,
+                    'program'          => $stage,
+                    'block'            => $student->block,
+                    'observation_date' => $validated['observation_date'],
+                    'observation_time' => $validated['observation_time'] ?? null,
+                    'venue'            => $deployment->partnerSchool?->school_name ?? 'Cooperating school',
+                    'remarks'          => $validated['remarks'] ?? null,
+                    'status'           => ObservationSchedule::STATUS_SCHEDULED,
                 ]);
+
+                $created++;
+            }
+        });
+
+        if ($created === 0) {
+            return back()->withInput()->withErrors([
+                'student_ids' => 'All selected students already have a final observation.',
+            ]);
         }
 
-        $validated['supervisor_id'] = $supervisor->id;
-        $validated['status'] = 'scheduled';
-
-        ObservationSchedule::create($validated);
+        $label   = $stage === ObservationSchedule::PROGRAM_INTERNSHIP ? 'final observation' : 'visit';
+        $message = $created . ' ' . $label . ($created === 1 ? '' : 's') . ' scheduled successfully.';
+        if ($skipped > 0) {
+            $message .= " {$skipped} skipped (already scheduled).";
+        }
 
         return redirect()
             ->route('supervisor.observations.index')
-            ->with(
-                'success',
-                'Observation scheduled successfully.'
-            );
+            ->with('success', $message);
     }
 
-    /**
-     * Display a specific observation.
-     */
     public function show(Request $request, ObservationSchedule $observation)
     {
-        $supervisor = Supervisor::where('user_id', $request->user()->id)
-            ->firstOrFail();
-
-        /*
-        |--------------------------------------------------------------------------
-        | Authorization
-        |--------------------------------------------------------------------------
-        */
-
-        if ($observation->supervisor_id !== $supervisor->id) {
-            abort(403);
-        }
+        $supervisor = $this->supervisor($request);
+        $this->authorizeOwner($supervisor, $observation);
 
         $observation->load([
             'student',
-            'student.currentDeployment.partnerSchool',
+            'deployment.partnerSchool',
             'supervisor',
+            'evaluation',
         ]);
 
-        return view(
-            'supervisor.observations.show',
-            compact('observation')
-        );
+        return view('supervisor.observations.show', compact('observation'));
     }
 
-    /**
-     * Show the edit form.
-     */
-    public function edit(
-        Request $request,
-        ObservationSchedule $observation
-    ) {
-        $supervisor = Supervisor::where('user_id', $request->user()->id)
-            ->firstOrFail();
+    public function edit(Request $request, ObservationSchedule $observation)
+    {
+        $supervisor = $this->supervisor($request);
+        $this->authorizeOwner($supervisor, $observation);
 
-        if ($observation->supervisor_id !== $supervisor->id) {
-            abort(403);
-        }
-
-        /*
-        |--------------------------------------------------------------------------
-        | Only allow editing scheduled observations
-        |--------------------------------------------------------------------------
-        */
-
-        if ($observation->status !== 'scheduled') {
+        if ($observation->status !== ObservationSchedule::STATUS_SCHEDULED) {
             return redirect()
                 ->route('supervisor.observations.show', $observation)
-                ->with(
-                    'error',
-                    'Only scheduled observations can be edited.'
-                );
+                ->with('error', 'Only scheduled observations can be edited.');
         }
 
-        $students = $supervisor->deployments()
-            ->with(['student', 'partnerSchool'])
-            ->whereNull('completed_at')
-            ->get()
-            ->map(function ($deployment) {
-                return [
-                    'id' => $deployment->student_id,
-                    'deployment_id' => $deployment->id,
-                    'name' => $deployment->student->full_name,
-                    'student_number' => $deployment->student->student_number,
-                    'school' => $deployment->partnerSchool?->school_name,
-                ];
-            });
+        $observation->load(['student', 'deployment.partnerSchool']);
 
-        return view(
-            'supervisor.observations.edit',
-            compact('observation', 'students')
-        );
+        // Kept for the existing view; the student can no longer be changed.
+        $students = $this->studentOptions($supervisor);
+
+        return view('supervisor.observations.edit', compact('observation', 'students'));
     }
 
-    /**
-     * Update an observation schedule.
-     */
-    public function update(
-        Request $request,
-        ObservationSchedule $observation
-    ) {
-        $supervisor = Supervisor::where('user_id', $request->user()->id)
-            ->firstOrFail();
+    public function update(Request $request, ObservationSchedule $observation)
+    {
+        $supervisor = $this->supervisor($request);
+        $this->authorizeOwner($supervisor, $observation);
 
-        if ($observation->supervisor_id !== $supervisor->id) {
-            abort(403);
-        }
-
-        if ($observation->status !== 'scheduled') {
+        if ($observation->status !== ObservationSchedule::STATUS_SCHEDULED) {
             return redirect()
                 ->route('supervisor.observations.show', $observation)
-                ->with(
-                    'error',
-                    'Only scheduled observations can be edited.'
-                );
+                ->with('error', 'Only scheduled observations can be edited.');
         }
 
         $validated = $request->validate([
-            'student_id' => [
-                'required',
-                'integer',
-            ],
-
-            'observation_date' => [
-                'required',
-                'date',
-            ],
-
+            'observation_date' => ['required', 'date'],
             'observation_time' => [
-                'required',
+                $observation->program === ObservationSchedule::PROGRAM_INTERNSHIP ? 'required' : 'nullable',
                 'date_format:H:i',
             ],
-
-            'venue' => [
-                'required',
-                'string',
-                'max:255',
-            ],
-
-            'remarks' => [
-                'nullable',
-                'string',
-                'max:2000',
-            ],
+            'remarks'          => ['nullable', 'string', 'max:2000'],
         ]);
 
-        $assigned = $supervisor->deployments()
-            ->where('student_id', $validated['student_id'])
-            ->whereNull('completed_at')
-            ->exists();
-
-        if (!$assigned) {
-            return back()
-                ->withInput()
-                ->withErrors([
-                    'student_id' => 'The selected student is not assigned to you.',
-                ]);
-        }
-
+        // Student, program, block and venue are fixed once scheduled.
         $observation->update($validated);
 
         return redirect()
             ->route('supervisor.observations.show', $observation)
-            ->with(
-                'success',
-                'Observation schedule updated successfully.'
-            );
+            ->with('success', 'Observation schedule updated successfully.');
     }
 
     /**
-     * Mark an observation as completed.
+     * Mark as completed. For Field Study visits an optional note is
+     * recorded; completed visits appear in the surprise visit history.
      */
-    public function complete(
-        Request $request,
-        ObservationSchedule $observation
-    ) {
-        $supervisor = Supervisor::where('user_id', $request->user()->id)
-            ->firstOrFail();
+    public function complete(Request $request, ObservationSchedule $observation)
+    {
+        $supervisor = $this->supervisor($request);
+        $this->authorizeOwner($supervisor, $observation);
 
-        if ($observation->supervisor_id !== $supervisor->id) {
-            abort(403);
+        if ($observation->status !== ObservationSchedule::STATUS_SCHEDULED) {
+            return back()->with('error', 'This observation is no longer scheduled.');
         }
 
-        if ($observation->status !== 'scheduled') {
-            return back()->with(
-                'error',
-                'This observation is no longer scheduled.'
-            );
-        }
+        $validated = $request->validate([
+            'note' => ['nullable', 'string', 'max:2000'],
+        ]);
 
         $observation->update([
-            'status' => 'completed',
+            'status'       => ObservationSchedule::STATUS_COMPLETED,
+            'completed_at' => now(),
+            'note'         => $validated['note'] ?? null,
         ]);
 
         return back()->with(
             'success',
-            'Observation marked as completed.'
+            $observation->program === ObservationSchedule::PROGRAM_FIELD_STUDY
+                ? 'Visit completed and added to your surprise visit history.'
+                : 'Observation marked as completed.'
         );
     }
 
-    /**
-     * Cancel an observation.
-     */
-    public function cancel(
-        Request $request,
-        ObservationSchedule $observation
-    ) {
-        $supervisor = Supervisor::where('user_id', $request->user()->id)
-            ->firstOrFail();
+    public function cancel(Request $request, ObservationSchedule $observation)
+    {
+        $supervisor = $this->supervisor($request);
+        $this->authorizeOwner($supervisor, $observation);
 
-        if ($observation->supervisor_id !== $supervisor->id) {
-            abort(403);
+        if ($observation->status !== ObservationSchedule::STATUS_SCHEDULED) {
+            return back()->with('error', 'This observation can no longer be cancelled.');
         }
 
-        if ($observation->status !== 'scheduled') {
-            return back()->with(
-                'error',
-                'This observation can no longer be cancelled.'
-            );
-        }
+        $observation->update(['status' => ObservationSchedule::STATUS_CANCELLED]);
 
-        $observation->update([
-            'status' => 'cancelled',
-        ]);
-
-        return back()->with(
-            'success',
-            'Observation cancelled successfully.'
-        );
+        return back()->with('success', 'Observation cancelled successfully.');
     }
 }

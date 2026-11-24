@@ -7,6 +7,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Edit Requirement – InternTrack</title>
     @vite(['resources/css/app.css', 'resources/js/app.js'])
+    <style>[x-cloak] { display: none !important; }</style>
 </head>
 
 <body class="min-h-screen bg-slate-50 text-slate-900 antialiased">
@@ -29,7 +30,8 @@
     @endif
 
     <div class="bg-white rounded-2xl border border-slate-100 shadow-sm shadow-blue-50 p-6">
-        <form method="POST" action="{{ route('coordinator.requirements.definitions.update', $definition) }}" class="space-y-4">
+        <form method="POST" action="{{ route('coordinator.requirements.definitions.update', $definition) }}" class="space-y-4"
+              x-data="{ stage: @js(old('stage', $definition->stage)), phase: @js(old('phase', $definition->phase ?? 'initial')), level: @js((string) old('level', $definition->level ?? 1)) }">
             @csrf
             @method('PUT')
 
@@ -48,41 +50,44 @@
             <div class="grid grid-cols-2 gap-4">
                 <div>
                     <label class="block text-sm font-semibold text-slate-700 mb-1.5">Stage</label>
-                    <select name="stage" required class="w-full px-3.5 py-2 rounded-xl border-2 border-slate-200 text-sm focus:ring-2 focus:ring-blue-300 focus:border-blue-400 outline-none">
-                        <option value="Field Study" @selected(old('stage', $definition->stage) === 'Field Study')>Field Study</option>
-                        <option value="Internship" @selected(old('stage', $definition->stage) === 'Internship')>Internship</option>
+                    <select name="stage" x-model="stage" required
+                            class="w-full px-3.5 py-2 rounded-xl border-2 border-slate-200 text-sm focus:ring-2 focus:ring-blue-300 focus:border-blue-400 outline-none">
+                        <option value="Field Study">Field Study</option>
+                        <option value="Internship">Internship</option>
                     </select>
                 </div>
                 <div>
                     <label class="block text-sm font-semibold text-slate-700 mb-1.5">Semester</label>
-                    <select name="semester" required class="w-full px-3.5 py-2 rounded-xl border-2 border-slate-200 text-sm focus:ring-2 focus:ring-blue-300 focus:border-blue-400 outline-none">
-                        <option value="1st Semester" @selected(old('semester', $definition->semester) === '1st Semester')>1st Semester</option>
-                        <option value="2nd Semester" @selected(old('semester', $definition->semester) === '2nd Semester')>2nd Semester</option>
-                        <option value="Summer" @selected(old('semester', $definition->semester) === 'Summer')>Summer</option>
-                    </select>
+                    {{-- Follows the stage: Field Study = 1st Semester, Internship = 2nd Semester --}}
+                    <input type="hidden" name="semester" :value="stage === 'Internship' ? '2nd Semester' : '1st Semester'">
+                    <div class="w-full px-3.5 py-2 rounded-xl border-2 border-slate-100 bg-slate-50 text-sm font-semibold text-slate-600"
+                         x-text="stage === 'Internship' ? '2nd Semester' : '1st Semester'"></div>
+                    <p class="text-[11px] text-slate-400 mt-1">Set automatically from the stage.</p>
                 </div>
             </div>
 
             <div>
                 <label class="block text-sm font-semibold text-slate-700 mb-1.5">Phase</label>
-                <select name="phase" required
+                <select name="phase" x-model="phase" required
                         class="w-full px-3.5 py-2 rounded-xl border-2 border-slate-200 text-sm focus:ring-2 focus:ring-blue-300 focus:border-blue-400 outline-none @error('phase') border-red-300 @enderror">
                     <option value="">Select Phase</option>
-                    <option value="initial" {{ old('phase', $definition->phase) === 'initial' ? 'selected' : '' }}>
-                        Initial
-                    </option>
-                    <option value="ongoing" {{ old('phase', $definition->phase) === 'ongoing' ? 'selected' : '' }}>
-                        Ongoing
-                    </option>
+                    <option value="initial">Initial</option>
+                    <option value="ongoing">Ongoing</option>
+                    <option value="terminal">Terminal</option>
                 </select>
                 <p class="text-xs text-slate-400 mt-1.5">
-                    <span class="font-semibold text-slate-500">Initial</span> — required before Field Study acceptance.
-                    <span class="font-semibold text-slate-500">Ongoing</span> — submitted during Field Study.
+                    <span class="font-semibold text-slate-500">Initial</span> — required before acceptance.
+                    <span class="font-semibold text-slate-500">Ongoing</span> — submitted on the weeks and days you pick below.
+                    <span class="font-semibold text-slate-500">Terminal</span> — submitted once, between its own start date and deadline.
                 </p>
                 @error('phase')
                     <p class="text-xs text-red-600 font-semibold mt-1.5">{{ $message }}</p>
                 @enderror
             </div>
+
+            @include('coordinator.requirements.definitions.partials.schedule-fields', ['definition' => $definition])
+
+            @include('coordinator.requirements.definitions.partials.terminal-fields', ['definition' => $definition])
 
             <div class="flex items-center gap-6">
                 <label class="flex items-center gap-2 text-sm font-semibold text-slate-700">

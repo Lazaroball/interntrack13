@@ -227,19 +227,16 @@
 
                                 $showStaleSelectionNote = $isChecked && !$canSelect && !$isInputDisabled;
 
-                                if (!$school->hasValidMoa()) {
-                                    $badgeLabel   = 'Invalid MOA';
-                                    $badgeClasses = 'bg-amber-50 text-amber-700 ring-amber-200';
-                                } elseif ($school->isFull()) {
-                                    $badgeLabel   = 'Full';
-                                    $badgeClasses = 'bg-rose-50 text-rose-700 ring-rose-200';
-                                } elseif (!$school->accepting_interns) {
-                                    $badgeLabel   = 'Closed';
-                                    $badgeClasses = 'bg-slate-100 text-slate-600 ring-slate-200';
-                                } else {
-                                    $badgeLabel   = 'Accepting';
-                                    $badgeClasses = 'bg-emerald-50 text-emerald-700 ring-emerald-200';
-                                }
+                               if (!$school->hasValidMoa()) {
+    $badgeLabel   = 'Invalid MOA';
+    $badgeClasses = 'bg-amber-50 text-amber-700 ring-amber-200';
+} elseif ($school->isFull()) {
+    $badgeLabel   = 'Full';
+    $badgeClasses = 'bg-rose-50 text-rose-700 ring-rose-200';
+} else {
+    $badgeLabel   = 'Available';
+    $badgeClasses = 'bg-emerald-50 text-emerald-700 ring-emerald-200';
+}
 
                                 $moaLabels = [
                                     'active'         => 'Active',
@@ -279,17 +276,17 @@
                                         <span>{{ $school->address ?? 'Address not provided' }}</span>
                                     </p>
 
-                                    <div class="mt-2 text-xs text-slate-500 space-y-0.5">
-                                        @if ($school->contact_person)
-                                            <p>Contact: <span class="font-semibold text-slate-700">{{ $school->contact_person }}</span></p>
-                                        @endif
-                                        @if ($school->contact_number)
-                                            <p>Contact No.: <span class="font-semibold text-slate-700">{{ $school->contact_number }}</span></p>
-                                        @endif
-                                        @if (!$school->contact_person && !$school->contact_number)
-                                            <p class="italic text-slate-400">No contact information provided</p>
-                                        @endif
-                                    </div>
+                                   <div class="mt-2 text-xs text-slate-500 space-y-0.5">
+    @if ($school->principal_name)
+        <p>Principal: <span class="font-semibold text-slate-700">{{ $school->principal_name }}</span></p>
+    @endif
+    @if ($school->contact_number)
+        <p>Contact No.: <span class="font-semibold text-slate-700">{{ $school->contact_number }}</span></p>
+    @endif
+    @if (!$school->principal_name && !$school->contact_number)
+        <p class="italic text-slate-400">No contact information provided</p>
+    @endif
+</div>
 
                                     <div class="mt-3 pt-3 border-t border-slate-100 flex items-center justify-between text-xs">
                                         <span class="text-slate-500">

@@ -3,13 +3,18 @@
 namespace App\Http\Controllers\Student;
 
 use App\Http\Controllers\Controller;
+use App\Models\Deployment;
 use App\Models\Requirement;
 use App\Models\RequirementDefinition;
+use App\Models\RequirementSchedule;
+use App\Models\StagePeriod;
 use App\Models\Student;
+use Carbon\Carbon;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
+use Illuminate\Validation\Rule;
 
 class RequirementController extends Controller
 {
@@ -18,7 +23,16 @@ class RequirementController extends Controller
     /** Images, Word and Excel only. */
     private const ALLOWED_EXTENSIONS = ['jpg', 'jpeg', 'png', 'doc', 'docx', 'xls', 'xlsx'];
 
+    /** Weeks listed per level. Shared with the coordinator's week picker. */
+    private const MAX_WEEKS = RequirementSchedule::MAX_WEEKS;
+
     private const INTERNSHIP_LOCKED_MESSAGE = 'Internship unlocks after the coordinator clears your Field Study.';
+
+    /*
+    |--------------------------------------------------------------------------
+    | Small helpers
+    |--------------------------------------------------------------------------
+    */
 
     private function resolveStage(Request $request): string
     {
@@ -36,33 +50,18 @@ class RequirementController extends Controller
         return $student;
     }
 
+    private function routeFor(string $stage): string
+    {
+        return $stage === 'Internship'
+            ? 'student.internship.requirements'
+            : 'student.field-study.requirements';
+    }
+
     private function isAcceptedFor(Student $student, string $stage): bool
     {
         return $stage === 'Internship'
             ? $student->internship_status === 'accepted'
             : $student->field_study_status === 'accepted';
-    }
-
-    /**
-     * Deployed = the coordinator approved a placement (supervisor + date set)
-     * for THIS stage's program. Completed placements still count.
-     */
-    private function isDeployedFor(Student $student, string $stage): bool
-    {
-        return $student->deployments()
-            ->where('program', $stage)
-            ->deployed()
-            ->exists();
-    }
-
-    /**
-     * Ongoing requirements are visible/submittable only after the student is
-     * accepted for the stage AND deployed in it.
-     */
-    private function canSeeOngoing(Student $student, string $stage): bool
-    {
-        return $this->isAcceptedFor($student, $stage)
-            && $this->isDeployedFor($student, $stage);
     }
 
     private function stageClosed(Student $student, string $stage): bool
@@ -72,10 +71,211 @@ class RequirementController extends Controller
             : $student->field_study_completed_at !== null;
     }
 
-    private function submissionBlockReason(Student $student, RequirementDefinition $definition): ?string
+    /** Latest non-cancelled deployment of this stage. */
+    private function stageDeployment(Student $student, string $stage): ?Deployment
     {
+        return $student->deployments()
+            ->where('program', $stage)
+            ->where('status', '!=', 'cancelled')
+            ->latest('id')
+            ->first();
+    }
+
+    private function isDeployed(?Deployment $deployment): bool
+    {
+        return $deployment !== null
+            && $deployment->is_approved
+            && $deployment->deployment_date !== null;
+    }
+
+    /** The batch's school year: the one on the deployment, else the current one. */
+    private function schoolYearFor(?Deployment $deployment): string
+    {
+        return $deployment?->school_year ?: StagePeriod::currentSchoolYear();
+    }
+
+    private function resolveMode(Student $student, string $stage, ?Deployment $deployment): string
+    {
+        if ($this->stageClosed($student, $stage)) {
+            return 'completed';
+        }
+
+        if (! $this->isAcceptedFor($student, $stage)) {
+            return 'initial';
+        }
+
+        if (! $deployment) {
+            return 'select_school';
+        }
+
+        return $this->isDeployed($deployment) ? 'ongoing' : 'awaiting_deployment';
+    }
+
+    /**
+     * Field Study tabs. state: current (open) | done (closed) | locked (not started or not set).
+     * `open` means the tab can be clicked.
+     */
+    private function buildLevels($periods): array
+    {
+        $levels = [];
+
+        foreach ([1 => StagePeriod::FIELD_STUDY_1, 2 => StagePeriod::FIELD_STUDY_2] as $number => $key) {
+            $period = $periods->get($key);
+            $state  = $period->state();
+
+            $levels[$number] = [
+                'label'   => $period->label(),
+                'state'   => match ($state) {
+                    'open', 'reopened' => 'current',
+                    'closed'           => 'done',
+                    default            => 'locked',
+                },
+                'open'    => in_array($state, ['open', 'reopened', 'closed'], true),
+                'period'  => $period,
+                'message' => $period->submissionBlockReason(),
+            ];
+        }
+
+        return $levels;
+    }
+
+    /** The requested level if its tab is open, otherwise the latest open one. */
+    private function resolveLevel(array $levels, Request $request): int
+    {
+        $open      = collect($levels)->filter(fn ($l) => $l['open'])->keys();
+        $requested = (int) $request->query('level', 0);
+
+        return $open->contains($requested) ? $requested : ($open->last() ?? 1);
+    }
+
+    /** completed = approved, waiting = pending/resubmitted, rejected = sent back. */
+    private function counts($definitions, $submissions, int $week, string $day): array
+    {
+        $counts = ['total' => $definitions->count(), 'completed' => 0, 'waiting' => 0, 'rejected' => 0];
+
+        foreach ($definitions as $definition) {
+            $status = $submissions->get("{$definition->id}|{$week}|{$day}")?->status;
+
+            if ($status === Requirement::STATUS_APPROVED) {
+                $counts['completed']++;
+            } elseif (in_array($status, Requirement::NEEDS_REVIEW, true)) {
+                $counts['waiting']++;
+            } elseif ($status === Requirement::STATUS_REJECTED) {
+                $counts['rejected']++;
+            }
+        }
+
+        return $counts;
+    }
+
+    private function sumCounts(array ...$sets): array
+    {
+        $sum = ['total' => 0, 'completed' => 0, 'waiting' => 0, 'rejected' => 0];
+
+        foreach ($sets as $set) {
+            foreach ($sum as $key => $value) {
+                $sum[$key] += $set[$key];
+            }
+        }
+
+        return $sum;
+    }
+
+    /**
+     * Weeks -> whole-week requirements + days -> requirements for the view.
+     * Only days inside the period appear, and only when something is scheduled for them.
+     * per_week requirements sit in 'whole' (stored with day "any").
+     */
+    private function buildWeeks(StagePeriod $period, $definitions, $submissions): array
+    {
+        $today = Carbon::today();
+        $weeks = [];
+        $any   = RequirementSchedule::ANY_DAY;
+
+        if (! $period->isConfigured()) {
+            return $weeks;
+        }
+
+        for ($n = 1; $n <= self::MAX_WEEKS; $n++) {
+            $days = [];
+
+            foreach (Deployment::DAYS as $day) {
+                $date = $period->slotDate($n, $day);
+
+                if (! $date || ! $period->containsDate($date)) {
+                    continue;
+                }
+
+                $dayDefinitions = $definitions
+                    ->filter(fn ($d) => $d->isScheduledFor($n, $day))
+                    ->values();
+
+                if ($dayDefinitions->isEmpty()) {
+                    continue;
+                }
+
+                $days[] = [
+                    'key'         => $day,
+                    'label'       => ucfirst($day),
+                    'date'        => $date,
+                    'unlocked'    => $date->lte($today),
+                    'definitions' => $dayDefinitions,
+                    'counts'      => $this->counts($dayDefinitions, $submissions, $n, $day),
+                ];
+            }
+
+            $whole = null;
+
+            if ($period->containsWeek($n)) {
+                $wholeDefinitions = $definitions
+                    ->filter(fn ($d) => $d->isScheduledFor($n, $any))
+                    ->values();
+
+                if ($wholeDefinitions->isNotEmpty()) {
+                    $whole = [
+                        'definitions' => $wholeDefinitions,
+                        'counts'      => $this->counts($wholeDefinitions, $submissions, $n, $any),
+                    ];
+                }
+            }
+
+            if (empty($days) && $whole === null) {
+                continue;
+            }
+
+            $weekStart = $period->weekStart($n);
+
+            $weeks[] = [
+                'number'   => $n,
+                'start'    => $weekStart,
+                'end'      => $weekStart->copy()->addDays(6),
+                'unlocked' => $weekStart->lte($today),
+                'whole'    => $whole,
+                'days'     => $days,
+                'counts'   => $this->sumCounts(
+                    ...array_merge(
+                        array_column($days, 'counts'),
+                        $whole ? [$whole['counts']] : []
+                    )
+                ),
+            ];
+        }
+
+        return $weeks;
+    }
+
+    private function submissionBlockReason(
+        Student $student,
+        RequirementDefinition $definition,
+        ?int $week,
+        ?string $day
+    ): ?string {
         $stage = $definition->stage;
         $phase = $definition->phase ?? 'initial';
+
+        if ($definition->student_id !== null && (int) $definition->student_id !== $student->id) {
+            return 'This requirement is not assigned to you.';
+        }
 
         if ($stage === 'Internship' && ! $student->is_internship_unlocked) {
             return self::INTERNSHIP_LOCKED_MESSAGE;
@@ -87,62 +287,198 @@ class RequirementController extends Controller
                 : 'Your Field Study is already completed.';
         }
 
-        if ($phase === 'ongoing' && ! $this->canSeeOngoing($student, $stage)) {
-            return 'You are not currently allowed to submit this requirement.';
+       if ($phase === 'terminal') {
+    $deployment = $this->stageDeployment($student, $stage);
+
+    if (! $this->isAcceptedFor($student, $stage) || ! $this->isDeployed($deployment)) {
+        return 'You can submit terminal requirements after your deployment is approved.';
+    }
+
+    return $definition->terminalBlockReason();
+}
+
+if ($phase !== 'ongoing') {
+    return null;
+}
+
+        // ── Ongoing rules ──
+        $deployment = $this->stageDeployment($student, $stage);
+
+        if (! $this->isAcceptedFor($student, $stage) || ! $this->isDeployed($deployment)) {
+            return 'You can submit ongoing requirements after your deployment is approved.';
+        }
+
+        $period = StagePeriod::resolve(
+            $this->schoolYearFor($deployment),
+            StagePeriod::keyFor($stage, $definition->level)
+        );
+
+        if ($reason = $period->submissionBlockReason()) {
+            return $reason;
+        }
+
+        if ($week === null || $day === null) {
+            return 'Please choose the week and the day for this requirement.';
+        }
+
+        // ── Whole-week requirement: one file per week, day is always "any" ──
+        if ($definition->is_per_week) {
+            if ($day !== RequirementSchedule::ANY_DAY) {
+                return 'This requirement is submitted once per week, not per day.';
+            }
+
+            if (! $definition->isScheduledFor($week, RequirementSchedule::ANY_DAY)) {
+                return 'This requirement is not scheduled for that week.';
+            }
+
+            $weekStart = $period->weekStart($week);
+
+            if (! $period->containsWeek($week) || $weekStart === null || $weekStart->gt(Carbon::today())) {
+                return 'That week is not open yet.';
+            }
+
+            return null;
+        }
+
+        // ── Per-day requirement ──
+        if ($day === RequirementSchedule::ANY_DAY) {
+            return 'This requirement must be submitted for a specific day.';
+        }
+
+        if (! $definition->isScheduledFor($week, $day)) {
+            return 'This requirement is not scheduled for that week and day.';
+        }
+
+        $date = $period->slotDate($week, $day);
+
+        if (! $date || ! $period->containsDate($date) || $date->gt(Carbon::today())) {
+            return 'That week or day is not open yet.';
         }
 
         return null;
     }
 
+    /*
+    |--------------------------------------------------------------------------
+    | Page
+    |--------------------------------------------------------------------------
+    */
+
     public function index(Request $request)
     {
         $student = $this->currentStudent();
-        $stage   = $this->resolveStage($request);
 
-        // Gate enforced here, not only by hiding the tab.
-        if ($stage === 'Internship' && ! $student->is_internship_unlocked) {
+        $requestedStage = $this->resolveStage($request);
+
+        if ($requestedStage === 'Internship' && ! $student->is_internship_unlocked) {
             return redirect()
-                ->route('student.field-study')
+                ->route('student.field-study.requirements')
                 ->with('error', self::INTERNSHIP_LOCKED_MESSAGE);
         }
 
-        $showOngoing = $this->canSeeOngoing($student, $stage);
+        // One page, two URLs: always land on the stage the student is in.
+        $stage = $student->active_stage;
 
-        $definitions = RequirementDefinition::active()
-            ->forStage($stage)
-            ->when(! $showOngoing, function ($query) {
-                $query->where(function ($q) {
-                    $q->where('phase', 'initial')->orWhereNull('phase');
-                });
-            })
-            ->orderByDesc('is_required')
-            ->orderBy('name')
-            ->get();
+        if ($requestedStage !== $stage) {
+            return redirect()->route($this->routeFor($stage));
+        }
 
-        // Only this stage's submissions, so Field Study and Internship never mix.
-        $submissions = Requirement::where('student_id', $student->id)
+        $deployment = $this->stageDeployment($student, $stage);
+        $mode       = $this->resolveMode($student, $stage, $deployment);
+
+        $periods = StagePeriod::allFor($this->schoolYearFor($deployment));
+
+        // Field Study: FS1 / FS2 tabs, driven by the coordinator's dates.
+        $level  = null;
+        $levels = [];
+
+        if ($stage === 'Field Study') {
+            $levels = $this->buildLevels($periods);
+            $level  = $this->resolveLevel($levels, $request);
+            $period = $periods->get(StagePeriod::keyFor('Field Study', $level));
+        } else {
+            $period = $periods->get(StagePeriod::INTERNSHIP);
+        }
+
+        // ── Definitions ──
+        $definitions = collect();
+
+        $terminalDefinitions = collect();
+
+if ($mode === 'ongoing') {
+    $terminalDefinitions = RequirementDefinition::active()
+        ->forStage($stage)
+        ->terminal()
+        ->appliesTo($student->id)
+        ->orderByDesc('is_required')
+        ->orderBy('name')
+        ->get();
+}
+
+        if ($mode === 'initial') {
+            $definitions = RequirementDefinition::active()
+                ->forStage($stage)
+                ->initial()
+                ->appliesTo($student->id)
+                ->orderByDesc('is_required')
+                ->orderBy('name')
+                ->get();
+        } elseif ($mode === 'ongoing') {
+            $definitions = RequirementDefinition::active()
+                ->forStage($stage)
+                ->ongoing()
+                ->appliesTo($student->id)
+                ->with('schedules')
+                ->when($stage === 'Field Study', fn ($q) => $q->forLevel($level))
+                ->orderByDesc('is_required')
+                ->orderBy('name')
+                ->get();
+        }
+
+        // ── Submissions (this stage only) ──
+        $all = Requirement::where('student_id', $student->id)
             ->whereHas('requirementDefinition', fn ($d) => $d->where('stage', $stage))
             ->orderBy('id')
-            ->get()
-            ->keyBy('requirement_definition_id');
+            ->get();
 
-        $hasInternshipDeployment = $student->deployments()
-            ->where('program', 'Internship')
-            ->where('status', '!=', 'cancelled')
-            ->exists();
+        $submissions = $all->whereNull('week_number')->keyBy('requirement_definition_id');
+
+        $ongoingSubmissions = $all->whereNotNull('week_number')->keyBy(
+            fn ($r) => "{$r->requirement_definition_id}|{$r->week_number}|{$r->day_of_week}"
+        );
+
+        // ── Weeks (ongoing only) ──
+        $weeks = [];
+
+        if ($mode === 'ongoing' && $period->hasStarted()) {
+            $weeks = $this->buildWeeks($period, $definitions, $ongoingSubmissions);
+        }
 
         return view('student.field-study.requirements.index', [
-            'student'          => $student,
-            'stage'            => $stage,
-            'definitions'      => $definitions,
-            'submissions'      => $submissions,
-            'stageClosed'      => $this->stageClosed($student, $stage),
-            'showOngoing'      => $showOngoing,
-            'canChooseSchool'  => $stage === 'Internship'
-                                    && $student->can_select_internship_school
-                                    && ! $hasInternshipDeployment,
+            'student'            => $student,
+            'stage'              => $stage,
+            'mode'               => $mode,
+            'deployment'         => $deployment,
+            'level'              => $level,
+            'levels'             => $levels,
+            'period'             => $period,
+            'periodMessage'      => $period->submissionBlockReason(),
+            'periodClosed'       => $period->state() === 'closed',
+            'definitions'        => $definitions,
+            'submissions'        => $submissions,
+            'ongoingSubmissions' => $ongoingSubmissions,
+            'weeks'              => $weeks,
+            'openWeek'           => (int) $request->query('week', 0),
+            'stageClosed'        => $this->stageClosed($student, $stage),
+            'terminalDefinitions' => $terminalDefinitions,
         ]);
     }
+
+    /*
+    |--------------------------------------------------------------------------
+    | Upload
+    |--------------------------------------------------------------------------
+    */
 
     public function store(Request $request)
     {
@@ -150,7 +486,9 @@ class RequirementController extends Controller
 
         $validated = $request->validate([
             'requirement_definition_id' => ['required', 'exists:requirement_definitions,id'],
-            'file'                       => ['required', 'file', 'mimes:' . implode(',', self::ALLOWED_EXTENSIONS), 'max:5120'],
+            'week_number'               => ['nullable', 'integer', 'between:1,' . self::MAX_WEEKS],
+            'day_of_week'               => ['nullable', Rule::in([...Deployment::DAYS, RequirementSchedule::ANY_DAY])],
+            'file'                      => ['required', 'file', 'mimes:' . implode(',', self::ALLOWED_EXTENSIONS), 'max:5120'],
         ], [
             'file.mimes' => 'Only images (JPG, PNG), Word (DOC, DOCX) and Excel (XLS, XLSX) files are allowed.',
             'file.max'   => 'The file must not be larger than 5 MB.',
@@ -165,11 +503,14 @@ class RequirementController extends Controller
             'You are not currently allowed to submit this requirement.'
         );
 
-        $routeName = $definition->stage === 'Internship'
-            ? 'student.internship.requirements'
-            : 'student.field-study.requirements';
+        $isOngoing = ($definition->phase ?? 'initial') === 'ongoing';
+        $isInitial = ! $isOngoing && ($definition->phase ?? 'initial') !== 'terminal';
+        $week      = $isOngoing ? ($validated['week_number'] ?? null) : null;
+        $day       = $isOngoing ? ($validated['day_of_week'] ?? null) : null;
 
-        $blockReason = $this->submissionBlockReason($student, $definition);
+        $routeName = $this->routeFor($definition->stage);
+
+        $blockReason = $this->submissionBlockReason($student, $definition, $week, $day);
 
         if ($blockReason !== null) {
             $target = ($definition->stage === 'Internship' && ! $student->is_internship_unlocked)
@@ -179,8 +520,17 @@ class RequirementController extends Controller
             return redirect()->route($target)->with('error', $blockReason);
         }
 
+        $slot = [
+            'student_id'                => $student->id,
+            'requirement_definition_id' => $definition->id,
+            'week_number'               => $week,
+            'day_of_week'               => $day,
+        ];
+
         $existing = Requirement::where('student_id', $student->id)
             ->where('requirement_definition_id', $definition->id)
+            ->when($week === null, fn ($q) => $q->whereNull('week_number'), fn ($q) => $q->where('week_number', $week))
+            ->when($day === null, fn ($q) => $q->whereNull('day_of_week'), fn ($q) => $q->where('day_of_week', $day))
             ->first();
 
         if ($existing && $existing->is_locked) {
@@ -200,8 +550,6 @@ class RequirementController extends Controller
 
         $file = $request->file('file');
 
-        // The random name stays on disk (safe, no collisions).
-        // The student's real file name is saved in the database.
         $extension = strtolower($file->getClientOriginalExtension());
         if (! in_array($extension, self::ALLOWED_EXTENSIONS, true)) {
             $extension = $file->guessExtension() ?: 'bin';
@@ -216,10 +564,7 @@ class RequirementController extends Controller
         );
 
         Requirement::updateOrCreate(
-            [
-                'student_id'                => $student->id,
-                'requirement_definition_id' => $definition->id,
-            ],
+            $slot,
             [
                 'file_path'     => $storedPath,
                 'original_name' => $originalName,
@@ -234,7 +579,8 @@ class RequirementController extends Controller
             Storage::disk('local')->delete($oldPath);
         }
 
-        if (($definition->phase ?? 'initial') === 'initial') {
+        // Only initial requirements move the student's acceptance status.
+        if ($isInitial) {
             $statusColumn = $definition->stage === 'Internship' ? 'internship_status' : 'field_study_status';
 
             if (in_array($student->{$statusColumn}, ['requirements_incomplete', 'rejected'], true)) {
@@ -249,14 +595,22 @@ class RequirementController extends Controller
                                                 : 'Requirement submitted successfully.',
         };
 
+        $query = [];
+
+        if ($isOngoing) {
+            if ($definition->stage === 'Field Study') {
+                $query['level'] = $definition->level ?? 1;
+            }
+            $query['week'] = $week;
+        }
+
         return redirect()
-            ->route($routeName)
+            ->route($routeName, $query)
             ->with('success', $message);
     }
 
     /**
-     * Stream the student's own file. Inline by default (so the page can show it),
-     * or as a download with ?download=1. Both use the original file name.
+     * Stream the student's own file. Inline by default, or as a download with ?download=1.
      */
     public function show(Request $request, Requirement $requirement)
     {

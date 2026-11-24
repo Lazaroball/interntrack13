@@ -11,19 +11,29 @@
     <style>[x-cloak] { display: none !important; }</style>
 </head>
 
+@php
+    // School year (June to May), e.g. 2026–2027
+    $ay = str_replace('-', '–', $academicYear ?? \App\Models\StagePeriod::currentSchoolYear());
+@endphp
+
 <body class="min-h-screen bg-slate-50 text-slate-900 antialiased">
 
 <x-coordinator-nav />
 
-{{-- ════════════════════════════════════════════════════════════
-     MAIN LAYOUT WRAPPER
-════════════════════════════════════════════════════════════ --}}
 <main class="max-w-screen-xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-8">
 
-    @if (session('success'))
+       @if (session('success'))
         <div class="bg-emerald-50 border border-emerald-200 text-emerald-700 text-sm font-medium px-4 py-3 rounded-xl">
             {{ session('success') }}
         </div>
+    @endif
+
+    @if (($openHeadReports ?? 0) > 0)
+        <a href="{{ route('coordinator.student-heads.index') }}"
+           class="flex items-center justify-between gap-3 px-4 py-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-800 text-sm font-semibold hover:bg-amber-100">
+            <span>{{ $openHeadReports }} block{{ $openHeadReports === 1 ? '' : 's' }} reported that the Student Head is unavailable.</span>
+            <span class="text-xs underline">Assign a new head →</span>
+        </a>
     @endif
 
     {{-- ── Welcome Banner Card ─────────────────────────────────── --}}
@@ -76,7 +86,7 @@
                     {{ now()->format('l, F j, Y') }}
                 </p>
                 <p class="text-xs text-slate-400">
-                    Academic Year {{ now()->year }}–{{ now()->year + 1 }}
+                    Academic Year {{ $ay }}
                 </p>
                 <span class="mt-1 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full
                              bg-emerald-50 text-emerald-700 text-[11px] font-semibold border border-emerald-200">
@@ -101,6 +111,11 @@
                 'icon' => '<path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/>',
             ],
             [
+                'key' => 'requirements_complete', 'label' => 'Requirements Complete',
+                'bg' => 'bg-violet-50', 'stroke' => '#7c3aed',
+                'icon' => '<path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/>',
+            ],
+            [
                 'key' => 'pending_deployments', 'label' => 'Pending Deployments',
                 'bg' => 'bg-amber-50', 'stroke' => '#d97706',
                 'icon' => '<path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/>',
@@ -118,7 +133,7 @@
         ];
     @endphp
 
-        <section aria-label="Statistics overview">
+    <section aria-label="Statistics overview">
         <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(150px, 1fr)); gap:1rem;">
             @foreach ($cards as $card)
                 <div class="bg-white rounded-2xl border border-slate-100 shadow-sm shadow-blue-50 p-5 flex flex-col gap-3">
@@ -140,6 +155,7 @@
             @endforeach
         </div>
     </section>
+
     {{-- ── Quick Actions + Deployment Overview ───────────────────── --}}
     <section class="grid grid-cols-1 lg:grid-cols-3 gap-6" aria-label="Quick actions and deployment overview">
 
@@ -219,12 +235,13 @@
                     <div class="flex items-center justify-between mb-5">
                         <h2 class="text-sm font-bold text-slate-800 tracking-tight">Deployment Overview</h2>
                         <span class="text-xs font-semibold text-slate-400">
-                            A.Y. {{ now()->year }}–{{ now()->year + 1 }}
+                            A.Y. {{ $ay }}
                         </span>
                     </div>
 
                     @php
-                        $total = max($stats['active_deployments'] + $stats['pending_deployments'] + $stats['completed_deployments'], 1);
+                        // Same total the cards use: one count per student.
+                        $total = max($stats['deployment_total'] ?? 0, 1);
                         $bars = [
                             ['label' => 'Pending Deployments', 'value' => $stats['pending_deployments'],   'color' => 'bg-amber-500'],
                             ['label' => 'Student Deployed',    'value' => $stats['active_deployments'],    'color' => 'bg-emerald-500'],
@@ -244,7 +261,9 @@
                                     <div class="h-full {{ $bar['color'] }} rounded-full transition-all duration-500"
                                          style="width: {{ $pct }}%"></div>
                                 </div>
-                                <p class="text-[11px] text-slate-400 mt-1">{{ $pct }}% of total deployments</p>
+                                <p class="text-[11px] text-slate-400 mt-1">
+                                    {{ $pct }}% of {{ $stats['deployment_total'] ?? 0 }} deployed students
+                                </p>
                             </div>
                         @endforeach
                     </div>
@@ -253,7 +272,116 @@
         </div>
     </section>
 
-    {{-- ── Recentt Activity ───────────────────────────────────────── --}}
+    {{-- ── For Review: students with initial documents waiting ──── --}}
+    <section aria-label="Students for review">
+        <div class="bg-white rounded-2xl border border-slate-100 shadow-sm shadow-blue-50 p-6">
+            <div class="flex items-center justify-between mb-5">
+                <div>
+                    <h2 class="text-sm font-bold text-slate-800 tracking-tight">For Review</h2>
+                    <p class="text-xs text-slate-400 mt-0.5">
+                        Students with initial requirements waiting for you, oldest first
+                    </p>
+                </div>
+                <a href="{{ route('coordinator.requirements.review.index') }}"
+                   class="text-xs font-semibold text-blue-600 hover:text-blue-700 transition-colors">
+                    View all →
+                </a>
+            </div>
+
+            @if ($reviewQueue->isEmpty())
+                <div class="py-8 text-center">
+                    <div class="mx-auto w-10 h-10 rounded-full bg-emerald-50 flex items-center justify-center mb-2">
+                        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="#059669"
+                             stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" class="w-5 h-5">
+                            <polyline points="20 6 9 17 4 12"/>
+                        </svg>
+                    </div>
+                    <p class="text-sm font-semibold text-slate-600">All caught up</p>
+                    <p class="text-xs text-slate-400 mt-0.5">No documents are waiting for review.</p>
+                </div>
+            @else
+                <ul class="divide-y divide-slate-100">
+                    @foreach ($reviewQueue as $item)
+                        @php
+                            $isComplete = $item->required > 0 && $item->approved >= $item->required;
+                            $barColor   = $isComplete
+                                ? 'bg-emerald-500'
+                                : ($item->approved > 0 ? 'bg-blue-500' : 'bg-amber-400');
+                            $stageBadge = $item->stage === 'Internship'
+                                ? 'bg-violet-50 text-violet-700 border-violet-200'
+                                : 'bg-sky-50 text-sky-700 border-sky-200';
+                        @endphp
+                        <li class="flex flex-col sm:flex-row sm:items-center gap-3 sm:gap-4 py-3 first:pt-0 last:pb-0">
+
+                            {{-- Student --}}
+                            <div class="flex items-center gap-3 sm:w-64 min-w-0">
+                                <div class="w-9 h-9 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center
+                                            text-sm font-extrabold flex-shrink-0">
+                                    {{ strtoupper(substr($item->student->first_name ?? 'S', 0, 1)) }}
+                                </div>
+                                <div class="min-w-0">
+                                    <p class="text-sm font-semibold text-slate-800 truncate">
+                                        {{ $item->student->full_name }}
+                                    </p>
+                                    <div class="flex flex-wrap items-center gap-1.5 mt-0.5">
+                                        <span class="text-[11px] font-mono text-slate-400">
+                                            {{ $item->student->student_number ?? '—' }}
+                                        </span>
+                                        <span class="text-[10px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded border {{ $stageBadge }}">
+                                            {{ $item->stage }}
+                                        </span>
+                                    </div>
+                                </div>
+                            </div>
+
+                            {{-- Progress: X of Y approved --}}
+                            <div class="flex-1 min-w-0">
+                                <div class="flex items-center justify-between mb-1">
+                                    <span class="text-xs font-semibold text-slate-600">
+                                        {{ $item->approved }} of {{ $item->required }} approved
+                                    </span>
+                                    <span class="text-[11px] font-bold text-slate-500">{{ $item->percent }}%</span>
+                                </div>
+                                <div class="h-2 bg-slate-100 rounded-full overflow-hidden">
+                                    <div class="h-full {{ $barColor }} rounded-full transition-all duration-500"
+                                         style="width: {{ $item->percent }}%"></div>
+                                </div>
+                            </div>
+
+                            {{-- Waiting info --}}
+                            <div class="flex flex-wrap items-center gap-1.5 sm:w-52 sm:justify-end">
+                                <span class="inline-flex items-center px-2.5 py-1 rounded-full text-[11px] font-semibold bg-blue-100 text-blue-700">
+                                    {{ $item->to_review }} to review
+                                </span>
+                                @if ($item->resubmitted > 0)
+                                    <span class="inline-flex items-center px-2.5 py-1 rounded-full text-[11px] font-semibold bg-violet-100 text-violet-700">
+                                        {{ $item->resubmitted }} resubmitted
+                                    </span>
+                                @endif
+                                @if ($item->waiting_since)
+                                    <span class="text-[11px] text-slate-400 w-full sm:text-right">
+                                        Waiting {{ $item->waiting_since->diffForHumans(null, true) }}
+                                    </span>
+                                @endif
+                            </div>
+
+                            {{-- Action --}}
+                            <div class="sm:w-20 sm:text-right flex-shrink-0">
+                                <a href="{{ route('coordinator.requirements.review.show', ['student' => $item->student, 'stage' => $item->stage]) }}"
+                                   class="inline-flex items-center justify-center px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700
+                                          text-white text-xs font-semibold transition-colors duration-150
+                                          focus:outline-none focus:ring-2 focus:ring-blue-400 focus:ring-offset-1">
+                                    Review
+                                </a>
+                            </div>
+                        </li>
+                    @endforeach
+                </ul>
+            @endif
+        </div>
+    </section>
+
+    {{-- ── Recent Activity ───────────────────────────────────────── --}}
     <section aria-label="Recent activity">
         <div class="bg-white rounded-2xl border border-slate-100 shadow-sm shadow-blue-50 p-6">
             <div class="flex items-center justify-between mb-5">

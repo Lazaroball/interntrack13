@@ -23,11 +23,11 @@ class InternshipController extends Controller
 
         abort_unless($student !== null, 403, 'No student profile found for this account.');
 
-        // Internship stays closed until the coordinator clears Field Study.
+        // Internship opens when the coordinator adds the student to the Internship
         if (! $student->is_internship_unlocked) {
             return redirect()
                 ->route('student.field-study')
-                ->with('error', 'Internship unlocks after the coordinator clears your Field Study.');
+                ->with('error', 'Internship is not open for your account yet. Your coordinator opens it by adding you to the Internship list.');
         }
 
         // ── Hour progress ──

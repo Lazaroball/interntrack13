@@ -12,55 +12,80 @@
 @php
     /*
     |--------------------------------------------------------------------------
-    | Derived state for this page
+    | One stage only: Field Study students see Field Study, Internship students
+    | see Internship. The two are never shown together.
     |--------------------------------------------------------------------------
     */
-    $deployments   = $student->deployments->sortBy('id')->values();
-    $fieldStudyDep = $deployments->where('program', 'Field Study')->where('status', '!=', 'cancelled')->last();
-    $internshipDep = $deployments->where('program', 'Internship')->where('status', '!=', 'cancelled')->last();
+    $isInternship = $isInternship ?? $student->is_internship_track;
+    $stageName    = $isInternship ? 'Internship' : 'Field Study';
 
-    $fieldStudyPassed = (bool) $student->field_study_completed_at;
+    $deployments      = $student->deployments->sortBy('id')->values();
+    $stageDeployments = $deployments->where('program', $stageName)->values();
+    $stageDep         = $stageDeployments->where('status', '!=', 'cancelled')->last();
 
-    // A Field Study deployment that is approved (supervisor assigned) and not yet completed
-    $activeFieldStudy = $fieldStudyDep && $fieldStudyDep->supervisor_id && ! $fieldStudyDep->completed_at;
+    $stageDone = $isInternship
+        ? (bool) $student->internship_completed_at
+        : (bool) $student->field_study_completed_at;
 
-    // Any deployment still open (pending or deployed) - ignores cancelled and completed
-    $hasOpenDeployment = $deployments->contains(
+    $hasOpenDeployment = $stageDeployments->contains(
         fn ($d) => ! $d->completed_at && $d->status !== 'cancelled'
     );
 
-    $hoursMet = $fieldStudyPercent >= 100;
-
-    // Requirements (passed in by the controller; safe defaults if missing)
-    $definitions = $definitions ?? collect();
-    $submissions = $submissions ?? collect();
+    $definitions           = $definitions ?? collect();
+    $submissions           = $submissions ?? collect();
+    $ongoingSubmissions    = $ongoingSubmissions ?? collect();
     $internshipDefinitions = $internshipDefinitions ?? collect();
 
-    // Only ONGOING required documents decide whether the student can pass Field Study.
-    // Initial requirements were already cleared before deployment.
-    $ongoingRequired = $definitions
-        ->where('phase', 'ongoing')
-        ->where('is_required', true);
+    // From the controller (the Student model is the single source of truth)
+    $fieldStudyBlocker    = $fieldStudyBlocker ?? null;
+    $fieldStudyBreakdown  = $fieldStudyBreakdown ?? null;
+    $internshipBlocker    = $internshipBlocker ?? null;
+    $internshipEvaluation = $internshipEvaluation ?? null;
 
-    $approvedRequired = $ongoingRequired
-        ->filter(fn ($d) => optional($submissions->get($d->id))->status === 'approved')
-        ->count();
+    $passingGrade = (float) config('grading.passing_grade', 75);
 
-    $requirementsMet = $ongoingRequired->count() === 0
-        || $approvedRequired === $ongoingRequired->count();
-
-    $confirmMessage = ($hoursMet && $requirementsMet)
-        ? 'Mark Field Study as passed? The Field Study deployment will be completed and the student will unlock initial Internship requirements.'
-        : 'Hours or required documents are not complete yet. Mark Field Study as passed anyway? The Field Study deployment will be completed and the student will unlock initial Internship requirements.';
+    $isInitialPhase = fn ($d) => in_array($d->phase, [null, '', 'initial'], true);
 
     /*
     |--------------------------------------------------------------------------
-    | Internship state
+    | Field Study state (only used for Field Study students)
     |--------------------------------------------------------------------------
     */
-    $internshipUnlocked = $student->internship_status !== 'locked';
+    $fieldStudyPassed = (bool) $student->field_study_completed_at;
+    $activeFieldStudy = ! $isInternship && $stageDep && $stageDep->supervisor_id && ! $stageDep->completed_at;
+    $hoursMet         = $fieldStudyPercent >= 100;
 
-    $requiredInternship = $internshipDefinitions->where('is_required', true);
+    $fsInitial  = $definitions->filter($isInitialPhase)->values();
+    $fsOngoing  = $definitions->where('phase', 'ongoing')->values();
+    $fsOngoing1 = $fsOngoing->filter(fn ($d) => ($d->level ?? 1) === 1)->values();
+    $fsOngoing2 = $fsOngoing->filter(fn ($d) => ($d->level ?? 1) === 2)->values();
+
+    $fsOngoingSubs = $fsOngoing->flatMap(fn ($d) => $ongoingSubmissions->get($d->id, collect()));
+    $fsWaiting     = $fsOngoingSubs->whereIn('status', ['pending', 'resubmitted', 'rejected'])->count();
+    $fsApproved    = $fsOngoingSubs->where('status', 'approved')->count();
+
+    $requirementsMet = $fsOngoing->where('is_required', true)->isEmpty()
+        || ($fsOngoingSubs->isNotEmpty() && $fsWaiting === 0);
+
+    $schoolForm  = $student->fieldStudySchoolGrade;
+    $fsFinal     = $fieldStudyBreakdown['final_grade'] ?? null;
+
+    // The model decides. The button needs a deployment AND no blocker.
+    $canClearFieldStudy = $activeFieldStudy && $fieldStudyBlocker === null;
+
+    $clearConfirm = ($hoursMet && $requirementsMet)
+        ? 'Pass this student for Field Study? Field Study will be marked as completed and the student moves to Internship.'
+        : 'Hours or ongoing documents are not complete yet. Pass this student for Field Study anyway? Field Study will be marked as completed and the student moves to Internship.';
+
+    /*
+    |--------------------------------------------------------------------------
+    | Internship state (only used for Internship students)
+    |--------------------------------------------------------------------------
+    */
+    $internshipInitial = $internshipDefinitions->filter($isInitialPhase)->values();
+    $internshipOngoing = $internshipDefinitions->where('phase', 'ongoing')->values();
+
+    $requiredInternship = $internshipInitial->where('is_required', true);
 
     $approvedInternship = $requiredInternship
         ->filter(fn ($d) => optional($submissions->get($d->id))->status === 'approved')
@@ -71,14 +96,44 @@
 
     $internshipDeploymentApproved = (bool) ($student->internshipDeployment && $student->internshipDeployment->supervisor_id);
 
-    $coordinatorPassed = (bool) $student->internship_coordinator_passed_at;
-    $supervisorPassed  = (bool) $student->internship_supervisor_passed_at;
+    $coordinatorPassed  = (bool) $student->internship_coordinator_passed_at;
+    $canCoordinatorPass = $internshipBlocker === null;
+    $evalPassed         = $internshipEvaluation && $internshipEvaluation->result === 'passed';
+    $passPending        = $student->is_internship_pass_pending;
 
-    $canCoordinatorPass = $student->internship_status === 'accepted'
-        && $internshipDeploymentApproved
-        && $allInternshipApproved
-        && ! $coordinatorPassed
-        && ! $student->internship_completed_at;
+    /*
+    |--------------------------------------------------------------------------
+    | Requirement card (only the current stage)
+    |--------------------------------------------------------------------------
+    */
+    $requirementCards = $isInternship
+        ? [[
+            'id'      => 'internship-requirements',
+            'title'   => 'Internship Requirements',
+            'status'  => $student->internship_status_label,
+            'review'  => route('coordinator.requirements.review.show', ['student' => $student, 'stage' => 'Internship']),
+            'summary' => $requiredInternship->count() > 0
+                            ? ['text' => $approvedInternship . '/' . $requiredInternship->count() . ' initial required approved', 'ok' => $allInternshipApproved]
+                            : null,
+            'groups'  => [
+                ['label' => 'Initial Requirements', 'type' => 'initial', 'defs' => $internshipInitial],
+                ['label' => 'Ongoing Requirements', 'type' => 'ongoing', 'defs' => $internshipOngoing],
+            ],
+            'empty'   => 'No Internship requirements have been configured yet.',
+        ]]
+        : [[
+            'id'      => 'requirements',
+            'title'   => 'Field Study Requirements',
+            'status'  => $student->field_study_status_label,
+            'review'  => route('coordinator.requirements.review.show', $student),
+            'summary' => null,
+            'groups'  => [
+                ['label' => 'Initial Requirements',    'type' => 'initial', 'defs' => $fsInitial],
+                ['label' => 'Field Study 1 · Ongoing', 'type' => 'ongoing', 'defs' => $fsOngoing1],
+                ['label' => 'Field Study 2 · Ongoing', 'type' => 'ongoing', 'defs' => $fsOngoing2],
+            ],
+            'empty'   => 'No Field Study requirements have been configured yet.',
+        ]];
 @endphp
 
 <body class="min-h-screen bg-slate-50 text-slate-900 antialiased">
@@ -97,18 +152,7 @@
         <span class="text-slate-600 font-semibold">{{ $student->first_name }} {{ $student->last_name }}</span>
     </nav>
 
-    {{-- Flash messages --}}
-    @if (session('success'))
-        <div class="flex items-center gap-2.5 px-4 py-3 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-700 text-sm font-semibold">
-            {{ session('success') }}
-        </div>
-    @endif
-
-    @if (session('error'))
-        <div class="flex items-center gap-2.5 px-4 py-3 rounded-xl bg-red-50 border border-red-200 text-red-600 text-sm font-semibold">
-            {{ session('error') }}
-        </div>
-    @endif
+    <x-flash />
 
     {{-- ── Profile Hero Card ── --}}
     <div class="bg-white rounded-2xl border border-slate-100 shadow-sm shadow-blue-50 overflow-hidden">
@@ -116,7 +160,6 @@
 
         <div class="px-6 py-6 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-5">
             <div class="flex items-center gap-5">
-                {{-- Avatar --}}
                 <div class="w-16 h-16 rounded-2xl bg-blue-600 shadow shadow-blue-200
                             flex items-center justify-center text-white text-2xl font-extrabold flex-shrink-0">
                     {{ strtoupper(substr($student->first_name, 0, 1)) }}
@@ -140,7 +183,6 @@
                             {{ $student->block ? 'Block ' . $student->block : 'No block' }}
                         </span>
 
-                        {{-- Eligibility badge --}}
                         @if ($student->is_eligible)
                             <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-700 text-[11px] font-bold border border-emerald-200">
                                 <span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>Eligible
@@ -151,23 +193,31 @@
                             </span>
                         @endif
 
-                        {{-- Field Study result --}}
-                        @if ($fieldStudyPassed)
-                            <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-700 text-[11px] font-bold border border-emerald-200">
-                                <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" class="w-3 h-3"><polyline points="20 6 9 17 4 12"/></svg>
-                                Field Study Passed
-                            </span>
+                        {{-- Current stage badge --}}
+                        @if ($isInternship)
+                            @if ($student->is_internship_valid)
+                                <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-700 text-[11px] font-bold border border-emerald-200">
+                                    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" class="w-3 h-3"><polyline points="20 6 9 17 4 12"/></svg>
+                                    Internship Valid
+                                </span>
+                            @else
+                                <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-sky-50 text-sky-700 text-[11px] font-bold border border-sky-200">
+                                    <span class="w-1.5 h-1.5 rounded-full bg-sky-500"></span>Internship
+                                </span>
+                            @endif
+                        @else
+                            @if ($fieldStudyPassed)
+                                <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-700 text-[11px] font-bold border border-emerald-200">
+                                    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" class="w-3 h-3"><polyline points="20 6 9 17 4 12"/></svg>
+                                    Field Study Passed
+                                </span>
+                            @else
+                                <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-blue-50 text-blue-700 text-[11px] font-bold border border-blue-200">
+                                    <span class="w-1.5 h-1.5 rounded-full bg-blue-500"></span>Field Study
+                                </span>
+                            @endif
                         @endif
 
-                        {{-- Internship result (both coordinator and supervisor passed) --}}
-                        @if ($student->is_internship_valid)
-                            <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-700 text-[11px] font-bold border border-emerald-200">
-                                <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" class="w-3 h-3"><polyline points="20 6 9 17 4 12"/></svg>
-                                Internship Valid
-                            </span>
-                        @endif
-
-                        {{-- Account status --}}
                         @if ($student->status === 'active')
                             <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-700 text-[11px] font-semibold">
                                 <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>Active
@@ -181,37 +231,40 @@
                 </div>
             </div>
 
-            {{-- Quick action button --}}
-            @if ($deployments->isNotEmpty())
-                <a href="{{ route('coordinator.deployments.show', $deployments->last()->id) }}"
-                   class="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl border-2 border-indigo-200 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-sm font-semibold transition-all duration-150 focus:outline-none focus:ring-2 focus:ring-indigo-300 focus:ring-offset-1">
-                    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" class="w-4 h-4">
-                        <path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/>
-                        <circle cx="12" cy="10" r="3"/>
-                    </svg>
-                    View Latest Deployment
-                </a>
-            @else
-                <a href="{{ route('coordinator.deployments.index') }}"
-                   class="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-600 text-sm font-semibold transition-all duration-150 focus:outline-none focus:ring-2 focus:ring-slate-300 focus:ring-offset-1">
-                    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="w-4 h-4 text-slate-400">
-                        <circle cx="12" cy="12" r="10"/>
-                        <line x1="12" y1="8" x2="12" y2="12"/>
-                        <line x1="12" y1="16" x2="12.01" y2="16"/>
-                    </svg>
-                    Awaiting Student Request
-                </a>
-            @endif
+            <div class="flex flex-wrap items-center gap-2">
+                @if ($isInternship)
+                    <a href="{{ route('coordinator.grades.internship.show', $student) }}"
+                       class="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl border-2 border-blue-200 bg-blue-50 hover:bg-blue-100 text-blue-700 text-sm font-semibold transition-all duration-150">
+                        Internship Result
+                    </a>
+                @else
+                    <a href="{{ route('coordinator.grades.field-study', ['search' => $student->student_number]) }}"
+                       class="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl border-2 border-blue-200 bg-blue-50 hover:bg-blue-100 text-blue-700 text-sm font-semibold transition-all duration-150">
+                        Field Study Grades
+                    </a>
+                @endif
+
+                @if ($stageDeployments->isNotEmpty())
+                    <a href="{{ route('coordinator.deployments.show', $stageDeployments->last()->id) }}"
+                       class="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl border-2 border-indigo-200 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-sm font-semibold transition-all duration-150 focus:outline-none focus:ring-2 focus:ring-indigo-300 focus:ring-offset-1">
+                        View Latest Deployment
+                    </a>
+                @else
+                    <a href="{{ route('coordinator.deployments.index') }}"
+                       class="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-600 text-sm font-semibold transition-all duration-150">
+                        Awaiting Student Request
+                    </a>
+                @endif
+            </div>
         </div>
     </div>
 
     {{-- ── Two-column layout ── --}}
     <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
 
-        {{-- LEFT: Personal + Account Info --}}
+        {{-- LEFT --}}
         <div class="lg:col-span-1 flex flex-col gap-6">
 
-            {{-- Personal Information --}}
             <div class="bg-white rounded-2xl border border-slate-100 shadow-sm shadow-blue-50 p-6">
                 <h2 class="text-xs font-bold uppercase tracking-widest text-blue-500 mb-4">Personal Information</h2>
                 <dl class="space-y-3">
@@ -232,7 +285,6 @@
                 </dl>
             </div>
 
-            {{-- Contact & Account --}}
             <div class="bg-white rounded-2xl border border-slate-100 shadow-sm shadow-blue-50 p-6">
                 <h2 class="text-xs font-bold uppercase tracking-widest text-blue-500 mb-4">Account & Contact</h2>
                 <dl class="space-y-3">
@@ -260,333 +312,191 @@
                     </div>
                     <div class="flex flex-col gap-0.5">
                         <dt class="text-[10px] font-bold uppercase tracking-widest text-slate-400">Registered</dt>
-                        <dd class="text-sm font-semibold text-slate-800">
-                            {{ $student->created_at ? $student->created_at->format('M d, Y') : '—' }}
-                        </dd>
+                        <dd class="text-sm font-semibold text-slate-800">{{ $student->created_at ? $student->created_at->format('M d, Y') : '—' }}</dd>
                     </div>
                     <div class="flex flex-col gap-0.5">
                         <dt class="text-[10px] font-bold uppercase tracking-widest text-slate-400">Last Updated</dt>
-                        <dd class="text-sm text-slate-500">
-                            {{ $student->updated_at ? $student->updated_at->format('M d, Y · g:i A') : '—' }}
-                        </dd>
+                        <dd class="text-sm text-slate-500">{{ $student->updated_at ? $student->updated_at->format('M d, Y · g:i A') : '—' }}</dd>
                     </div>
                 </dl>
             </div>
 
         </div>
 
-        {{-- RIGHT: Hours + Requirements + Clearance + Deployments --}}
+        {{-- RIGHT --}}
         <div class="lg:col-span-2 flex flex-col gap-6">
 
-            {{-- ── Hours Progress ── --}}
+            {{-- ── Hours Progress (current stage only) ── --}}
+            @php
+                $hours   = $isInternship ? ($student->internship_hours ?? 0) : ($student->field_study_hours ?? 0);
+                $target  = $isInternship ? $internshipTarget : $fieldStudyTarget;
+                $percent = $isInternship ? $internshipPercent : $fieldStudyPercent;
+            @endphp
             <div id="hours" class="bg-white rounded-2xl border border-slate-100 shadow-sm shadow-blue-50 p-6">
                 <h2 class="text-xs font-bold uppercase tracking-widest text-blue-500 mb-5">Hours Progress</h2>
 
-                <div class="space-y-6">
-
-                    {{-- Field Study Hours --}}
+                <div class="flex items-center justify-between mb-2">
                     <div>
-                        <div class="flex items-center justify-between mb-2">
-                            <div>
-                                <p class="text-sm font-semibold text-slate-700">Field Study Hours</p>
-                                <p class="text-xs text-slate-400 mt-0.5">Target: {{ $fieldStudyTarget }} hours</p>
-                            </div>
-                            <div class="text-right">
-                                <p class="text-lg font-extrabold text-slate-800">{{ $student->field_study_hours ?? 0 }}</p>
-                                <p class="text-xs text-slate-400">of {{ $fieldStudyTarget }} hrs</p>
-                            </div>
-                        </div>
-                        <div class="h-3 bg-slate-100 rounded-full overflow-hidden">
-                            <div class="h-full rounded-full transition-all duration-700
-                                        {{ $fieldStudyPercent >= 100 ? 'bg-emerald-500' : 'bg-blue-500' }}"
-                                 style="width: {{ $fieldStudyPercent }}%"></div>
-                        </div>
-                        <div class="flex items-center justify-between mt-1.5">
-                            <p class="text-[11px] font-semibold {{ $fieldStudyPercent >= 100 ? 'text-emerald-600' : 'text-blue-600' }}">
-                                {{ $fieldStudyPercent }}% completed
-                            </p>
-                            @if ($fieldStudyPercent >= 100)
-                                <span class="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-600">
-                                    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" class="w-3 h-3"><polyline points="20 6 9 17 4 12"/></svg>
-                                    Complete
-                                </span>
-                            @else
-                                <span class="text-[11px] text-slate-400">
-                                    {{ $fieldStudyTarget - ($student->field_study_hours ?? 0) }} hrs remaining
-                                </span>
-                            @endif
-                        </div>
+                        <p class="text-sm font-semibold text-slate-700">{{ $stageName }} Hours</p>
+                        <p class="text-xs text-slate-400 mt-0.5">Target: {{ $target }} hours</p>
                     </div>
-
-                    {{-- Internship Hours --}}
-                    <div>
-                        <div class="flex items-center justify-between mb-2">
-                            <div>
-                                <p class="text-sm font-semibold text-slate-700">Internship Hours</p>
-                                <p class="text-xs text-slate-400 mt-0.5">Target: {{ $internshipTarget }} hours</p>
-                            </div>
-                            <div class="text-right">
-                                <p class="text-lg font-extrabold text-slate-800">{{ $student->internship_hours ?? 0 }}</p>
-                                <p class="text-xs text-slate-400">of {{ $internshipTarget }} hrs</p>
-                            </div>
-                        </div>
-                        <div class="h-3 bg-slate-100 rounded-full overflow-hidden">
-                            <div class="h-full rounded-full transition-all duration-700
-                                        {{ $internshipPercent >= 100 ? 'bg-emerald-500' : 'bg-sky-500' }}"
-                                 style="width: {{ $internshipPercent }}%"></div>
-                        </div>
-                        <div class="flex items-center justify-between mt-1.5">
-                            <p class="text-[11px] font-semibold {{ $internshipPercent >= 100 ? 'text-emerald-600' : 'text-sky-600' }}">
-                                {{ $internshipPercent }}% completed
-                            </p>
-                            @if ($internshipPercent >= 100)
-                                <span class="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-600">
-                                    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" class="w-3 h-3"><polyline points="20 6 9 17 4 12"/></svg>
-                                    Complete
-                                </span>
-                            @else
-                                <span class="text-[11px] text-slate-400">
-                                    {{ $internshipTarget - ($student->internship_hours ?? 0) }} hrs remaining
-                                </span>
-                            @endif
-                        </div>
+                    <div class="text-right">
+                        <p class="text-lg font-extrabold text-slate-800">{{ $hours }}</p>
+                        <p class="text-xs text-slate-400">of {{ $target }} hrs</p>
                     </div>
-
-                    {{-- Overall summary --}}
-                    <div class="pt-4 border-t border-slate-100 grid grid-cols-2 gap-4">
-                        <div class="bg-blue-50/50 rounded-xl px-4 py-3 text-center">
-                            <p class="text-xl font-extrabold text-blue-700">{{ $fieldStudyPercent }}%</p>
-                            <p class="text-[11px] text-slate-500 font-medium mt-0.5">Field Study Progress</p>
-                        </div>
-                        <div class="bg-sky-50/50 rounded-xl px-4 py-3 text-center">
-                            <p class="text-xl font-extrabold text-sky-700">{{ $internshipPercent }}%</p>
-                            <p class="text-[11px] text-slate-500 font-medium mt-0.5">Internship Progress</p>
-                        </div>
-                    </div>
+                </div>
+                <div class="h-3 bg-slate-100 rounded-full overflow-hidden">
+                    <div class="h-full rounded-full transition-all duration-700 {{ $percent >= 100 ? 'bg-emerald-500' : ($isInternship ? 'bg-sky-500' : 'bg-blue-500') }}"
+                         style="width: {{ $percent }}%"></div>
+                </div>
+                <div class="flex items-center justify-between mt-1.5">
+                    <p class="text-[11px] font-semibold {{ $percent >= 100 ? 'text-emerald-600' : ($isInternship ? 'text-sky-600' : 'text-blue-600') }}">{{ $percent }}% completed</p>
+                    @if ($percent >= 100)
+                        <span class="text-[11px] font-bold text-emerald-600">Complete</span>
+                    @else
+                        <span class="text-[11px] text-slate-400">{{ $target - $hours }} hrs remaining</span>
+                    @endif
                 </div>
             </div>
 
-            {{-- ── Uploaded Requirements (Field Study) ── --}}
-            <div id="requirements" class="bg-white rounded-2xl border border-slate-100 shadow-sm shadow-blue-50 p-6">
-                <div class="flex flex-wrap items-center justify-between gap-3 mb-5">
-                    <div>
-                        <h2 class="text-xs font-bold uppercase tracking-widest text-blue-500">Field Study Requirements</h2>
-                        <p class="text-xs text-slate-400 mt-1">
-                            Review status: <span class="font-semibold text-slate-600">{{ $student->field_study_status_label }}</span>
-                        </p>
-                    </div>
+            {{-- ── Requirement card (current stage only) ── --}}
+            @foreach ($requirementCards as $card)
+                <div id="{{ $card['id'] }}" class="bg-white rounded-2xl border border-slate-100 shadow-sm shadow-blue-50 p-6">
+                    <div class="flex flex-wrap items-center justify-between gap-3 mb-5">
+                        <div>
+                            <h2 class="text-xs font-bold uppercase tracking-widest text-blue-500">{{ $card['title'] }}</h2>
+                            <p class="text-xs text-slate-400 mt-1">
+                                Review status: <span class="font-semibold text-slate-600">{{ $card['status'] }}</span>
+                            </p>
+                        </div>
 
-                    <div class="flex items-center gap-3">
-                        @if ($ongoingRequired->count() > 0)
-                            <span class="text-xs font-semibold {{ $requirementsMet ? 'text-emerald-600' : 'text-slate-400' }}">
-                                {{ $approvedRequired }}/{{ $ongoingRequired->count() }} ongoing required approved
-                            </span>
-                        @endif
+                        <div class="flex items-center gap-3">
+                            @if ($card['summary'])
+                                <span class="text-xs font-semibold {{ $card['summary']['ok'] ? 'text-emerald-600' : 'text-slate-400' }}">{{ $card['summary']['text'] }}</span>
+                            @endif
 
-                        @if (\Illuminate\Support\Facades\Route::has('coordinator.requirements.review.show'))
-                            <a href="{{ route('coordinator.requirements.review.show', $student) }}"
+                            <a href="{{ $card['review'] }}"
                                class="px-3 py-1.5 rounded-lg border-2 border-slate-200 hover:bg-slate-100 text-slate-600 text-xs font-semibold transition-colors">
                                 Open Full Review
                             </a>
-                        @endif
-                    </div>
-                </div>
-
-                @forelse ($definitions->groupBy('phase') as $phase => $group)
-                    <div class="{{ ! $loop->first ? 'mt-5' : '' }}">
-                        <p class="text-[10px] font-bold uppercase tracking-widest text-slate-400 mb-2">
-                            {{ $phase === 'ongoing' ? 'Ongoing Requirements' : 'Initial Requirements' }}
-                        </p>
-
-                        <div class="divide-y divide-slate-50 rounded-xl border border-slate-100 overflow-hidden">
-                            @foreach ($group as $definition)
-                                @php $submission = $submissions->get($definition->id); @endphp
-                                <div class="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
-                                    <div>
-                                        <p class="text-sm font-semibold text-slate-800">{{ $definition->name }}</p>
-                                        <p class="text-[11px] font-semibold {{ $definition->is_required ? 'text-red-500' : 'text-slate-400' }}">
-                                            {{ $definition->is_required ? 'Required' : 'Optional' }}
-                                            @if ($submission?->submitted_at)
-                                                <span class="text-slate-400 font-medium">&middot; Submitted {{ \Carbon\Carbon::parse($submission->submitted_at)->format('M d, Y') }}</span>
-                                            @endif
-                                        </p>
-                                        @if ($submission?->remarks)
-                                            <p class="text-[11px] text-slate-500 mt-0.5"><span class="font-bold">Remarks:</span> {{ $submission->remarks }}</p>
-                                        @endif
-                                    </div>
-
-                                    <div class="flex items-center gap-3">
-                                        @if ($submission)
-                                            <span class="inline-flex items-center px-2.5 py-1 rounded-full text-[11px] font-semibold ring-1
-                                                {{ $submission->status === 'approved' ? 'bg-emerald-50 text-emerald-700 ring-emerald-200'
-                                                   : ($submission->status === 'rejected' ? 'bg-red-50 text-red-600 ring-red-200'
-                                                   : 'bg-amber-50 text-amber-700 ring-amber-200') }}">
-                                                {{ $submission->status === 'pending' ? 'Pending Review' : ucfirst($submission->status) }}
-                                            </span>
-                                            <a href="{{ route('coordinator.requirements.review.file', $submission) }}" target="_blank"
-                                               class="text-blue-600 hover:text-blue-700 font-semibold text-xs">View File</a>
-                                        @else
-                                            <span class="inline-flex items-center px-2.5 py-1 rounded-full text-[11px] font-semibold bg-slate-50 text-slate-400 ring-1 ring-slate-200">
-                                                Not Submitted
-                                            </span>
-                                        @endif
-                                    </div>
-                                </div>
-                            @endforeach
                         </div>
                     </div>
-                @empty
-                    <p class="px-4 py-6 text-sm text-slate-400 italic">No Field Study requirements have been configured yet.</p>
-                @endforelse
-            </div>
 
-            {{-- ── Internship Requirements ── --}}
-            <div id="internship-requirements" class="bg-white rounded-2xl border border-slate-100 shadow-sm shadow-blue-50 p-6">
-                <div class="flex flex-wrap items-center justify-between gap-3 mb-5">
-                    <div>
-                        <h2 class="text-xs font-bold uppercase tracking-widest text-blue-500">Internship Requirements</h2>
-                        @if ($internshipUnlocked)
-                            <p class="text-xs text-slate-400 mt-1">
-                                Review status: <span class="font-semibold text-slate-600">{{ $student->internship_status_label }}</span>
-                            </p>
-                        @endif
-                    </div>
+                    @php $visibleGroups = collect($card['groups'])->filter(fn ($g) => $g['defs']->isNotEmpty())->values(); @endphp
 
-                    @if ($internshipUnlocked)
-                        <div class="flex items-center gap-3">
-                            @if ($requiredInternship->count() > 0)
-                                <span class="text-xs font-semibold {{ $allInternshipApproved ? 'text-emerald-600' : 'text-slate-400' }}">
-                                    {{ $approvedInternship }}/{{ $requiredInternship->count() }} required approved
-                                </span>
-                            @endif
-
-                            @if (\Illuminate\Support\Facades\Route::has('coordinator.requirements.review.show'))
-                                <a href="{{ route('coordinator.requirements.review.show', ['student' => $student, 'stage' => 'Internship']) }}"
-                                   class="px-3 py-1.5 rounded-lg border-2 border-slate-200 hover:bg-slate-100 text-slate-600 text-xs font-semibold transition-colors">
-                                    Open Full Review
-                                </a>
-                            @endif
-                        </div>
-                    @endif
-                </div>
-
-                @if (! $internshipUnlocked)
-                    <p class="px-4 py-6 text-sm text-slate-400 italic">Unlocks after Field Study is passed.</p>
-                @else
-                    @forelse ($internshipDefinitions->groupBy('phase') as $phase => $group)
+                    @forelse ($visibleGroups as $group)
                         <div class="{{ ! $loop->first ? 'mt-5' : '' }}">
-                            <p class="text-[10px] font-bold uppercase tracking-widest text-slate-400 mb-2">
-                                {{ $phase === 'ongoing' ? 'Ongoing Requirements' : 'Initial Requirements' }}
-                            </p>
+                            <p class="text-[10px] font-bold uppercase tracking-widest text-slate-400 mb-2">{{ $group['label'] }}</p>
 
                             <div class="divide-y divide-slate-50 rounded-xl border border-slate-100 overflow-hidden">
-                                @foreach ($group as $definition)
-                                    @php $submission = $submissions->get($definition->id); @endphp
-                                    <div class="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
-                                        <div>
-                                            <p class="text-sm font-semibold text-slate-800">{{ $definition->name }}</p>
-                                            <p class="text-[11px] font-semibold {{ $definition->is_required ? 'text-red-500' : 'text-slate-400' }}">
-                                                {{ $definition->is_required ? 'Required' : 'Optional' }}
-                                                @if ($submission?->submitted_at)
-                                                    <span class="text-slate-400 font-medium">&middot; Submitted {{ \Carbon\Carbon::parse($submission->submitted_at)->format('M d, Y') }}</span>
+                                @foreach ($group['defs'] as $definition)
+
+                                    @if ($group['type'] === 'initial')
+                                        @php $submission = $submissions->get($definition->id); @endphp
+                                        <div class="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
+                                            <div>
+                                                <p class="text-sm font-semibold text-slate-800">{{ $definition->name }}</p>
+                                                <p class="text-[11px] font-semibold {{ $definition->is_required ? 'text-red-500' : 'text-slate-400' }}">
+                                                    {{ $definition->is_required ? 'Required' : 'Optional' }}
+                                                    @if ($submission?->submitted_at)
+                                                        <span class="text-slate-400 font-medium">&middot; Submitted {{ \Carbon\Carbon::parse($submission->submitted_at)->format('M d, Y') }}</span>
+                                                    @endif
+                                                </p>
+                                                @if ($submission?->remarks)
+                                                    <p class="text-[11px] text-slate-500 mt-0.5"><span class="font-bold">Remarks:</span> {{ $submission->remarks }}</p>
                                                 @endif
-                                            </p>
-                                            @if ($submission?->remarks)
-                                                <p class="text-[11px] text-slate-500 mt-0.5"><span class="font-bold">Remarks:</span> {{ $submission->remarks }}</p>
-                                            @endif
+                                            </div>
+
+                                            <div class="flex items-center gap-3">
+                                                @if ($submission)
+                                                    <span class="inline-flex items-center px-2.5 py-1 rounded-full text-[11px] font-semibold ring-1
+                                                        {{ $submission->status === 'approved' ? 'bg-emerald-50 text-emerald-700 ring-emerald-200'
+                                                           : ($submission->status === 'rejected' ? 'bg-red-50 text-red-600 ring-red-200'
+                                                           : 'bg-amber-50 text-amber-700 ring-amber-200') }}">
+                                                        {{ $submission->status === 'pending' ? 'Pending Review' : ucfirst($submission->status) }}
+                                                    </span>
+                                                    <a href="{{ route('coordinator.requirements.review.file', $submission) }}" target="_blank"
+                                                       class="text-blue-600 hover:text-blue-700 font-semibold text-xs">View File</a>
+                                                @else
+                                                    <span class="inline-flex items-center px-2.5 py-1 rounded-full text-[11px] font-semibold bg-slate-50 text-slate-400 ring-1 ring-slate-200">Not Submitted</span>
+                                                @endif
+                                            </div>
                                         </div>
 
-                                        <div class="flex items-center gap-3">
-                                            @if ($submission)
-                                                <span class="inline-flex items-center px-2.5 py-1 rounded-full text-[11px] font-semibold ring-1
-                                                    {{ $submission->status === 'approved' ? 'bg-emerald-50 text-emerald-700 ring-emerald-200'
-                                                       : ($submission->status === 'rejected' ? 'bg-red-50 text-red-600 ring-red-200'
-                                                       : 'bg-amber-50 text-amber-700 ring-amber-200') }}">
-                                                    {{ $submission->status === 'pending' ? 'Pending Review' : ucfirst($submission->status) }}
-                                                </span>
-                                                <a href="{{ route('coordinator.requirements.review.file', $submission) }}" target="_blank"
-                                                   class="text-blue-600 hover:text-blue-700 font-semibold text-xs">View File</a>
-                                            @else
-                                                <span class="inline-flex items-center px-2.5 py-1 rounded-full text-[11px] font-semibold bg-slate-50 text-slate-400 ring-1 ring-slate-200">
-                                                    Not Submitted
-                                                </span>
-                                            @endif
+                                    @else
+                                        @php
+                                            $files    = $ongoingSubmissions->get($definition->id, collect());
+                                            $fTotal   = $files->count();
+                                            $fOk      = $files->where('status', 'approved')->count();
+                                            $fWaiting = $files->whereIn('status', ['pending', 'resubmitted'])->count();
+                                            $fRej     = $files->where('status', 'rejected')->count();
+                                        @endphp
+                                        <div class="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
+                                            <div>
+                                                <p class="text-sm font-semibold text-slate-800">{{ $definition->name }}</p>
+                                                <p class="text-[11px] font-semibold {{ $definition->is_required ? 'text-red-500' : 'text-slate-400' }}">
+                                                    {{ $definition->is_required ? 'Required' : 'Optional' }}
+                                                    <span class="text-slate-400 font-medium">
+                                                        &middot; {{ $fTotal }} file{{ $fTotal === 1 ? '' : 's' }}
+                                                        @if ($fTotal > 0) &middot; {{ $fOk }} approved @endif
+                                                    </span>
+                                                </p>
+                                            </div>
+
+                                            <div class="flex items-center gap-2">
+                                                @if ($fTotal === 0)
+                                                    <span class="inline-flex items-center px-2.5 py-1 rounded-full text-[11px] font-semibold bg-slate-50 text-slate-400 ring-1 ring-slate-200">Not Submitted</span>
+                                                @else
+                                                    @if ($fWaiting > 0)
+                                                        <span class="inline-flex items-center px-2.5 py-1 rounded-full text-[11px] font-semibold ring-1 bg-amber-50 text-amber-700 ring-amber-200">{{ $fWaiting }} to review</span>
+                                                    @endif
+                                                    @if ($fRej > 0)
+                                                        <span class="inline-flex items-center px-2.5 py-1 rounded-full text-[11px] font-semibold ring-1 bg-red-50 text-red-600 ring-red-200">{{ $fRej }} rejected</span>
+                                                    @endif
+                                                    @if ($fWaiting === 0 && $fRej === 0)
+                                                        <span class="inline-flex items-center px-2.5 py-1 rounded-full text-[11px] font-semibold ring-1 bg-emerald-50 text-emerald-700 ring-emerald-200">All approved</span>
+                                                    @endif
+                                                @endif
+                                            </div>
                                         </div>
-                                    </div>
+                                    @endif
+
                                 @endforeach
                             </div>
                         </div>
                     @empty
-                        <p class="px-4 py-6 text-sm text-slate-400 italic">No Internship requirements have been configured yet.</p>
+                        <p class="px-4 py-6 text-sm text-slate-400 italic">{{ $card['empty'] }}</p>
                     @endforelse
-                @endif
-            </div>
+                </div>
+            @endforeach
 
-            {{-- ── Field Study Clearance (replaces "Mark Completed" on the Deployments page) ── --}}
-            <div id="clearance" class="bg-white rounded-2xl border border-slate-100 shadow-sm shadow-blue-50 p-6">
-                <h2 class="text-xs font-bold uppercase tracking-widest text-blue-500 mb-5">Field Study Clearance</h2>
+            {{-- ══════════════ FIELD STUDY STUDENTS: Field Study Clearance ══════════════ --}}
+            @unless ($isInternship)
+                <div id="clearance" class="bg-white rounded-2xl border border-slate-100 shadow-sm shadow-blue-50 p-6">
+                    <h2 class="text-xs font-bold uppercase tracking-widest text-blue-500 mb-5">Field Study Clearance</h2>
 
-                @if ($fieldStudyPassed)
-                    {{-- Already passed --}}
-                    <div class="flex items-start gap-3 p-4 rounded-xl bg-emerald-50 border border-emerald-200">
-                        <div class="w-9 h-9 rounded-xl bg-emerald-100 flex items-center justify-center flex-shrink-0">
-                            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="#059669" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" class="w-5 h-5"><polyline points="20 6 9 17 4 12"/></svg>
+                    @if ($fieldStudyPassed)
+                        <div class="flex items-start gap-3 p-4 rounded-xl bg-emerald-50 border border-emerald-200">
+                            <div class="w-9 h-9 rounded-xl bg-emerald-100 flex items-center justify-center flex-shrink-0">
+                                <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="#059669" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" class="w-5 h-5"><polyline points="20 6 9 17 4 12"/></svg>
+                            </div>
+                            <div>
+                                <p class="text-sm font-bold text-emerald-700">Field Study passed</p>
+                                <p class="text-xs text-emerald-600 mt-0.5">
+                                    Completed {{ \Carbon\Carbon::parse($student->field_study_completed_at)->format('F j, Y') }}.
+                                </p>
+                            </div>
                         </div>
-                        <div>
-                            <p class="text-sm font-bold text-emerald-700">Field Study passed</p>
-                            <p class="text-xs text-emerald-600 mt-0.5">
-                                Cleared on {{ \Carbon\Carbon::parse($student->field_study_completed_at)->format('F j, Y') }}.
-                                The student can now submit initial Internship requirements.
-                            </p>
-                        </div>
-                    </div>
-
-                    <div class="mt-4 rounded-xl border border-slate-100 p-4">
-                        <p class="text-[10px] font-bold uppercase tracking-widest text-slate-400 mb-1">Internship Placement</p>
-
-                        @if ($internshipDep)
-                            <div class="flex flex-wrap items-center justify-between gap-3">
-                                <p class="text-sm font-semibold text-slate-800">
-                                    {{ $internshipDep->partnerSchool?->school_name ?? '—' }}
-                                    <span class="text-xs font-semibold text-slate-400">
-                                        &middot;
-                                        {{ $internshipDep->completed_at ? 'Completed' : ($internshipDep->supervisor_id ? 'Deployed' : 'Pending approval') }}
-                                    </span>
-                                </p>
-                                <a href="{{ route('coordinator.deployments.show', $internshipDep->id) }}"
-                                   class="text-xs font-bold text-blue-600 hover:underline">View Deployment</a>
-                            </div>
-                        @elseif ($student->internship_status === 'accepted')
-                            <div class="flex flex-wrap items-center justify-between gap-3">
-                                <p class="text-sm text-slate-500">
-                                    No Internship placement yet. The student can request a school, or you can deploy them manually.
-                                </p>
-                                <a href="{{ route('coordinator.deployments.create', ['student_id' => $student->id]) }}"
-                                   class="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold shadow shadow-blue-200 transition-colors">
-                                    Deploy for Internship
-                                </a>
-                            </div>
-                        @else
-                            <div class="flex flex-wrap items-center justify-between gap-3">
-                                <p class="text-sm text-slate-500">
-                                    @if (in_array($student->internship_status, ['pending_review', 'requirements_incomplete', 'rejected'], true))
-                                        Waiting for initial Internship requirements to be accepted
-                                    @else
-                                        Internship placement is not available yet.
-                                    @endif
-                                </p>
-                                @if (in_array($student->internship_status, ['pending_review', 'requirements_incomplete', 'rejected'], true))
-                                    <a href="{{ route('coordinator.requirements.review.show', ['student' => $student, 'stage' => 'Internship']) }}"
-                                       class="text-xs font-bold text-blue-600 hover:underline">Review Requirements</a>
-                                @endif
-                            </div>
-                        @endif
-                    </div>
-                @else
-                    {{-- Checklist --}}
-                    <ul class="space-y-2.5 mb-5">
+                    @else
                         @php
                             $checks = [
+                                [
+                                    'ok'    => (bool) $activeFieldStudy,
+                                    'label' => 'Field Study deployment',
+                                    'note'  => $activeFieldStudy
+                                                ? ($stageDep->partnerSchool?->school_name ?? 'Deployed')
+                                                : 'Not deployed yet',
+                                ],
                                 [
                                     'ok'    => $hoursMet,
                                     'label' => 'Field Study hours',
@@ -594,77 +504,94 @@
                                 ],
                                 [
                                     'ok'    => $requirementsMet,
-                                    'label' => 'Ongoing required documents approved',
-                                    'note'  => $ongoingRequired->count() > 0
-                                                ? $approvedRequired . ' of ' . $ongoingRequired->count()
-                                                : 'None required',
+                                    'label' => 'Field Study ongoing documents approved',
+                                    'note'  => $fsOngoingSubs->isEmpty()
+                                                ? ($fsOngoing->where('is_required', true)->isEmpty() ? 'None required' : 'Nothing submitted yet')
+                                                : $fsApproved . ' approved · ' . $fsWaiting . ' still open',
                                 ],
                                 [
-                                    'ok'    => (bool) $activeFieldStudy,
-                                    'label' => 'Active Field Study deployment',
-                                    'note'  => $activeFieldStudy
-                                                ? ($fieldStudyDep->partnerSchool?->school_name ?? 'Deployed')
-                                                : 'Not deployed yet',
+                                    'ok'    => (bool) $fieldStudyBreakdown,
+                                    'label' => 'Field Study activities graded',
+                                    'note'  => $fieldStudyBreakdown ? number_format($fieldStudyBreakdown['activities'], 2) : 'Not graded',
+                                ],
+                                [
+                                    'ok'    => (bool) ($schoolForm && $schoolForm->isComplete() && $schoolForm->isConfirmed()),
+                                    'label' => 'School grading form submitted and confirmed by you',
+                                    'note'  => (! $schoolForm || ! $schoolForm->submitted_at)
+                                                ? 'Not submitted'
+                                                : ($schoolForm->isConfirmed()
+                                                    ? 'Total Points ' . number_format((float) $schoolForm->school_grade, 2)
+                                                    : 'Needs your check'),
+                                ],
+                                [
+                                    'ok'    => $fsFinal !== null && $fsFinal >= $passingGrade,
+                                    'label' => 'Final grade ' . number_format($passingGrade, 0) . ' or higher',
+                                    'note'  => $fsFinal !== null ? number_format($fsFinal, 2) : '—',
                                 ],
                             ];
                         @endphp
 
-                        @foreach ($checks as $check)
-                            <li class="flex items-center justify-between gap-3 text-sm">
-                                <span class="flex items-center gap-2.5 text-slate-700 font-semibold">
-                                    @if ($check['ok'])
-                                        <span class="w-5 h-5 rounded-full bg-emerald-100 flex items-center justify-center">
-                                            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="#059669" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" class="w-3 h-3"><polyline points="20 6 9 17 4 12"/></svg>
-                                        </span>
-                                    @else
-                                        <span class="w-5 h-5 rounded-full bg-slate-100 flex items-center justify-center">
-                                            <span class="w-1.5 h-1.5 rounded-full bg-slate-400"></span>
-                                        </span>
-                                    @endif
-                                    {{ $check['label'] }}
-                                </span>
-                                <span class="text-xs {{ $check['ok'] ? 'text-emerald-600' : 'text-slate-400' }} font-semibold">{{ $check['note'] }}</span>
-                            </li>
-                        @endforeach
-                    </ul>
+                        <ul class="space-y-2.5 mb-5">
+                            @foreach ($checks as $check)
+                                <li class="flex items-center justify-between gap-3 text-sm">
+                                    <span class="flex items-center gap-2.5 text-slate-700 font-semibold">
+                                        @if ($check['ok'])
+                                            <span class="w-5 h-5 rounded-full bg-emerald-100 flex items-center justify-center">
+                                                <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="#059669" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" class="w-3 h-3"><polyline points="20 6 9 17 4 12"/></svg>
+                                            </span>
+                                        @else
+                                            <span class="w-5 h-5 rounded-full bg-slate-100 flex items-center justify-center"><span class="w-1.5 h-1.5 rounded-full bg-slate-400"></span></span>
+                                        @endif
+                                        {{ $check['label'] }}
+                                    </span>
+                                    <span class="text-xs {{ $check['ok'] ? 'text-emerald-600' : 'text-slate-500' }} font-semibold">{{ $check['note'] }}</span>
+                                </li>
+                            @endforeach
+                        </ul>
 
-                    <form method="POST"
-                          action="{{ route('coordinator.students.complete-field-study', $student) }}"
-                          onsubmit="return confirm(@js($confirmMessage));"
-                          class="flex flex-wrap items-center justify-between gap-3 pt-4 border-t border-slate-100">
-                        @csrf
-                        @method('PATCH')
+                        @if ($schoolForm && $schoolForm->submitted_at)
+                            <p class="mb-4 text-xs text-slate-500">
+                                <a href="{{ route('coordinator.field-study-forms.show', $student) }}" class="font-bold text-blue-600 hover:underline">
+                                    {{ $schoolForm->isConfirmed() ? 'View the grading form' : 'Review and confirm the grading form' }}
+                                </a>
+                            </p>
+                        @endif
 
-                        <p class="text-xs text-slate-400 max-w-md">
-                            Passing Field Study completes the student's Field Study deployment and unlocks initial Internship requirements for this student.
-                        </p>
+                        <form method="POST"
+                              action="{{ route('coordinator.students.complete-field-study', $student) }}"
+                              onsubmit="return confirm(@js($clearConfirm));"
+                              class="flex flex-wrap items-center justify-between gap-3 pt-4 border-t border-slate-100">
+                            @csrf
+                            @method('PATCH')
 
-                        <button type="submit"
-                                @disabled(! $activeFieldStudy)
-                                class="px-5 py-2.5 rounded-xl text-sm font-semibold transition-colors duration-150
-                                       {{ $activeFieldStudy
-                                            ? 'bg-emerald-600 hover:bg-emerald-700 text-white shadow shadow-emerald-200'
-                                            : 'bg-slate-200 text-slate-400 cursor-not-allowed' }}">
-                            Mark Field Study as Passed
-                        </button>
-                    </form>
+                            <p class="text-xs text-slate-500 max-w-md">Needs an approved deployment, the confirmed school grading form and a final grade of {{ number_format($passingGrade, 0) }} or higher. Passing completes Field Study and moves the student to Internship.</p>
 
-                    @unless ($activeFieldStudy)
-                        <p class="mt-3 text-xs font-semibold text-amber-600">
-                            The student needs an approved Field Study deployment before this can be marked as passed.
-                        </p>
-                    @endunless
-                @endif
-            </div>
+                            <button type="submit" @disabled(! $canClearFieldStudy)
+                                    class="px-5 py-2.5 rounded-xl text-sm font-semibold transition-colors duration-150
+                                           {{ $canClearFieldStudy
+                                                ? 'bg-emerald-600 hover:bg-emerald-700 text-white shadow shadow-emerald-200'
+                                                : 'bg-slate-200 text-slate-400 cursor-not-allowed' }}">
+                                Pass Student
+                            </button>
+                        </form>
 
-            {{-- ── Internship Clearance ── --}}
-            <div id="internship-clearance" class="bg-white rounded-2xl border border-slate-100 shadow-sm shadow-blue-50 p-6">
-                <h2 class="text-xs font-bold uppercase tracking-widest text-blue-500 mb-5">Internship Clearance</h2>
+                        @if (! $activeFieldStudy)
+                            <p class="mt-3 text-xs font-semibold text-amber-700">The student needs an approved Field Study deployment before this can be done.</p>
+                        @elseif ($fieldStudyBlocker)
+                            <p class="mt-3 text-xs font-semibold text-amber-700">
+                                {{ $fieldStudyBlocker }}
+                                <a href="{{ route('coordinator.grades.field-study', ['search' => $student->student_number]) }}" class="text-blue-600 hover:underline">Open grades</a>
+                            </p>
+                        @endif
+                    @endif
+                </div>
+            @endunless
 
-                @if (! $internshipUnlocked)
-                    <p class="text-sm text-slate-400 italic">Locked. Unlocks after Field Study is passed.</p>
-                @else
-                    {{-- Checklist --}}
+            {{-- ══════════════ INTERNSHIP STUDENTS: Internship Clearance ══════════════ --}}
+            @if ($isInternship)
+                <div id="internship-clearance" class="bg-white rounded-2xl border border-slate-100 shadow-sm shadow-blue-50 p-6">
+                    <h2 class="text-xs font-bold uppercase tracking-widest text-blue-500 mb-5">Internship Clearance</h2>
+
                     <ul class="space-y-2.5 mb-5">
                         @php
                             $internshipChecks = [
@@ -674,21 +601,31 @@
                                     'note'  => $student->internship_status_label,
                                 ],
                                 [
-                                    'ok'    => $internshipDeploymentApproved,
+                                    'ok'    => $internshipDeploymentApproved || $coordinatorPassed,
                                     'label' => 'Approved Internship deployment',
                                     'note'  => $internshipDeploymentApproved
                                                 ? ($student->internshipDeployment->partnerSchool?->school_name ?? 'Deployed')
-                                                : 'Not deployed yet',
+                                                : ($coordinatorPassed ? 'Completed' : 'Not deployed yet'),
                                 ],
                                 [
                                     'ok'    => $allInternshipApproved,
-                                    'label' => 'All required Internship documents approved',
+                                    'label' => 'All required initial Internship documents approved',
                                     'note'  => $requiredInternship->count() > 0
                                                 ? $approvedInternship . ' of ' . $requiredInternship->count()
                                                 : 'None required',
                                 ],
                                 [
-                                    // Informational only - does NOT block the Pass button
+                                    'ok'    => (bool) $internshipEvaluation,
+                                    'label' => 'Final evaluation confirmed by the supervisor',
+                                    'note'  => $internshipEvaluation ? 'Confirmed ' . $internshipEvaluation->confirmed_at->format('M d, Y') : 'Not confirmed yet',
+                                ],
+                                [
+                                    'ok'    => $evalPassed,
+                                    'label' => 'Final grade 75 or higher',
+                                    'note'  => $internshipEvaluation ? number_format((float) $internshipEvaluation->final_grade, 2) : '—',
+                                ],
+                                [
+                                    // Informational only
                                     'ok'    => $internshipPercent >= 100,
                                     'label' => 'Internship hours',
                                     'note'  => ($student->internship_hours ?? 0) . ' of ' . $internshipTarget . ' hrs',
@@ -704,38 +641,63 @@
                                             <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="#059669" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" class="w-3 h-3"><polyline points="20 6 9 17 4 12"/></svg>
                                         </span>
                                     @else
-                                        <span class="w-5 h-5 rounded-full bg-slate-100 flex items-center justify-center">
-                                            <span class="w-1.5 h-1.5 rounded-full bg-slate-400"></span>
-                                        </span>
+                                        <span class="w-5 h-5 rounded-full bg-slate-100 flex items-center justify-center"><span class="w-1.5 h-1.5 rounded-full bg-slate-400"></span></span>
                                     @endif
                                     {{ $check['label'] }}
                                 </span>
-                                <span class="text-xs {{ $check['ok'] ? 'text-emerald-600' : 'text-slate-400' }} font-semibold">{{ $check['note'] }}</span>
+                                <span class="text-xs {{ $check['ok'] ? 'text-emerald-600' : 'text-slate-500' }} font-semibold">{{ $check['note'] }}</span>
                             </li>
                         @endforeach
                     </ul>
 
-                    {{-- Pass status --}}
+                    {{-- Final grade summary --}}
+                    @if ($internshipEvaluation)
+                        <div class="rounded-xl border p-4 mb-5 flex flex-wrap items-center justify-between gap-3
+                                    {{ $evalPassed ? 'bg-emerald-50 border-emerald-200' : 'bg-rose-50 border-rose-200' }}">
+                            <div>
+                                <p class="text-[10px] font-bold uppercase tracking-widest text-slate-500">Final Grade</p>
+                                <p class="text-2xl font-extrabold {{ $evalPassed ? 'text-emerald-700' : 'text-rose-700' }}">
+                                    {{ number_format((float) $internshipEvaluation->final_grade, 2) }}
+                                </p>
+                                <p class="text-[11px] text-slate-500">
+                                    Supervisor {{ number_format((float) $internshipEvaluation->supervisor_total_score, 2) }}
+                                    @if ($internshipEvaluation->other_evaluators_count > 0)
+                                        &middot; {{ $internshipEvaluation->other_evaluators_count }} other evaluator{{ $internshipEvaluation->other_evaluators_count === 1 ? '' : 's' }}
+                                    @endif
+                                </p>
+                            </div>
+                            <div class="flex flex-col items-end gap-2">
+                                <span class="px-2.5 py-1 rounded-full text-[11px] font-bold {{ $evalPassed ? 'bg-emerald-100 text-emerald-700' : 'bg-rose-100 text-rose-700' }}">
+                                    {{ $evalPassed ? 'PASSED' : 'FAILED' }}
+                                </span>
+                                <a href="{{ route('coordinator.grades.internship.show', $student) }}" class="text-xs font-bold text-blue-600 hover:underline">View full result</a>
+                            </div>
+                        </div>
+                    @endif
+
+                    {{-- Status --}}
                     <div class="rounded-xl border border-slate-100 overflow-hidden">
                         <div class="divide-y divide-slate-50">
                             <div class="flex items-center justify-between gap-3 px-4 py-3">
-                                <span class="text-sm font-semibold text-slate-700">Coordinator</span>
+                                <span class="text-sm font-semibold text-slate-700">Coordinator pass (completion request)</span>
                                 @if ($coordinatorPassed)
                                     <span class="text-xs font-semibold text-emerald-600">
-                                        Passed on {{ \Carbon\Carbon::parse($student->internship_coordinator_passed_at)->format('M d, Y') }}
+                                        Sent on {{ \Carbon\Carbon::parse($student->internship_coordinator_passed_at)->format('M d, Y') }}
                                     </span>
                                 @else
-                                    <span class="text-xs font-semibold text-slate-400">Not yet passed</span>
+                                    <span class="text-xs font-semibold text-slate-500">Not yet passed</span>
                                 @endif
                             </div>
                             <div class="flex items-center justify-between gap-3 px-4 py-3">
-                                <span class="text-sm font-semibold text-slate-700">Supervisor</span>
-                                @if ($supervisorPassed)
+                                <span class="text-sm font-semibold text-slate-700">Supervisor pass</span>
+                                @if ($student->internship_supervisor_passed_at)
                                     <span class="text-xs font-semibold text-emerald-600">
                                         Passed on {{ \Carbon\Carbon::parse($student->internship_supervisor_passed_at)->format('M d, Y') }}
                                     </span>
+                                @elseif ($passPending)
+                                    <span class="text-xs font-semibold text-amber-700">Waiting for the supervisor</span>
                                 @else
-                                    <span class="text-xs font-semibold text-slate-400">Not yet passed</span>
+                                    <span class="text-xs font-semibold text-slate-500">Not yet</span>
                                 @endif
                             </div>
                             <div class="flex items-center justify-between gap-3 px-4 py-3 bg-slate-50/60">
@@ -752,37 +714,38 @@
                             </div>
                         </div>
                     </div>
-                    <p class="mt-3 text-xs text-slate-400">
-                        The student is only valid when BOTH the coordinator and the supervisor have passed.
+                    <p class="mt-3 text-xs text-slate-500">
+                        The supervisor confirms the final evaluation. You pass the student, which sends the completion request. The Internship is completed when the supervisor passes the student.
                     </p>
 
                     {{-- Pass action --}}
                     <div class="mt-5 pt-4 border-t border-slate-100">
-                        @if ($coordinatorPassed)
+                        @if ($student->internship_completed_at)
                             <div class="flex items-start gap-3 p-4 rounded-xl bg-emerald-50 border border-emerald-200">
                                 <div class="w-9 h-9 rounded-xl bg-emerald-100 flex items-center justify-center flex-shrink-0">
                                     <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="#059669" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" class="w-5 h-5"><polyline points="20 6 9 17 4 12"/></svg>
                                 </div>
                                 <div>
-                                    <p class="text-sm font-bold text-emerald-700">You have passed this student</p>
-                                    <p class="text-xs text-emerald-600 mt-0.5">
-                                        {{ $supervisorPassed
-                                            ? 'Both passes are recorded. The student is valid.'
-                                            : 'Waiting for the supervisor to pass this student.' }}
-                                    </p>
+                                    <p class="text-sm font-bold text-emerald-700">Internship completed</p>
+                                    <p class="text-xs text-emerald-600 mt-0.5">Both passes are done and the student is valid.</p>
+                                </div>
+                            </div>
+                        @elseif ($passPending)
+                            <div class="flex items-start gap-3 p-4 rounded-xl bg-amber-50 border border-amber-200">
+                                <div>
+                                    <p class="text-sm font-bold text-amber-800">Waiting for the supervisor</p>
+                                    <p class="text-xs text-amber-700 mt-0.5">The completion request was sent. The Internship is completed when the supervisor passes the student.</p>
                                 </div>
                             </div>
                         @else
                             <form method="POST"
                                   action="{{ route('coordinator.students.pass-internship', $student) }}"
-                                  onsubmit="return confirm('Pass this student for the Internship? The student only becomes valid once the supervisor also passes.');"
+                                  onsubmit="return confirm('Pass this student and send the completion request to the supervisor? The Internship is completed when the supervisor passes the student.');"
                                   class="flex flex-wrap items-center justify-between gap-3">
                                 @csrf
                                 @method('PATCH')
 
-                                <p class="text-xs text-slate-400 max-w-md">
-                                    Your pass is recorded separately from the supervisor's pass.
-                                </p>
+                                <p class="text-xs text-slate-500 max-w-md">Allowed only when the evaluation is confirmed and the final grade passed. This sends the request to the supervisor.</p>
 
                                 <button type="submit"
                                         @disabled(! $canCoordinatorPass)
@@ -790,33 +753,23 @@
                                                {{ $canCoordinatorPass
                                                     ? 'bg-emerald-600 hover:bg-emerald-700 text-white shadow shadow-emerald-200'
                                                     : 'bg-slate-200 text-slate-400 cursor-not-allowed' }}">
-                                    Pass Student (Coordinator)
+                                    Pass Student
                                 </button>
                             </form>
 
                             @unless ($canCoordinatorPass)
-                                <p class="mt-3 text-xs font-semibold text-amber-600">
-                                    @if ($student->internship_completed_at)
-                                        This Internship has already been completed.
-                                    @elseif ($student->internship_status !== 'accepted')
-                                        The student's initial Internship requirements must be accepted first.
-                                    @elseif (! $internshipDeploymentApproved)
-                                        The student needs an approved Internship deployment before this can be passed.
-                                    @elseif (! $allInternshipApproved)
-                                        All required Internship documents must be approved first.
-                                    @endif
-                                </p>
+                                <p class="mt-3 text-xs font-semibold text-amber-700">{{ $internshipBlocker }}</p>
                             @endunless
                         @endif
                     </div>
-                @endif
-            </div>
+                </div>
+            @endif
 
-            {{-- ── Deployment History ── --}}
+            {{-- ── Deployment History (current stage only) ── --}}
             <div class="bg-white rounded-2xl border border-slate-100 shadow-sm shadow-blue-50 p-6">
-                <h2 class="text-xs font-bold uppercase tracking-widest text-blue-500 mb-5">Deployment History</h2>
+                <h2 class="text-xs font-bold uppercase tracking-widest text-blue-500 mb-5">{{ $stageName }} Deployment</h2>
 
-                @forelse ($deployments as $dep)
+                @forelse ($stageDeployments as $dep)
                     @php
                         if ($dep->status === 'cancelled') {
                             $depLabel = 'Cancelled';
@@ -840,15 +793,12 @@
                     <div class="rounded-xl border border-slate-100 p-4 {{ ! $loop->first ? 'mt-4' : '' }}">
                         <div class="flex flex-wrap items-center justify-between gap-3 mb-4">
                             <div class="flex items-center gap-2">
-                                <span class="inline-flex px-2 py-0.5 rounded text-[10px] font-extrabold uppercase bg-slate-100 text-slate-600 border border-slate-200/50">
-                                    {{ $dep->program }}
-                                </span>
+                                <span class="inline-flex px-2 py-0.5 rounded text-[10px] font-extrabold uppercase bg-slate-100 text-slate-600 border border-slate-200/50">{{ $dep->program }}</span>
                                 <span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-semibold {{ $depBadge }}">
                                     <span class="w-1.5 h-1.5 rounded-full {{ $depDot }}"></span>{{ $depLabel }}
                                 </span>
                             </div>
-                            <a href="{{ route('coordinator.deployments.show', $dep->id) }}"
-                               class="text-xs font-bold text-blue-600 hover:underline">View</a>
+                            <a href="{{ route('coordinator.deployments.show', $dep->id) }}" class="text-xs font-bold text-blue-600 hover:underline">View</a>
                         </div>
 
                         <dl class="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -868,14 +818,10 @@
                             </div>
                             <div class="flex flex-col gap-0.5">
                                 <dt class="text-[10px] font-bold uppercase tracking-widest text-slate-400">School Year / Semester</dt>
-                                <dd class="text-sm font-semibold text-slate-800">
-                                    {{ $dep->school_year ?? '—' }} &middot; {{ $dep->semester ?? '—' }}
-                                </dd>
+                                <dd class="text-sm font-semibold text-slate-800">{{ $dep->school_year ?? '—' }} &middot; {{ $dep->semester ?? '—' }}</dd>
                             </div>
                             <div class="flex flex-col gap-0.5">
-                                <dt class="text-[10px] font-bold uppercase tracking-widest text-slate-400">
-                                    {{ $dep->completed_at ? 'Completed On' : 'Deployed On' }}
-                                </dt>
+                                <dt class="text-[10px] font-bold uppercase tracking-widest text-slate-400">{{ $dep->completed_at ? 'Completed On' : 'Deployed On' }}</dt>
                                 <dd class="text-sm font-semibold text-slate-800">
                                     @if ($dep->completed_at)
                                         {{ $dep->completed_at->format('F j, Y') }}
@@ -886,37 +832,41 @@
                                     @endif
                                 </dd>
                             </div>
+
+                            @php
+                                $assignedDays = $dep->assigned_days;
+                                if (is_string($assignedDays)) {
+                                    $decoded = json_decode($assignedDays, true);
+                                    $assignedDays = is_array($decoded) ? $decoded : array_filter(array_map('trim', explode(',', $assignedDays)));
+                                }
+                                $assignedDays = is_iterable($assignedDays) ? collect($assignedDays)->filter()->values() : collect();
+                            @endphp
+
+                            @if ($dep->supervisor_id && $dep->status !== 'cancelled' && $assignedDays->isNotEmpty())
+                                <div class="flex flex-col gap-1 sm:col-span-2">
+                                    <dt class="text-[10px] font-bold uppercase tracking-widest text-slate-400">Assigned Days</dt>
+                                    <dd class="flex flex-wrap gap-1.5">
+                                        @foreach ($assignedDays as $assignedDay)
+                                            <span class="inline-flex px-2 py-0.5 rounded text-[10px] font-extrabold uppercase bg-blue-50 text-blue-600 border border-blue-100">{{ ucfirst(substr($assignedDay, 0, 3)) }}</span>
+                                        @endforeach
+                                    </dd>
+                                </div>
+                            @endif
                         </dl>
                     </div>
                 @empty
-                    {{-- Not deployed --}}
                     <div class="flex flex-col items-center justify-center gap-4 py-10 text-slate-400">
-                        <div class="w-16 h-16 rounded-2xl bg-slate-100 flex items-center justify-center">
-                            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-                                 stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" class="w-8 h-8 text-slate-300">
-                                <path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/>
-                                <circle cx="12" cy="10" r="3"/>
-                            </svg>
-                        </div>
                         <div class="text-center">
                             <p class="text-sm font-bold text-slate-500">Not Yet Deployed</p>
-                            <p class="text-xs text-slate-400 mt-1 max-w-xs">
-                                This student has not been assigned to a partner school yet.
-                            </p>
+                            <p class="text-xs text-slate-400 mt-1 max-w-xs">This student has not been assigned to a partner school for {{ $stageName }} yet.</p>
                         </div>
                     </div>
                 @endforelse
 
-                {{-- Manual deploy shortcut when nothing is open and the student isn't finished --}}
-                @if (! $hasOpenDeployment && ! optional($internshipDep)->completed_at)
+                @if (! $hasOpenDeployment && ! $stageDone)
                     <div class="mt-5 pt-4 border-t border-slate-100 flex justify-end">
                         <a href="{{ route('coordinator.deployments.create', ['student_id' => $student->id]) }}"
-                           class="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700
-                                  text-white text-sm font-semibold transition-colors duration-150
-                                  shadow shadow-blue-200 focus:outline-none focus:ring-2 focus:ring-blue-400 focus:ring-offset-1">
-                            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" class="w-4 h-4">
-                                <line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/>
-                            </svg>
+                           class="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold transition-colors duration-150 shadow shadow-blue-200 focus:outline-none focus:ring-2 focus:ring-blue-400 focus:ring-offset-1">
                             Deploy This Student
                         </a>
                     </div>

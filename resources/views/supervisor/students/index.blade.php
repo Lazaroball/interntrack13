@@ -86,10 +86,8 @@
                                             <p class="font-semibold text-slate-800 whitespace-nowrap">
                                                 {{ $student ? trim($student->first_name . ' ' . $student->last_name) : 'Unknown Student' }}
                                             </p>
-                                            @if ($student && $student->student_number)
-                                                <span class="text-xs font-mono font-semibold text-slate-500 bg-slate-100 px-1.5 py-0.5 rounded-md">
-                                                    {{ $student->student_number }}
-                                                </span>
+                                            @if ($student && $student->is_internship_pass_pending)
+                                                <span class="ml-1 inline-flex px-2 py-0.5 rounded-full bg-amber-50 text-amber-700 text-[10px] font-bold">Waiting for your pass</span>
                                             @endif
                                         </div>
                                     </div>

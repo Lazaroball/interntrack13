@@ -209,7 +209,9 @@
             </div>
         </div>
     </div>
-
+    @include('student.partials.grade-summary', ['student' => $student])
+@include('student.internship.partials.demo-result', ['student' => $student])
+    @include('student.internship.partials.demo-result', ['student' => $student])
     {{-- ── Final Decision ── --}}
     <div class="bg-white rounded-2xl border border-slate-100 shadow-sm shadow-blue-50 overflow-hidden">
         <div class="px-6 py-4 bg-slate-50 border-b border-slate-100">

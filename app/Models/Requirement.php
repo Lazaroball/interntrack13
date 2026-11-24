@@ -20,6 +20,8 @@ class Requirement extends Model
     protected $fillable = [
         'student_id',
         'requirement_definition_id',
+        'week_number',               // ongoing only (NULL for initial)
+        'day_of_week',               // ongoing only: monday..sunday (NULL for initial)
         'requirement_name',          // kept for backward compatibility; no longer written by new submissions
         'file_path',
         'original_name',             // the file name the student uploaded
@@ -31,6 +33,7 @@ class Requirement extends Model
     ];
 
     protected $casts = [
+        'week_number'  => 'integer',
         'submitted_at' => 'datetime',
         'reviewed_at'  => 'datetime',
     ];
@@ -86,6 +89,16 @@ class Requirement extends Model
     public function getNeedsReviewAttribute(): bool
     {
         return in_array($this->status, self::NEEDS_REVIEW, true);
+    }
+
+    public function getIsOngoingSlotAttribute(): bool
+    {
+        return $this->week_number !== null;
+    }
+
+    public function getDayLabelAttribute(): ?string
+    {
+        return $this->day_of_week ? ucfirst($this->day_of_week) : null;
     }
 
     /** The name the student uploaded. Older rows fall back to the stored name. */

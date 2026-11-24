@@ -10,6 +10,54 @@
     @vite(['resources/css/app.css', 'resources/js/app.js'])
 </head>
 
+@php
+    // Cards that need the supervisor's action. Zero-value cards are hidden.
+    $actionCards = [
+        [
+            'count' => $overdueObservations,
+            'label' => 'Overdue observations',
+            'hint'  => 'Scheduled date has passed. Complete or cancel them.',
+            'url'   => route('supervisor.observations.index'),
+            'color' => 'rose',
+        ],
+        [
+            'count' => $evaluationsToStart,
+            'label' => 'Evaluations to start',
+            'hint'  => 'Final observation is completed but not evaluated.',
+            'url'   => route('supervisor.evaluations.index'),
+            'color' => 'amber',
+        ],
+        [
+            'count' => $draftEvaluations,
+            'label' => 'Drafts to confirm',
+            'hint'  => 'Saved evaluations waiting for confirmation.',
+            'url'   => route('supervisor.evaluations.index'),
+            'color' => 'indigo',
+        ],
+        [
+            'count' => $fieldStudyFormsToSubmit,
+            'label' => 'Field Study forms to submit',
+            'hint'  => 'Field Study 2 students without the school grading form.',
+            'url'   => route('supervisor.field-study-forms.index'),
+            'color' => 'blue',
+        ],
+        [
+            'count' => $pendingInternshipPasses,
+            'label' => 'Internship passes to give',
+            'hint'  => 'The coordinator passed these students. Your pass is the final one.',
+            'url'   => route('supervisor.internship-passing-requests.index'),
+            'color' => 'rose',
+],
+    ];
+
+    $colors = [
+        'rose'   => ['bg' => 'bg-rose-50',   'text' => 'text-rose-700',   'dot' => 'bg-rose-500'],
+        'amber'  => ['bg' => 'bg-amber-50',  'text' => 'text-amber-700',  'dot' => 'bg-amber-500'],
+        'indigo' => ['bg' => 'bg-indigo-50', 'text' => 'text-indigo-700', 'dot' => 'bg-indigo-500'],
+        'blue'   => ['bg' => 'bg-blue-50',   'text' => 'text-blue-700',   'dot' => 'bg-blue-500'],
+    ];
+@endphp
+
 <body class="min-h-screen bg-slate-50 text-slate-900 antialiased">
 
 {{-- ══ NAV ══ --}}
@@ -21,173 +69,180 @@
     <div>
         <p class="text-[11px] font-bold tracking-[0.2em] uppercase text-blue-500 mb-0.5">Portal Zone</p>
         <h1 class="text-2xl font-extrabold text-slate-800 leading-tight">Supervisor Dashboard</h1>
-        <p class="text-sm text-slate-400 mt-0.5">Overview of your assigned students and observation progress.</p>
+        <p class="text-sm text-slate-400 mt-0.5">What needs your attention, and how your students are doing.</p>
     </div>
 
-    {{-- ── Statistics ── --}}
-    <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
+    {{-- ── Top stats ── --}}
+    <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
 
-        <div class="bg-white rounded-2xl border border-slate-100 shadow-sm shadow-blue-50 px-5 py-5 flex flex-col justify-between
-                    hover:shadow-md hover:shadow-blue-100/60 hover:-translate-y-0.5 transition-all duration-200">
-            <div class="flex items-center justify-between mb-2">
-                <span class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-blue-50 text-blue-700">
-                    <span class="w-1.5 h-1.5 rounded-full bg-blue-500"></span>
-                    {{ $assignedStudentsCount }}
-                </span>
-            </div>
-            <div>
-                <p class="text-3xl font-extrabold text-slate-800">{{ $assignedStudentsCount }}</p>
-                <p class="text-xs font-semibold text-slate-400 mt-0.5">Assigned Students</p>
-            </div>
+        {{-- Assigned students (the only place this number appears) --}}
+        <a href="{{ route('supervisor.students.index') }}"
+           class="bg-white rounded-2xl border border-slate-100 shadow-sm shadow-blue-50 px-5 py-5
+                  hover:shadow-md hover:shadow-blue-100/60 hover:-translate-y-0.5 transition-all duration-200">
+            <p class="text-3xl font-extrabold text-slate-800">{{ $assignedTotal }}</p>
+            <p class="text-xs font-semibold text-slate-400 mt-0.5">Assigned Students</p>
+            <p class="text-[11px] text-slate-400 mt-2">
+                {{ $fieldStudyCount }} Field Study &middot; {{ $internshipCount }} Internship
+            </p>
+        </a>
+
+        {{-- Passed --}}
+        <div class="bg-white rounded-2xl border border-slate-100 shadow-sm shadow-blue-50 px-5 py-5">
+            <p class="text-3xl font-extrabold text-emerald-600">{{ $passedCount }}</p>
+            <p class="text-xs font-semibold text-slate-400 mt-0.5">Passed Evaluations</p>
+            <p class="text-[11px] text-slate-400 mt-2">Confirmed, final grade 75 or higher</p>
         </div>
 
-        <div class="bg-white rounded-2xl border border-slate-100 shadow-sm shadow-blue-50 px-5 py-5 flex flex-col justify-between
-                    hover:shadow-md hover:shadow-blue-100/60 hover:-translate-y-0.5 transition-all duration-200">
-            <div class="flex items-center justify-between mb-2">
-                <span class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-amber-50 text-amber-700">
-                    <span class="w-1.5 h-1.5 rounded-full bg-amber-500"></span>
-                    {{ $pendingObservationsCount ?? 0 }}
-                </span>
-            </div>
-            <div>
-                <p class="text-3xl font-extrabold text-slate-800">{{ $pendingObservationsCount ?? 0 }}</p>
-                <p class="text-xs font-semibold text-slate-400 mt-0.5">Pending Observations</p>
-            </div>
+        {{-- Failed --}}
+        <div class="bg-white rounded-2xl border border-slate-100 shadow-sm shadow-blue-50 px-5 py-5">
+            <p class="text-3xl font-extrabold text-rose-600">{{ $failedCount }}</p>
+            <p class="text-xs font-semibold text-slate-400 mt-0.5">Failed Evaluations</p>
+            <p class="text-[11px] text-slate-400 mt-2">Confirmed, final grade below 75</p>
         </div>
 
-        <div class="bg-white rounded-2xl border border-slate-100 shadow-sm shadow-blue-50 px-5 py-5 flex flex-col justify-between
-                    hover:shadow-md hover:shadow-blue-100/60 hover:-translate-y-0.5 transition-all duration-200">
-            <div class="flex items-center justify-between mb-2">
-                <span class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-50 text-emerald-700">
-                    <span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
-                    {{ $completedObservationsCount ?? 0 }}
-                </span>
-            </div>
-            <div>
-                <p class="text-3xl font-extrabold text-slate-800">{{ $completedObservationsCount ?? 0 }}</p>
-                <p class="text-xs font-semibold text-slate-400 mt-0.5">Completed Observations</p>
-            </div>
-        </div>
-
+        {{-- Internship Passing Requests --}}
+<a href="{{ route('supervisor.internship-passing-requests.index') }}"
+   class="bg-white rounded-2xl border border-slate-100 shadow-sm shadow-blue-50 px-5 py-5
+          hover:shadow-md hover:shadow-blue-100/60 hover:-translate-y-0.5 transition-all duration-200">
+    <p class="text-3xl font-extrabold text-slate-800">{{ $pendingInternshipPasses }}</p>
+    <p class="text-xs font-semibold text-slate-400 mt-0.5">Internship Passing Requests</p>
+    <p class="text-[11px] text-slate-400 mt-2">Waiting for your final pass</p>
+</a>
     </div>
 
-    {{-- ── Assigned Students Table ── --}}
+    {{-- ── Needs action ── --}}
     <div class="bg-white rounded-2xl border border-slate-100 shadow-sm shadow-blue-50 overflow-hidden">
         <div class="px-6 py-4 border-b border-slate-100">
-            <h2 class="text-base font-bold text-slate-800">Assigned Students</h2>
-            <p class="text-xs text-slate-400 mt-0.5">Students currently assigned under your supervision.</p>
+            <h2 class="text-base font-bold text-slate-800">Needs Your Action</h2>
+            <p class="text-xs text-slate-400 mt-0.5">Only items that are waiting on you are shown.</p>
         </div>
 
-        @if ($assignedStudents->isNotEmpty())
-            <div class="overflow-x-auto">
-                <table class="w-full text-sm" role="table">
-                    <thead>
-                        <tr class="bg-slate-50 border-b border-slate-100">
-                            <th class="text-left px-5 py-3 text-[11px] font-bold uppercase tracking-widest text-slate-400">Student</th>
-                            <th class="text-left px-4 py-3 text-[11px] font-bold uppercase tracking-widest text-slate-400 whitespace-nowrap">Program</th>
-                            <th class="text-left px-4 py-3 text-[11px] font-bold uppercase tracking-widest text-slate-400 whitespace-nowrap">Partner School</th>
-                            <th class="text-left px-4 py-3 text-[11px] font-bold uppercase tracking-widest text-slate-400 whitespace-nowrap">Deployment Date</th>
-                            <th class="text-right px-6 py-3 text-[11px] font-bold uppercase tracking-widest text-slate-400">Actions</th>
-                        </tr>
-                    </thead>
-                    <tbody class="divide-y divide-slate-50">
-                        @foreach ($assignedStudents as $deployment)
-                            @php $student = $deployment->student; @endphp
-                            <tr class="hover:bg-blue-50/40 transition-colors duration-100">
-
-                                {{-- Student --}}
-                                <td class="px-5 py-4">
-                                    <div class="flex items-center gap-3">
-                                        <div class="w-9 h-9 rounded-xl bg-blue-100 flex items-center justify-center
-                                                    text-blue-700 text-xs font-bold flex-shrink-0">
-                                            {{ $student ? strtoupper(substr($student->first_name, 0, 1)) : '?' }}
-                                        </div>
-                                        <div class="leading-tight">
-                                            <p class="font-semibold text-slate-800 whitespace-nowrap">
-                                                {{ $student ? trim($student->first_name . ' ' . $student->last_name) : 'Unknown Student' }}
-                                            </p>
-                                            @if ($student)
-                                                <span class="text-xs font-mono font-semibold text-slate-500 bg-slate-100 px-1.5 py-0.5 rounded-md">
-                                                    {{ $student->student_number }}
-                                                </span>
-                                            @endif
-                                        </div>
-                                    </div>
-                                </td>
-
-                                {{-- Program --}}
-                                <td class="px-4 py-4 text-slate-700 font-medium whitespace-nowrap">
-                                    {{ $deployment->program ?? '—' }}
-                                </td>
-
-                                {{-- Partner School --}}
-                                <td class="px-4 py-4 text-slate-700 font-medium whitespace-nowrap">
-                                    {{ optional($deployment->partnerSchool)->school_name ?? 'No Partner School' }}
-                                </td>
-
-                                {{-- Deployment Date --}}
-                                <td class="px-4 py-4 text-slate-700 whitespace-nowrap">
-                                    {{ $deployment->deployment_date ? $deployment->deployment_date->format('M d, Y') : '—' }}
-                                </td>
-
-                                {{-- Actions --}}
-                                <td class="px-6 py-4 whitespace-nowrap text-right">
-                                    @if (Route::has('supervisor.students.show'))
-                                        <a href="{{ route('supervisor.students.show', $student->id ?? $deployment->student_id) }}"
-                                           class="inline-flex items-center justify-center px-3 py-1.5 rounded-lg text-xs font-bold
-                                                  bg-blue-50 text-blue-700 border border-blue-200/60
-                                                  hover:bg-blue-600 hover:text-white hover:border-blue-600
-                                                  transition-all duration-150 shadow-sm shadow-blue-100/50">
-                                            View
-                                        </a>
-                                    @else
-                                        <span class="inline-flex items-center justify-center px-3 py-1.5 rounded-lg text-xs font-bold
-                                                     bg-slate-100 text-slate-400 border border-slate-200 cursor-not-allowed">
-                                            View
-                                        </span>
-                                    @endif
-                                </td>
-
-                            </tr>
-                        @endforeach
-                    </tbody>
-                </table>
-            </div>
-        @else
-            <div class="text-center py-12">
-                <p class="text-slate-400 text-sm">No students are currently assigned to you.</p>
-            </div>
-        @endif
-    </div>
-
-    {{-- ── Recent Activity (below the table) ── --}}
-    <div class="bg-white rounded-2xl border border-slate-100 shadow-sm shadow-blue-50 overflow-hidden">
-        <div class="px-6 py-4 border-b border-slate-100">
-            <h2 class="text-base font-bold text-slate-800">Recent Activity</h2>
-            <p class="text-xs text-slate-400 mt-0.5">Latest updates on your assigned deployments.</p>
-        </div>
-
-        @if ($recentActivity->isNotEmpty())
-            <ul class="divide-y divide-slate-50">
-                @foreach ($recentActivity as $activity)
-                    <li class="px-6 py-4 flex items-start gap-3">
-                        <div class="w-8 h-8 rounded-lg bg-blue-50 flex items-center justify-center flex-shrink-0 mt-0.5">
-                            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="w-4 h-4 text-blue-600">
-                                <circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/>
-                            </svg>
-                        </div>
-                        <div class="leading-tight">
-                            <p class="text-sm font-medium text-slate-700">{{ $activity['text'] }}</p>
-                            <p class="text-xs text-slate-400 mt-0.5">{{ $activity['time'] }}</p>
-                        </div>
-                    </li>
+        @if ($needsActionTotal > 0)
+            <div class="p-6 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+                @foreach ($actionCards as $card)
+                    @if ($card['count'] > 0)
+                        @php $c = $colors[$card['color']]; @endphp
+                        <a href="{{ $card['url'] }}"
+                           class="rounded-xl border border-slate-100 p-4 hover:shadow-md hover:-translate-y-0.5 transition-all duration-200">
+                            <span class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[10px] font-semibold {{ $c['bg'] }} {{ $c['text'] }}">
+                                <span class="w-1.5 h-1.5 rounded-full {{ $c['dot'] }}"></span>
+                                {{ $card['count'] }}
+                            </span>
+                            <p class="mt-2 text-sm font-bold text-slate-800">{{ $card['label'] }}</p>
+                            <p class="text-[11px] text-slate-400 mt-0.5">{{ $card['hint'] }}</p>
+                        </a>
+                    @endif
                 @endforeach
-            </ul>
+            </div>
         @else
-            <div class="text-center py-12">
-                <p class="text-slate-400 text-sm">No recent activity.</p>
+            <div class="text-center py-10">
+                <p class="text-sm font-semibold text-emerald-600">All caught up.</p>
+                <p class="text-xs text-slate-400 mt-0.5">Nothing is waiting on you right now.</p>
             </div>
         @endif
+    </div>
+
+    <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+
+        {{-- ── Upcoming observations ── --}}
+        <div class="bg-white rounded-2xl border border-slate-100 shadow-sm shadow-blue-50 overflow-hidden">
+            <div class="flex items-center justify-between px-6 py-4 border-b border-slate-100">
+                <div>
+                    <h2 class="text-base font-bold text-slate-800">Upcoming Observations</h2>
+                    <p class="text-xs text-slate-400 mt-0.5">Your next scheduled visits.</p>
+                </div>
+                <a href="{{ route('supervisor.observations.index') }}" class="text-xs font-bold text-blue-600 hover:underline">View all</a>
+            </div>
+
+            @forelse ($upcomingObservations as $obs)
+                <a href="{{ route('supervisor.observations.show', $obs) }}"
+                   class="flex items-center justify-between gap-3 px-6 py-3.5 border-b border-slate-50 last:border-0 hover:bg-blue-50/40 transition-colors">
+                    <div class="leading-tight">
+                        <p class="text-sm font-semibold text-slate-800">{{ $obs->student?->full_name ?? 'Unknown Student' }}</p>
+                        <p class="text-xs text-slate-400 mt-0.5">
+                            {{ $obs->observation_date->format('M d, Y') }}
+                            @if ($obs->observation_time)
+                                &middot; {{ \Carbon\Carbon::parse($obs->observation_time)->format('h:i A') }}
+                            @endif
+                        </p>
+                    </div>
+                    @if ($obs->program === 'Internship')
+                        <span class="px-2.5 py-1 rounded-full bg-indigo-50 text-indigo-700 text-[11px] font-semibold whitespace-nowrap">Final observation</span>
+                    @else
+                        <span class="px-2.5 py-1 rounded-full bg-blue-50 text-blue-700 text-[11px] font-semibold whitespace-nowrap">Visit</span>
+                    @endif
+                </a>
+            @empty
+                <div class="text-center py-10">
+                    <p class="text-slate-400 text-sm">No upcoming observations.</p>
+                </div>
+            @endforelse
+        </div>
+
+        {{-- ── Latest results ── --}}
+        <div class="bg-white rounded-2xl border border-slate-100 shadow-sm shadow-blue-50 overflow-hidden">
+            <div class="flex items-center justify-between px-6 py-4 border-b border-slate-100">
+                <div>
+                    <h2 class="text-base font-bold text-slate-800">Latest Results</h2>
+                    <p class="text-xs text-slate-400 mt-0.5">Confirmed evaluations with the final grade.</p>
+                </div>
+                <a href="{{ route('supervisor.evaluations.index') }}" class="text-xs font-bold text-blue-600 hover:underline">View all</a>
+            </div>
+
+            @forelse ($latestResults as $evaluation)
+                <a href="{{ route('supervisor.evaluations.show', $evaluation->id) }}"
+                   class="flex items-center justify-between gap-3 px-6 py-3.5 border-b border-slate-50 last:border-0 hover:bg-blue-50/40 transition-colors">
+                    <div class="leading-tight">
+                        <p class="text-sm font-semibold text-slate-800">{{ $evaluation->student?->full_name ?? 'Unknown Student' }}</p>
+                        <p class="text-xs text-slate-400 mt-0.5">
+                            Final grade {{ number_format((float) $evaluation->final_grade, 2) }}
+                            &middot; {{ $evaluation->confirmed_at->format('M d, Y') }}
+                        </p>
+                    </div>
+                    @if ($evaluation->result === 'passed')
+                        <span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-700 text-[11px] font-bold">
+                            <span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>Passed
+                        </span>
+                    @else
+                        <span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-rose-50 text-rose-700 text-[11px] font-bold">
+                            <span class="w-1.5 h-1.5 rounded-full bg-rose-500"></span>Failed
+                        </span>
+                    @endif
+                </a>
+            @empty
+                <div class="text-center py-10">
+                    <p class="text-slate-400 text-sm">No confirmed evaluations yet.</p>
+                </div>
+            @endforelse
+        </div>
+
+    </div>
+
+    {{-- ── Surprise visit history ── --}}
+    <div class="bg-white rounded-2xl border border-slate-100 shadow-sm shadow-blue-50 overflow-hidden">
+        <div class="flex items-center justify-between px-6 py-4 border-b border-slate-100">
+            <div>
+                <h2 class="text-base font-bold text-slate-800">Surprise Visit History</h2>
+                <p class="text-xs text-slate-400 mt-0.5">Your latest completed Field Study visits.</p>
+            </div>
+            <a href="{{ route('supervisor.observations.history') }}" class="text-xs font-bold text-blue-600 hover:underline">View all</a>
+        </div>
+
+        @forelse ($recentVisits as $visit)
+            <div class="px-6 py-3.5 border-b border-slate-50 last:border-0">
+                <div class="flex items-center justify-between gap-3">
+                    <p class="text-sm font-semibold text-slate-800">{{ $visit->student?->full_name ?? 'Unknown Student' }}</p>
+                    <p class="text-xs text-slate-400 whitespace-nowrap">
+                        {{ $visit->completed_at?->format('M d, Y') ?? '—' }}
+                    </p>
+                </div>
+                <p class="text-xs text-slate-500 mt-0.5">{{ $visit->note ?: 'No note added.' }}</p>
+            </div>
+        @empty
+            <div class="text-center py-10">
+                <p class="text-slate-400 text-sm">No completed visits yet.</p>
+            </div>
+        @endforelse
     </div>
 
 </main>

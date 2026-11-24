@@ -30,14 +30,6 @@ class StudentManagementController extends Controller
             'deployment.coordinator',
         ]);
 
-        /*
-        |--------------------------------------------------------------------------
-        | Search
-        |--------------------------------------------------------------------------
-        | Search by: Student Number, Reference Number, First Name, Last Name, Full Name
-        |--------------------------------------------------------------------------
-        */
-
         if ($request->filled('search')) {
             $search = trim($request->search);
 
@@ -52,12 +44,6 @@ class StudentManagementController extends Controller
                     );
             });
         }
-
-        /*
-        |--------------------------------------------------------------------------
-        | Filters
-        |--------------------------------------------------------------------------
-        */
 
         if ($request->filled('program')) {
             $query->where('program', $request->program);
@@ -82,16 +68,8 @@ class StudentManagementController extends Controller
             $query->where('is_eligible', $request->is_eligible);
         }
 
-        /*
-        |--------------------------------------------------------------------------
-        | Deployment Filter
-        |--------------------------------------------------------------------------
-        | The deployment state is derived from supervisor_id / completed_at
-        | (the same rules the Deployments page uses), NOT from deployments.status,
-        | because the approve actions never set that column.
-        |--------------------------------------------------------------------------
-        */
-
+        // Deployment state is derived from supervisor_id / completed_at
+        // (same rules as the Deployments page), NOT from deployments.status.
         if ($request->filled('deployment_status')) {
             match ($request->deployment_status) {
                 'not_deployed'
@@ -112,12 +90,6 @@ class StudentManagementController extends Controller
             };
         }
 
-        /*
-        |--------------------------------------------------------------------------
-        | Sorting
-        |--------------------------------------------------------------------------
-        */
-
         match ($request->get('sort', 'newest')) {
             'oldest'
                 => $query->oldest(),
@@ -137,12 +109,6 @@ class StudentManagementController extends Controller
         $students = $query
             ->paginate(10)
             ->withQueryString();
-
-        /*
-        |--------------------------------------------------------------------------
-        | Filter Options
-        |--------------------------------------------------------------------------
-        */
 
         $programs = Student::whereNotNull('program')
             ->where('program', '!=', '')
@@ -178,20 +144,8 @@ class StudentManagementController extends Controller
             'completed',
         ];
 
-        /*
-        |--------------------------------------------------------------------------
-        | Hour Targets
-        |--------------------------------------------------------------------------
-        */
-
         $fieldStudyTarget = self::FIELD_STUDY_TARGET;
         $internshipTarget = self::INTERNSHIP_TARGET;
-
-        /*
-        |--------------------------------------------------------------------------
-        | Dashboard Cards
-        |--------------------------------------------------------------------------
-        */
 
         $counts = [
             'total'
@@ -247,7 +201,11 @@ class StudentManagementController extends Controller
             'deployments.coordinator',
             'internshipDeployment.partnerSchool',
             'internshipDeployment.supervisor',
+            'fieldStudyGrades',
+            'fieldStudySchoolGrade',
         ]);
+
+        $isInternship = $student->is_internship_track;
 
         $fieldStudyTarget = self::FIELD_STUDY_TARGET;
         $internshipTarget = self::INTERNSHIP_TARGET;
@@ -260,86 +218,152 @@ class StudentManagementController extends Controller
             ? min(round((($student->internship_hours ?? 0) / $internshipTarget) * 100), 100)
             : 0;
 
-        /*
-        |--------------------------------------------------------------------------
-        | Requirement definitions (per stage)
-        |--------------------------------------------------------------------------
-        | "initial" phase first, then "ongoing".
-        |--------------------------------------------------------------------------
-        */
+        // Requirement definitions: only for the current stage.
+        $definitions = $isInternship
+            ? collect()
+            : RequirementDefinition::active()
+                ->forStage('Field Study')
+                ->appliesTo($student->id)
+                ->orderByRaw("FIELD(phase, 'initial', 'ongoing')")
+                ->orderBy('id')
+                ->get();
 
-        $definitions = RequirementDefinition::active()
-            ->forStage('Field Study')
-            ->orderByRaw("FIELD(phase, 'initial', 'ongoing')")
-            ->orderBy('id')
-            ->get();
+        $internshipDefinitions = $isInternship
+            ? RequirementDefinition::active()
+                ->forStage('Internship')
+                ->appliesTo($student->id)
+                ->orderByRaw("FIELD(phase, 'initial', 'ongoing')")
+                ->orderBy('id')
+                ->get()
+            : collect();
 
-        $internshipDefinitions = RequirementDefinition::active()
-            ->forStage('Internship')
-            ->orderByRaw("FIELD(phase, 'initial', 'ongoing')")
-            ->orderBy('id')
-            ->get();
-
-        // Ordered by id so that if a student re-uploads a document,
-        // keyBy keeps the latest submission. Keyed by definition id, so this
-        // one collection covers BOTH Field Study and Internship definitions.
+        // Initial requirements only (one file per definition). Ongoing
+        // submissions are per week/day, so they must not overwrite this map.
         $submissions = Requirement::where('student_id', $student->id)
+            ->whereNull('week_number')
             ->orderBy('id')
             ->get()
             ->keyBy('requirement_definition_id');
+
+        // Ongoing files (per week/day), grouped by requirement definition
+        $ongoingSubmissions = Requirement::where('student_id', $student->id)
+            ->whereNotNull('week_number')
+            ->get()
+            ->groupBy('requirement_definition_id');
+
+        // ── Grades and pass gates (the model is the single source of truth) ──
+        $fieldStudyBlocker    = null;
+        $fieldStudyBreakdown  = null;
+        $internshipBlocker    = null;
+        $internshipEvaluation = null;
+
+        if ($isInternship) {
+            $internshipBlocker    = $student->internshipPassBlocker();
+            $internshipEvaluation = $student->confirmedInternshipEvaluation();
+        } elseif (! $student->field_study_completed_at) {
+            // One Pass Student button completes the whole Field Study.
+            $fieldStudyBlocker   = $student->fieldStudyPassBlocker(2);
+            $fieldStudyBreakdown = $student->fieldStudyBreakdown(2);
+        }
 
         return view(
             'coordinator.students.show',
             compact(
                 'student',
+                'isInternship',
                 'fieldStudyTarget',
                 'internshipTarget',
                 'fieldStudyPercent',
                 'internshipPercent',
                 'definitions',
                 'internshipDefinitions',
-                'submissions'
+                'submissions',
+                'ongoingSubmissions',
+                'fieldStudyBlocker',
+                'fieldStudyBreakdown',
+                'internshipBlocker',
+                'internshipEvaluation'
             )
         );
     }
 
     /**
-     * Mark a student's Field Study as passed.
-     *
-     * The actual work (closing the Field Study deployment, stamping
-     * field_study_completed_at, unlocking Internship) lives in
-     * Student::markFieldStudyCompleted() so the FieldStudyRequest
-     * approval path ends in exactly the same state.
+     * Does the student have an approved, still-open deployment for this program?
      */
-    public function completeFieldStudy(Student $student)
+    private function hasActiveDeployment(Student $student, string $program): bool
+    {
+        return $student->deployments()
+            ->where('program', $program)
+            ->whereNotNull('supervisor_id')
+            ->whereNull('completed_at')
+            ->exists();
+    }
+
+    /**
+     * Mark Field Study 1 as done. This unlocks Field Study 2 for the student.
+     * Field Study 1 and 2 share ONE deployment, so nothing is closed here.
+     * Needs an FS1 grade that passes (coordinator grade alone).
+     */
+   public function completeFieldStudy1(Request $request, Student $student)
+    {
+        if ($student->field_study_completed_at) {
+            return back()->with('error', 'Field Study is already completed.');
+        }
+
+        if ($student->field_study_1_completed_at) {
+            return back()->with('error', 'Field Study 1 is already marked as done.');
+        }
+
+        if (! $this->hasActiveDeployment($student, 'Field Study')) {
+            return back()->with('error', 'This student has no active Field Study deployment.');
+        }
+
+        try {
+            $student->markFieldStudy1Completed();
+        } catch (DomainException $e) {
+            return back()->with('error', $e->getMessage());
+        }
+
+        $message = 'Field Study 1 marked as done. Field Study 2 is now unlocked for the student.';
+
+        return $request->boolean('from_grades')
+            ? back()->with('success', $message)
+            : redirect()->route('coordinator.students.show', $student)->with('success', $message);
+    }
+
+    public function completeFieldStudy(Request $request, Student $student)
     {
         if ($student->field_study_completed_at) {
             return back()->with('error', 'Field Study is already marked as passed.');
         }
 
-        $hasActiveDeployment = $student->deployments()
-            ->where('program', 'Field Study')
-            ->whereNotNull('supervisor_id')
-            ->whereNull('completed_at')
-            ->exists();
-
-        if (! $hasActiveDeployment) {
+        if (! $this->hasActiveDeployment($student, 'Field Study')) {
             return back()->with('error', 'This student has no active Field Study deployment to complete.');
         }
 
-        $student->markFieldStudyCompleted();
+        try {
+            $student->markFieldStudyCompleted();
+        } catch (DomainException $e) {
+            return back()->with('error', $e->getMessage());
+        }
 
-        return redirect()
-            ->route('coordinator.students.show', $student)
-            ->with('success', 'Field Study marked as passed. The student can now submit initial Internship requirements.');
+        $message = 'Field Study marked as passed.';
+
+        return $request->boolean('from_grades')
+            ? back()->with('success', $message)
+            : redirect()->route('coordinator.students.show', $student)->with('success', $message);
     }
 
     /**
-     * Coordinator "Pass" for the Internship.
-     *
-     * This alone does NOT make the student valid. The student only becomes
-     * valid once the supervisor has also passed (see
-     * Student::finalizeInternshipIfBothPassed()).
+     * Coordinator "Pass" for the Internship. Allowed only when the supervisor
+     * confirmed the evaluation and the final grade passed. This alone
+     * completes the Internship.
+     */
+        /**
+     * Coordinator "Pass" for the Internship. Allowed only when both the supervisor and
+     * the coordinator confirmed the evaluation and the final grade passed.
+     * This does NOT complete the Internship. It sends the Internship Passing Request
+     * to the supervisor, whose pass is the final one.
      */
     public function passInternship(Student $student)
     {
@@ -347,8 +371,12 @@ class StudentManagementController extends Controller
 
         abort_unless($coordinator, 403, 'No coordinator profile found for this account.');
 
+        if ($student->internship_completed_at) {
+            return back()->with('error', 'This student has already completed the Internship.');
+        }
+
         if ($student->internship_coordinator_passed_at) {
-            return back()->with('error', 'You have already passed this student for the Internship.');
+            return back()->with('error', 'The Internship Passing Request was already sent to the supervisor.');
         }
 
         try {
@@ -357,15 +385,6 @@ class StudentManagementController extends Controller
             return back()->with('error', $e->getMessage());
         }
 
-        $student->refresh();
-
-        return redirect()
-            ->route('coordinator.students.show', $student)
-            ->with(
-                'success',
-                $student->is_internship_valid
-                    ? 'Both the coordinator and supervisor have passed. The student is now VALID for the Internship.'
-                    : 'Your Pass was recorded. The student becomes valid once the supervisor also passes.'
-            );
+        return back()->with('success', 'Internship Passing Request sent to the supervisor. The Internship is completed once the supervisor passes the student.');
     }
 }

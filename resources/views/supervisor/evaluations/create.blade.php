@@ -10,17 +10,15 @@
     <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.x.x/dist/cdn.min.js"></script>
 </head>
 
+@php $areas = config('evaluation_form.areas'); @endphp
+
 <body class="min-h-screen bg-slate-50 text-slate-900 antialiased">
 
-{{-- ══ NAV ══ --}}
 <x-supervisor-nav />
 
 <main class="max-w-screen-xl mx-auto px-4 sm:px-6 lg:px-8 py-8"
-      x-data="evaluationForm({
-          areaCaps: {{ \Illuminate\Support\Js::from($areaCriterionCaps) }}
-      })">
+      x-data="evaluationForm()">
 
-    {{-- ── Breadcrumb / Back ── --}}
     <div class="mb-4">
         <a href="{{ route('supervisor.evaluations.index') }}"
            class="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-400 hover:text-blue-600 transition-colors">
@@ -29,24 +27,23 @@
         </a>
     </div>
 
-    {{-- ── Page Header ── --}}
     <div class="mb-6">
         <p class="text-[11px] font-bold tracking-[0.2em] uppercase text-blue-500 mb-0.5">Supervisor · New Evaluation</p>
         <h1 class="text-2xl font-extrabold text-slate-800 leading-tight">Final Teaching Demonstration</h1>
         <p class="text-sm text-slate-400 mt-0.5">Teaching Skills and Competencies of a Student Teacher</p>
     </div>
 
-    {{-- ── Validation Errors ── --}}
     <div x-show="showIncompleteWarning" x-cloak
-     class="mb-6 flex items-start gap-2.5 px-4 py-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-600 text-sm">
-    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="w-4 h-4 flex-shrink-0 mt-0.5"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
-    <p><span class="font-semibold">Incomplete form.</span> Please score every criterion (all 27) before submitting.</p>
-</div>
+         class="mb-6 flex items-start gap-2.5 px-4 py-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-600 text-sm">
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="w-4 h-4 flex-shrink-0 mt-0.5"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
+        <p><span class="font-semibold">Incomplete form.</span> Please score every criterion (all 27) before saving.</p>
+    </div>
+
     @if ($errors->any())
         <div class="mb-6 flex items-start gap-2.5 px-4 py-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-600 text-sm">
             <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="w-4 h-4 flex-shrink-0 mt-0.5"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
             <div>
-                <p class="font-semibold mb-1">Please fix the following before submitting:</p>
+                <p class="font-semibold mb-1">Please fix the following before saving:</p>
                 <ul class="list-disc list-inside space-y-0.5">
                     @foreach ($errors->all() as $error)
                         <li>{{ $error }}</li>
@@ -63,38 +60,18 @@
 
         <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
 
-            {{-- ══ LEFT / MAIN COLUMN ══ --}}
+            {{-- ══ LEFT ══ --}}
             <div class="lg:col-span-2 space-y-6">
 
-                {{-- ── Header Info Card ── --}}
+                {{-- Details --}}
                 <div class="bg-white rounded-2xl border border-slate-100 shadow-sm shadow-blue-50 p-6">
                     <h2 class="text-sm font-bold text-slate-700 uppercase tracking-wide mb-4">Evaluation Details</h2>
 
                     <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
                         <div>
                             <label class="block text-xs font-semibold text-slate-500 mb-1">Date of Evaluation</label>
-                            <input type="date" name="evaluation_date" value="{{ old('evaluation_date', now()->format('Y-m-d')) }}"
-                                   required
+                            <input type="date" name="evaluation_date" value="{{ old('evaluation_date', now()->format('Y-m-d')) }}" required
                                    class="w-full px-3 py-2 rounded-lg border border-slate-200 text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-400 focus:border-blue-400">
-                        </div>
-
-                        <div>
-                            <label class="block text-xs font-semibold text-slate-500 mb-1">Grade Level Taught</label>
-                            <input type="text" name="grade_level_taught" value="{{ old('grade_level_taught') }}"
-                                   placeholder="e.g. Grade 10"
-                                   class="w-full px-3 py-2 rounded-lg border border-slate-200 text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-400 focus:border-blue-400">
-                        </div>
-
-                        <div>
-                            <label class="block text-xs font-semibold text-slate-500 mb-1">Cooperating School</label>
-                            <input type="text" value="{{ $deployment->partnerSchool->school_name ?? '—' }}" disabled
-                                   class="w-full px-3 py-2 rounded-lg border border-slate-100 bg-slate-50 text-sm text-slate-500">
-                        </div>
-
-                        <div>
-                            <label class="block text-xs font-semibold text-slate-500 mb-1">Course / Major</label>
-                            <input type="text" value="{{ $deployment->program ?? '—' }}" disabled
-                                   class="w-full px-3 py-2 rounded-lg border border-slate-100 bg-slate-50 text-sm text-slate-500">
                         </div>
 
                         <div>
@@ -104,146 +81,65 @@
                         </div>
 
                         <div>
+                            <label class="block text-xs font-semibold text-slate-500 mb-1">Cooperating School</label>
+                            <input type="text" value="{{ $cooperatingSchool ?? '—' }}" disabled
+                                   class="w-full px-3 py-2 rounded-lg border border-slate-100 bg-slate-50 text-sm text-slate-500">
+                        </div>
+
+                        <div>
+                            <label class="block text-xs font-semibold text-slate-500 mb-1">Course / Major</label>
+                            <input type="text" value="{{ $major ?? '—' }}" disabled
+                                   class="w-full px-3 py-2 rounded-lg border border-slate-100 bg-slate-50 text-sm text-slate-500">
+                        </div>
+
+                        <div>
+                            <label class="block text-xs font-semibold text-slate-500 mb-1">Block</label>
+                            <input type="text" value="{{ $block ? 'Block ' . $block : '—' }}" disabled
+                                   class="w-full px-3 py-2 rounded-lg border border-slate-100 bg-slate-50 text-sm text-slate-500">
+                        </div>
+
+                        <div>
                             <label class="block text-xs font-semibold text-slate-500 mb-1">Name of Evaluator</label>
-                            <input type="text" value="{{ auth()->user()->first_name ?? '' }} {{ auth()->user()->last_name ?? '' }}" disabled
+                            <input type="text" value="{{ $supervisor->full_name }}" disabled
                                    class="w-full px-3 py-2 rounded-lg border border-slate-100 bg-slate-50 text-sm text-slate-500">
                         </div>
                     </div>
 
                     <p class="mt-3 text-[11px] text-slate-400">
-                        Observation date on file: {{ \Carbon\Carbon::parse($observationSchedule->observation_date)->format('M d, Y') }}
+                        Observation on file: {{ $observationSchedule->observation_date->format('M d, Y') }}
+                        @if ($observationSchedule->observation_time)
+                            · {{ \Carbon\Carbon::parse($observationSchedule->observation_time)->format('h:i A') }}
+                        @endif
                     </p>
                 </div>
 
-                {{-- ── Direction ── --}}
                 <div class="flex items-start gap-2.5 px-4 py-3 rounded-xl bg-blue-50 border border-blue-200 text-blue-700 text-sm">
                     <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="w-4 h-4 flex-shrink-0 mt-0.5"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg>
                     <p><span class="font-semibold">Direction:</span> Kindly rate the student teacher using the given points in each area for the maximum score.</p>
                 </div>
 
-                {{-- ═══ AREA I: Communication Skills (25 points) ═══ --}}
-                <div class="bg-white rounded-2xl border border-slate-100 shadow-sm shadow-blue-50 overflow-hidden">
-                    <div class="flex items-center justify-between px-6 py-4 bg-slate-50 border-b border-slate-100">
-                        <h3 class="text-sm font-bold text-slate-800">Area I: Communication Skills</h3>
-                        <span class="text-xs font-bold text-slate-400">
-                            <span x-text="areaTotal(1,5)"></span> / 25 pts
-                        </span>
+                {{-- Areas I - V --}}
+                @foreach ($areas as $area)
+                    <div class="bg-white rounded-2xl border border-slate-100 shadow-sm shadow-blue-50 overflow-hidden">
+                        <div class="flex items-center justify-between px-6 py-4 bg-slate-50 border-b border-slate-100">
+                            <h3 class="text-sm font-bold text-slate-800">{{ $area['title'] }}</h3>
+                            <span class="text-xs font-bold text-slate-400">
+                                <span x-text="areaTotal({{ $area['start'] }}, {{ $area['end'] }})"></span> / {{ $area['points'] }} pts
+                            </span>
+                        </div>
+                        <div class="divide-y divide-slate-50">
+                            @foreach ($area['criteria'] as $num => $label)
+                                @include('supervisor.evaluations.partials.criterion-row', [
+                                    'num'   => $num,
+                                    'label' => $label,
+                                    'max'   => $area['max'],
+                                ])
+                            @endforeach
+                        </div>
                     </div>
-                    <div class="divide-y divide-slate-50">
-                        @php
-                            $areaOneCriteria = [
-                                1 => "Has command of the language of instruction and is able to express his/her ideas clearly.",
-                                2 => "Speaks audibly in a well-modulated voice.",
-                                3 => "Ability to use appropriate language for questioning.",
-                                4 => "Writes legibly and structures materials.",
-                                5 => "Uses words and expressions within the students' level of understanding.",
-                            ];
-                        @endphp
-                        @foreach ($areaOneCriteria as $num => $label)
-                            @include('supervisor.evaluations.partials.criterion-row', ['num' => $num, 'label' => $label, 'max' => 5]))
-                        @endforeach
-                    </div>
-                </div>
+                @endforeach
 
-                {{-- ═══ AREA II: Knowledge of the Subject Matter (20 points) ═══ --}}
-                <div class="bg-white rounded-2xl border border-slate-100 shadow-sm shadow-blue-50 overflow-hidden">
-                    <div class="flex items-center justify-between px-6 py-4 bg-slate-50 border-b border-slate-100">
-                        <h3 class="text-sm font-bold text-slate-800">Area II: Knowledge of the Subject Matter</h3>
-                        <span class="text-xs font-bold text-slate-400">
-                            <span x-text="areaTotal(6,9)"></span> / 20 pts
-                        </span>
-                    </div>
-                    <div class="divide-y divide-slate-50">
-                        @php
-                            $areaTwoCriteria = [
-                                6 => "Demonstrates thorough knowledge of the subject matter.",
-                                7 => "Relates subject matter to other fields, current issues, and real life situations.",
-                                8 => "Elaborates subject matter rather than resorting to mere textbook teaching.",
-                                9 => "Provides examples that will bring the grasping of the learners.",
-                            ];
-                        @endphp
-                        @foreach ($areaTwoCriteria as $num => $label)
-                            @include('supervisor.evaluations.partials.criterion-row', ['num' => $num, 'label' => $label, 'max' => 5])
-                        @endforeach
-                    </div>
-                </div>
-
-                {{-- ═══ AREA III: Teaching Methods and Classroom Management (30 points) ═══ --}}
-                <div class="bg-white rounded-2xl border border-slate-100 shadow-sm shadow-blue-50 overflow-hidden">
-                    <div class="flex items-center justify-between px-6 py-4 bg-slate-50 border-b border-slate-100">
-                        <h3 class="text-sm font-bold text-slate-800">Area III: Teaching Methods and Classroom Management</h3>
-                        <span class="text-xs font-bold text-slate-400">
-                            <span x-text="areaTotal(10,19)"></span> / 30 pts
-                        </span>
-                    </div>
-                    <div class="divide-y divide-slate-50">
-                        @php
-                            $areaThreeCriteria = [
-                                10 => "Organizes and presents subject matter clearly and systematically.",
-                                11 => "Uses appropriate teaching techniques and strategies.",
-                                12 => "Arouses students' interest and encourages students to think and form ideas.",
-                                13 => "Encourages students' participation in class discussion.",
-                                14 => "Utilizes appropriate and challenging instructional materials (e.g. to give convenience to abstract ideas).",
-                                15 => "Elicits responses from students through skillful questioning.",
-                                16 => "Maintains the learners' interest and attention.",
-                                17 => "Maintains permissive but disciplined classroom atmosphere.",
-                                18 => "Creativity in adapting methods to the learners' ability.",
-                                19 => "Promotes a classroom atmosphere conducive to learning.",
-                            ];
-                        @endphp
-                        @foreach ($areaThreeCriteria as $num => $label)
-                            @include('supervisor.evaluations.partials.criterion-row', ['num' => $num, 'label' => $label, 'max' => 3])
-                        @endforeach
-                    </div>
-                </div>
-
-                {{-- ═══ AREA IV: Teacher's Personality and Poise (10 points) ═══ --}}
-                <div class="bg-white rounded-2xl border border-slate-100 shadow-sm shadow-blue-50 overflow-hidden">
-                    <div class="flex items-center justify-between px-6 py-4 bg-slate-50 border-b border-slate-100">
-                        <h3 class="text-sm font-bold text-slate-800">Area IV: Teacher's Personality and Poise</h3>
-                        <span class="text-xs font-bold text-slate-400">
-                            <span x-text="areaTotal(20,24)"></span> / 10 pts
-                        </span>
-                    </div>
-                    <div class="divide-y divide-slate-50">
-                        @php
-                            $areaFourCriteria = [
-                                20 => "Shows poise and composure.",
-                                21 => "Invites respect through behavior and general appearance.",
-                                22 => "Is well-groomed, dresses neatly and appropriately.",
-                                23 => "Presents professionally through the overall performance.",
-                                24 => "Attracts attention and respect.",
-                            ];
-                        @endphp
-                        @foreach ($areaFourCriteria as $num => $label)
-                            @include('supervisor.evaluations.partials.criterion-row', ['num' => $num, 'label' => $label, 'max' => 2])
-                        @endforeach
-                    </div>
-                </div>
-
-                {{-- ═══ AREA V: Lesson Planning (15 points) ═══ --}}
-                <div class="bg-white rounded-2xl border border-slate-100 shadow-sm shadow-blue-50 overflow-hidden">
-                    <div class="flex items-center justify-between px-6 py-4 bg-slate-50 border-b border-slate-100">
-                        <h3 class="text-sm font-bold text-slate-800">Area V: Lesson Planning</h3>
-                        <span class="text-xs font-bold text-slate-400">
-                            <span x-text="areaTotal(25,27)"></span> / 15 pts
-                        </span>
-                    </div>
-                    <div class="divide-y divide-slate-50">
-                        @php
-                            $areaFiveCriteria = [
-                                25 => "Lesson plan is well-prepared, achievable and attainable.",
-                                26 => "The lesson plan is neat and readable.",
-                                27 => "There is congruence between objectives, subject matter, teaching procedures, and methods of evaluation used.",
-                            ];
-                        @endphp
-                        @foreach ($areaFiveCriteria as $num => $label)
-                            @include('supervisor.evaluations.partials.criterion-row', ['num' => $num, 'label' => $label, 'max' => 5])
-                        @endforeach
-                    </div>
-                </div>
-
-                {{-- ── Comments / Suggestions / Recommendations ── --}}
+                {{-- Comments --}}
                 <div class="bg-white rounded-2xl border border-slate-100 shadow-sm shadow-blue-50 p-6">
                     <label class="block text-sm font-bold text-slate-700 uppercase tracking-wide mb-3">
                         Comments / Suggestions / Recommendations
@@ -252,39 +148,24 @@
                               placeholder="Write your comments, suggestions, or recommendations here..."
                               class="w-full px-3 py-2.5 rounded-lg border border-slate-200 text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-400 focus:border-blue-400">{{ old('comments') }}</textarea>
                 </div>
-
             </div>
 
-            {{-- ══ RIGHT / SUMMARY COLUMN ══ --}}
+            {{-- ══ RIGHT ══ --}}
             <div class="lg:col-span-1">
                 <div class="sticky top-24 space-y-6">
 
-                    {{-- ── Score Summary ── --}}
                     <div class="bg-white rounded-2xl border border-slate-100 shadow-sm shadow-blue-50 overflow-hidden">
                         <div class="px-6 py-4 bg-slate-50 border-b border-slate-100">
                             <h3 class="text-sm font-bold text-slate-800">To Be Accomplished by the Evaluator</h3>
                         </div>
                         <div class="p-6 space-y-3">
-                            <div class="flex items-center justify-between text-sm">
-                                <span class="text-slate-500">I. Communication Skills</span>
-                                <span class="font-semibold text-slate-800" x-text="areaTotal(1,5) + ' / 25'"></span>
-                            </div>
-                            <div class="flex items-center justify-between text-sm">
-                                <span class="text-slate-500">II. Knowledge of Subject Matter</span>
-                                <span class="font-semibold text-slate-800" x-text="areaTotal(6,9) + ' / 20'"></span>
-                            </div>
-                            <div class="flex items-center justify-between text-sm">
-                                <span class="text-slate-500">III. Teaching Methods &amp; Classroom Mgmt.</span>
-                                <span class="font-semibold text-slate-800" x-text="areaTotal(10,19) + ' / 30'"></span>
-                            </div>
-                            <div class="flex items-center justify-between text-sm">
-                                <span class="text-slate-500">IV. Personality and Poise</span>
-                                <span class="font-semibold text-slate-800" x-text="areaTotal(20,24) + ' / 10'"></span>
-                            </div>
-                            <div class="flex items-center justify-between text-sm">
-                                <span class="text-slate-500">V. Lesson Planning</span>
-                                <span class="font-semibold text-slate-800" x-text="areaTotal(25,27) + ' / 15'"></span>
-                            </div>
+                            @foreach ($areas as $area)
+                                <div class="flex items-center justify-between text-sm">
+                                    <span class="text-slate-500">{{ $area['short'] }}</span>
+                                    <span class="font-semibold text-slate-800"
+                                          x-text="areaTotal({{ $area['start'] }}, {{ $area['end'] }}) + ' / {{ $area['points'] }}'"></span>
+                                </div>
+                            @endforeach
 
                             <div class="pt-3 mt-1 border-t border-slate-100 flex items-center justify-between">
                                 <span class="text-sm font-bold text-slate-700">Total Score</span>
@@ -294,13 +175,15 @@
                             <div class="flex items-center justify-between pt-1">
                                 <span class="text-xs text-slate-400">Descriptive Equivalent</span>
                                 <span class="px-2.5 py-1 rounded-full text-[11px] font-bold"
-                                      :class="descriptiveClass()"
-                                      x-text="descriptiveEquivalent()"></span>
+                                      :class="descriptiveClass()" x-text="descriptiveEquivalent()"></span>
                             </div>
+
+                            <p class="text-[11px] text-slate-400 pt-1">
+                                This is only your score. The final grade and Passed / Failed are computed when you confirm, together with the other evaluators' grades.
+                            </p>
                         </div>
                     </div>
 
-                    {{-- ── Grade Equivalent Reference ── --}}
                     <div class="bg-white rounded-2xl border border-slate-100 shadow-sm shadow-blue-50 overflow-hidden">
                         <div class="px-6 py-4 bg-slate-50 border-b border-slate-100">
                             <h3 class="text-xs font-bold text-slate-500 uppercase tracking-wide">Grade Equivalent</h3>
@@ -316,98 +199,83 @@
                         </table>
                     </div>
 
-                    {{-- ── Submit ── --}}
                     <div class="bg-white rounded-2xl border border-slate-100 shadow-sm shadow-blue-50 p-6 space-y-3">
                         <button type="submit"
                                 class="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-sm font-bold text-white bg-blue-600 hover:bg-blue-700 transition-colors shadow shadow-blue-200">
-                            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="w-4 h-4"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg>
-                            Submit Evaluation
+                            Save Evaluation
                         </button>
                         <a href="{{ route('supervisor.evaluations.index') }}"
                            class="w-full inline-flex items-center justify-center px-4 py-2.5 rounded-xl text-sm font-semibold text-slate-500 border border-slate-200 hover:bg-slate-50 transition-colors">
                             Cancel
                         </a>
                         <p class="text-[11px] text-slate-400 text-center pt-1">
-                            All 27 criteria are required. Scores are validated against each area's maximum on submission.
+                            All 27 criteria are required. Saving creates a draft. It is locked only after you confirm it.
                         </p>
                     </div>
 
                 </div>
             </div>
-
         </div>
     </form>
 </main>
 
 <script>
-    function evaluationForm({ areaCaps }) {
-    return {
-        scores: {},
-        areaCaps: areaCaps,
-        showIncompleteWarning: false,
+    function evaluationForm() {
+        return {
+            scores: {},
+            showIncompleteWarning: false,
 
-        init() {
-            for (let i = 1; i <= 27; i++) {
-                this.scores[i] = '';   // truly empty, not 0
-            }
-        },
+            init() {
+                for (let i = 1; i <= 27; i++) this.scores[i] = '';
+            },
 
-        areaTotal(start, end) {
-            let total = 0;
-            for (let i = start; i <= end; i++) {
-                total += Number(this.scores[i]) || 0;
-            }
-            return Math.round(total * 100) / 100;
-        },
+            areaTotal(start, end) {
+                let total = 0;
+                for (let i = start; i <= end; i++) total += Number(this.scores[i]) || 0;
+                return Math.round(total * 100) / 100;
+            },
 
-        grandTotal() {
-            let total = 0;
-            for (let i = 1; i <= 27; i++) {
-                total += Number(this.scores[i]) || 0;
-            }
-            return Math.round(total * 100) / 100;
-        },
+            grandTotal() {
+                return this.areaTotal(1, 27);
+            },
 
-        incompleteCriteria() {
-            const missing = [];
-            for (let i = 1; i <= 27; i++) {
-                if (this.scores[i] === '' || this.scores[i] === null || Number.isNaN(Number(this.scores[i]))) {
-                    missing.push(i);
+            incompleteCriteria() {
+                const missing = [];
+                for (let i = 1; i <= 27; i++) {
+                    if (this.scores[i] === '' || this.scores[i] === null || Number.isNaN(Number(this.scores[i]))) missing.push(i);
                 }
-            }
-            return missing;
-        },
+                return missing;
+            },
 
-        descriptiveEquivalent() {
-            const t = this.grandTotal();
-            if (t >= 96) return 'Excellent';
-            if (t >= 90) return 'Very Satisfactory';
-            if (t >= 82) return 'Satisfactory';
-            if (t >= 75) return 'Needs Improvement';
-            return 'Poor';
-        },
+            descriptiveEquivalent() {
+                const t = this.grandTotal();
+                if (t >= 96) return 'Excellent';
+                if (t >= 90) return 'Very Satisfactory';
+                if (t >= 82) return 'Satisfactory';
+                if (t >= 75) return 'Needs Improvement';
+                return 'Poor';
+            },
 
-        descriptiveClass() {
-            const t = this.grandTotal();
-            if (t >= 96) return 'bg-emerald-50 text-emerald-700';
-            if (t >= 90) return 'bg-blue-50 text-blue-700';
-            if (t >= 82) return 'bg-indigo-50 text-indigo-700';
-            if (t >= 75) return 'bg-amber-50 text-amber-700';
-            return 'bg-rose-50 text-rose-700';
-        },
+            descriptiveClass() {
+                const t = this.grandTotal();
+                if (t >= 96) return 'bg-emerald-50 text-emerald-700';
+                if (t >= 90) return 'bg-blue-50 text-blue-700';
+                if (t >= 82) return 'bg-indigo-50 text-indigo-700';
+                if (t >= 75) return 'bg-amber-50 text-amber-700';
+                return 'bg-rose-50 text-rose-700';
+            },
 
-        onSubmit(e) {
-            const missing = this.incompleteCriteria();
-            if (missing.length > 0) {
-                e.preventDefault();
-                this.showIncompleteWarning = true;
-                window.scrollTo({ top: 0, behavior: 'smooth' });
-            } else {
-                this.showIncompleteWarning = false;
+            onSubmit(e) {
+                if (this.incompleteCriteria().length > 0) {
+                    e.preventDefault();
+                    this.showIncompleteWarning = true;
+                    window.scrollTo({ top: 0, behavior: 'smooth' });
+                } else {
+                    this.showIncompleteWarning = false;
+                }
             }
         }
     }
-}
 </script>
 
 </body>

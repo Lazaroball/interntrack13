@@ -3,7 +3,6 @@
 namespace App\Http\Controllers\Student;
 
 use App\Http\Controllers\Controller;
-use App\Models\Deployment;
 use App\Models\Student;
 use Illuminate\Contracts\View\View;
 use Illuminate\Support\Facades\Auth;
@@ -21,8 +20,6 @@ class StudentDashboardController extends Controller
         $student = Student::with([
             'user',
             'preferredPartnerSchool',
-            'currentDeployment.partnerSchool',
-            'currentDeployment.supervisor',
         ])->where('user_id', Auth::id())->first();
 
         abort_unless($student !== null, 403, 'No student profile found for this account.');
@@ -37,35 +34,47 @@ class StudentDashboardController extends Controller
             $this->internshipRequiredHours
         );
 
-        $currentDeployment = $student->currentDeployment;
-
-        $deploymentInfo = $currentDeployment ? [
-            'id'              => $currentDeployment->id,
-            'status'          => $currentDeployment->status,
-            'program'         => $currentDeployment->program,
-            'school_year'     => $currentDeployment->school_year,
-            'semester'        => $currentDeployment->semester,
-            'deployment_date' => $currentDeployment->deployment_date,
-            'completed_at'    => $currentDeployment->completed_at,
-            'remarks'         => $currentDeployment->remarks,
-            'is_approved'     => $currentDeployment->is_approved,
-            'partner_school'  => $currentDeployment->partnerSchool->school_name ?? null,
-            'supervisor_name' => $currentDeployment->supervisor->full_name ?? null,
-        ] : null;
-
-        $preferredPartnerSchool = $student->preferredPartnerSchool;
-
-        // Field Study eligibility follows the coordinator acceptance workflow.
-        $isFieldStudyEligible = $student->field_study_status === 'accepted';
-
-        // Latest non-cancelled request. "Pending" until a supervisor is assigned.
-        $latestDeploymentRequest = Deployment::where('student_id', $student->id)
+        /*
+        |----------------------------------------------------------------------
+        | Deployment (this student's stage only)
+        |----------------------------------------------------------------------
+        | A school the student only selected is PENDING.
+        | It becomes DEPLOYED only after the coordinator approves it and sets
+        | the deployment date (same rule as the Requirements page).
+        */
+        $deployment = $student->deployments()
+            ->with(['partnerSchool', 'supervisor'])
+            ->where('program', $student->active_stage)
             ->where('status', '!=', 'cancelled')
+            ->whereNull('completed_at')
             ->latest('id')
             ->first();
 
-        $isDeploymentPending = $latestDeploymentRequest
-            && is_null($latestDeploymentRequest->supervisor_id);
+        $isDeployed = $deployment !== null
+            && (bool) $deployment->is_approved
+            && $deployment->deployment_date !== null;
+
+        $isDeploymentPending = $deployment !== null && ! $isDeployed;
+
+        $deploymentInfo = $deployment ? [
+            'id'              => $deployment->id,
+            'status'          => $isDeployed ? $deployment->status : 'pending',
+            'program'         => $deployment->program,
+            'school_year'     => $deployment->school_year,
+            'semester'        => $deployment->semester,
+            'deployment_date' => $deployment->deployment_date,
+            'completed_at'    => $deployment->completed_at,
+            'remarks'         => $deployment->remarks,
+            'is_approved'     => $deployment->is_approved,
+            'partner_school'  => $deployment->partnerSchool->school_name ?? null,
+            'supervisor_name' => $deployment->supervisor->full_name ?? null,
+        ] : null;
+
+        // The school the student picked (pending or approved) comes first.
+        $preferredPartnerSchool = $deployment?->partnerSchool ?? $student->preferredPartnerSchool;
+
+        // Field Study eligibility follows the coordinator acceptance workflow.
+        $isFieldStudyEligible = $student->field_study_status === 'accepted';
 
         return view('student.dashboard', [
             'student' => $student,
@@ -93,8 +102,8 @@ class StudentDashboardController extends Controller
 
             'isEligible'             => $isFieldStudyEligible,
             'isDeploymentPending'    => $isDeploymentPending,
-            'isDeployed'             => $student->is_deployed,
-            'currentDeployment'      => $deploymentInfo,
+            'isDeployed'             => $isDeployed,
+            'currentDeployment'      => $isDeployed ? $deploymentInfo : null,
             'preferredPartnerSchool' => $preferredPartnerSchool,
         ]);
     }

@@ -11,9 +11,8 @@ use Illuminate\Database\Eloquent\SoftDeletes;
  * @property string $school_name
  * @property int|null $max_slots
  * @property string $school_type
- * @property string|null $other_school_type
  * @property string|null $address
- * @property string|null $contact_person
+ * @property string|null $principal_name
  * @property string|null $contact_number
  * @property string|null $email
  * @property string|null $moa_file
@@ -24,24 +23,22 @@ use Illuminate\Database\Eloquent\SoftDeletes;
  * @property string|null $latitude
  * @property string|null $longitude
  * @property int|null $radius_meters
- * @property bool $accepting_interns
- * @property string|null $remarks
  * @property-read int $occupied_slots
  * @property-read int $remaining_slots
  * @property-read string $moa_status_display
- * @property-read string $acceptance_status
  */
 class PartnerSchool extends Model
 {
     use HasFactory, SoftDeletes;
+    /** The only school types the coordinator can choose. */
+public const TYPES = ['Private School', 'Elementary School', 'Secondary School'];
 
     protected $fillable = [
         'school_name',
         'max_slots',
         'school_type',
-        'other_school_type',
         'address',
-        'contact_person',
+        'principal_name',
         'contact_number',
         'email',
         'moa_file',
@@ -52,29 +49,26 @@ class PartnerSchool extends Model
         'latitude',
         'longitude',
         'radius_meters',
-        'accepting_interns',
-        'remarks',
     ];
 
     protected $casts = [
-        'accepting_interns' => 'boolean',
-        'available_slots'   => 'integer',
-        'max_slots'         => 'integer',
-        'latitude'          => 'decimal:8',
-        'longitude'         => 'decimal:8',
-        'moa_started_at'    => 'date',
-        'moa_expires_at'    => 'date',
+        'available_slots' => 'integer',
+        'max_slots'       => 'integer',
+        'radius_meters'   => 'integer',
+        'latitude'        => 'decimal:8',
+        'longitude'       => 'decimal:8',
+        'moa_started_at'  => 'date',
+        'moa_expires_at'  => 'date',
     ];
 
     /**
      * Computed attributes that must be present in array/JSON output
-     * (required by the Blade's Alpine.js data via @json($partnerSchools)).
+     * (the index page reads them through @json($partnerSchools)).
      */
     protected $appends = [
         'occupied_slots',
         'remaining_slots',
         'moa_status_display',
-        'acceptance_status',
     ];
 
     /*
@@ -88,6 +82,16 @@ class PartnerSchool extends Model
         return $this->hasMany(Deployment::class);
     }
 
+    /** The one Cooperating Teacher of this school (if an account exists). */
+    public function cooperatingTeacher()
+    {
+        return $this->hasOne(CooperatingTeacher::class);
+    }
+        /** Reports (CT and head) tied to this school. */
+   public function reports()
+{
+    return $this->hasMany(HeadUnavailabilityReport::class, 'partner_school_id');
+}
     /*
     |--------------------------------------------------------------------------
     | Slot Management
@@ -105,10 +109,6 @@ class PartnerSchool extends Model
             ->count();
     }
 
-    /**
-     * Remaining slots are always derived from available_slots,
-     * never from max_slots (legacy/unused field).
-     */
     public function getRemainingSlotsAttribute(): int
     {
         $remaining = ($this->available_slots ?? 0) - $this->occupied_slots;
@@ -123,61 +123,28 @@ class PartnerSchool extends Model
 
     /*
     |--------------------------------------------------------------------------
-    | Acceptance Status (UI state)
-    |--------------------------------------------------------------------------
-    |
-    | full        -> zero remaining slots (always takes priority)
-    | accepting   -> remaining slots > 0 and coordinator has not disabled intake
-    | closed      -> remaining slots > 0 but coordinator manually disabled intake
-    |
-    */
-
-    public function getAcceptanceStatusAttribute(): string
-    {
-        if ($this->isFull()) {
-            return 'full';
-        }
-
-        return $this->accepting_interns ? 'accepting' : 'closed';
-    }
-
-    /*
-    |--------------------------------------------------------------------------
     | MOA Management
     |--------------------------------------------------------------------------
     */
 
-    /**
-     * Determine whether the MOA has expired.
-     *
-     * An MOA with no expiration date is considered invalid/expired
-     * because the system cannot verify that it is currently valid.
-     */
+    /** An MOA with no expiration date cannot be verified, so it counts as expired. */
     public function isMoaExpired(): bool
     {
-        if (!$this->moa_expires_at) {
+        if (! $this->moa_expires_at) {
             return true;
         }
 
         return $this->moa_expires_at->isPast();
     }
 
-    /**
-     * Determine whether the partner school's MOA is currently valid.
-     *
-     * A valid MOA must:
-     * - Have active status
-     * - Have a start date
-     * - Have an expiration date
-     * - Not have expired
-     */
+    /** Active status, both dates set, already started and not expired. */
     public function hasValidMoa(): bool
     {
         if ($this->moa_status !== 'active') {
             return false;
         }
 
-        if (!$this->moa_started_at || !$this->moa_expires_at) {
+        if (! $this->moa_started_at || ! $this->moa_expires_at) {
             return false;
         }
 
@@ -188,20 +155,10 @@ class PartnerSchool extends Model
         return $this->moa_expires_at->isFuture();
     }
 
-    /**
-     * Human/UI-facing MOA status, derived from the stored moa_status
-     * plus the actual dates. The raw moa_status column only ever
-     * stores 'active' or 'inactive' — this accessor turns that into
-     * the three states the UI needs to show:
-     *
-     * active           -> MOA on file, currently valid
-     * expired          -> MOA on file, but expiry date has passed
-     *                     (or no expiry date recorded, per isMoaExpired())
-     * renewal_needed   -> no active MOA on file at all
-     */
+    /** active | expired | renewal_needed */
     public function getMoaStatusDisplayAttribute(): string
     {
-        if ($this->moa_status !== 'active' || !$this->moa_started_at) {
+        if ($this->moa_status !== 'active' || ! $this->moa_started_at) {
             return 'renewal_needed';
         }
 
@@ -212,18 +169,9 @@ class PartnerSchool extends Model
         return 'active';
     }
 
-    /**
-     * Determine whether this school can accept new interns.
-     *
-     * A school must:
-     * - Be accepting interns
-     * - Have a valid MOA
-     * - Have available slots
-     */
+    /** A school can take new interns when its MOA is valid and it has free slots. */
     public function canAcceptNewInterns(): bool
     {
-        return $this->accepting_interns
-            && $this->hasValidMoa()
-            && !$this->isFull();
+        return $this->hasValidMoa() && ! $this->isFull();
     }
 }

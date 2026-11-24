@@ -7,7 +7,6 @@ use App\Models\DailyLog;
 use App\Models\FieldStudyRequest;
 use App\Models\Requirement;
 use App\Models\Student;
-use Illuminate\Contracts\View\View;
 use Illuminate\Support\Facades\Auth;
 
 class FieldStudyController extends Controller
@@ -16,12 +15,19 @@ class FieldStudyController extends Controller
 
     /**
      * GET /student/field-study
+     *
+     * Field Study and Internship never show together: a student on the
+     * Internship track is sent to the Internship overview.
      */
-    public function index(): View
+    public function index()
     {
         $student = Student::where('user_id', Auth::id())->first();
 
         abort_unless($student !== null, 403, 'No student profile found for this account.');
+
+        if ($student->is_internship_unlocked) {
+            return redirect()->route('student.internship');
+        }
 
         // ── Hour progress ──
         $completedHours  = $student->field_study_hours ?? 0;
@@ -98,6 +104,8 @@ class FieldStudyController extends Controller
                 'progress_percent' => $progressPercent,
             ],
 
+            'schoolForm' => $student->fieldStudySchoolGrade,
+
             'deploymentInfo' => $deploymentInfo,
 
             'requirementsSummary' => $requirementsSummary,
@@ -149,16 +157,7 @@ class FieldStudyController extends Controller
             return [
                 'state'           => 'rejected',
                 'title'           => 'Clearance request rejected',
-                'body'            => 'Your last clearance request was rejected. Check with your supervisor or coordinator, then request again.',
-                'requested_hours' => $request->requested_hours,
-            ];
-        }
-
-        if (! $request->supervisor_approval) {
-            return [
-                'state'           => 'waiting_supervisor',
-                'title'           => 'Waiting for your supervisor',
-                'body'            => 'Your clearance request was sent. Your supervisor has to approve it first.',
+                'body'            => 'Your last clearance request was rejected. Check with your coordinator, then request again.',
                 'requested_hours' => $request->requested_hours,
             ];
         }

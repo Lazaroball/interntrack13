@@ -42,7 +42,7 @@
     <div>
         <p class="text-[11px] font-bold tracking-[0.2em] uppercase text-blue-500 mb-0.5">Coordinator</p>
         <h1 class="text-2xl font-extrabold text-slate-800 leading-tight">Field Study Completion Requests</h1>
-        <p class="text-sm text-slate-400 mt-0.5">Requests awaiting your approval — supervisor has already reviewed these.</p>
+        <p class="text-sm text-slate-400 mt-0.5">Pending Field Study completion requests. You give the final approval.</p>
     </div>
 
     @if (session('success'))
@@ -66,7 +66,6 @@
                         <th class="text-left px-4 py-3 text-[10px] font-bold uppercase tracking-widest text-slate-400">Student No.</th>
                         <th class="text-left px-4 py-3 text-[10px] font-bold uppercase tracking-widest text-slate-400">Requested Hours</th>
                         <th class="text-left px-4 py-3 text-[10px] font-bold uppercase tracking-widest text-slate-400">Request Date</th>
-                        <th class="text-left px-4 py-3 text-[10px] font-bold uppercase tracking-widest text-slate-400">Supervisor Approval</th>
                         <th class="text-left px-4 py-3 text-[10px] font-bold uppercase tracking-widest text-slate-400">Coordinator Approval</th>
                         <th class="text-left px-4 py-3 text-[10px] font-bold uppercase tracking-widest text-slate-400">Status</th>
                         <th class="text-right px-4 py-3 text-[10px] font-bold uppercase tracking-widest text-slate-400">Actions</th>
@@ -86,12 +85,6 @@
                             </td>
                             <td class="px-4 py-3 text-slate-600 whitespace-nowrap">
                                 {{ $fieldStudyRequest->created_at?->format('M d, Y') }}
-                            </td>
-                            <td class="px-4 py-3">
-                                <span class="inline-flex items-center px-2.5 py-1 rounded-full text-xs font-semibold ring-1
-                                    {{ $fieldStudyRequest->supervisor_approval ? 'bg-emerald-50 text-emerald-700 ring-emerald-200' : 'bg-slate-100 text-slate-500 ring-slate-200' }}">
-                                    {{ $fieldStudyRequest->supervisor_approval ? 'Approved' : 'Pending' }}
-                                </span>
                             </td>
                             <td class="px-4 py-3">
                                 <span class="inline-flex items-center px-2.5 py-1 rounded-full text-xs font-semibold ring-1
@@ -138,8 +131,8 @@
                         </tr>
                     @empty
                         <tr>
-                            <td colspan="8" class="px-4 py-8 text-center text-sm text-slate-400 italic">
-                                No Field Study completion requests awaiting Coordinator approval.
+                            <td colspan="7" class="px-4 py-8 text-center text-sm text-slate-400 italic">
+                                No pending Field Study completion requests.
                             </td>
                         </tr>
                     @endforelse

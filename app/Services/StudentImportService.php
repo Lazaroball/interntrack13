@@ -2,243 +2,261 @@
 
 namespace App\Services;
 
-use App\Mail\StudentAccountCredentials;
 use App\Models\Import;
 use App\Models\Student;
 use App\Models\User;
+use App\Support\StudentCredentials;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Log;
-use Illuminate\Support\Facades\Mail;
-use PhpOffice\PhpSpreadsheet\IOFactory;
+use Illuminate\Support\Str;
+use RuntimeException;
+use Throwable;
 
+/**
+ * Student master list import (Coordinator and Program Head share this).
+ *
+ * preview() = dry run: same rules, nothing is saved. import() = the real thing.
+ *
+ * Year 3 = Field Study, Year 4 = Internship.
+ * Login: username = Student Id, password = LASTNAME + last 4 digits (letters/digits only, uppercase).
+ * No email is sent. The student adds email, mobile and block after the first login.
+ */
 class StudentImportService
 {
-    /**
-     * Import students from an uploaded Excel/CSV master list.
-     *
-     * Expected columns (header row required, order does not matter):
-     * Student Number | Full Name | Email | Mobile Number | Program | Year Level | Program Type | Block (optional)
-     */
+    /** archive_reason written when Field Study is completed (the auto-archive step must use this value). */
+    public const ARCHIVE_FS_DONE = 'fs_completed';
+
+    private ExcelMappingService $mapper;
+
+    public function __construct(?ExcelMappingService $mapper = null)
+    {
+        $this->mapper = $mapper ?? new ExcelMappingService();
+    }
+
+    /** @throws RuntimeException */
+    public function preview(string $filePath, ?array $allowedCourses = null): array
+    {
+        return $this->run($filePath, null, null, $allowedCourses, true);
+    }
+
+    /** @throws RuntimeException */
     public function import(
         string $filePath,
         int $importedById,
-        array $mapping,
-        ?string $originalFileName = null
+        ?string $originalFileName = null,
+        ?array $allowedCourses = null
     ): array {
-        $spreadsheet = IOFactory::load($filePath);
-        $sheet = $spreadsheet->getActiveSheet();
-        $rows = $sheet->toArray(null, true, true, false);
+        return $this->run($filePath, $importedById, $originalFileName, $allowedCourses, false);
+    }
 
-        // First row is the header
-        array_shift($rows);
+    private function run(string $filePath, ?int $userId, ?string $name, ?array $allowedCourses, bool $dry): array
+    {
+        ['headers' => $headers, 'cols' => $cols, 'rows' => $rows] = $this->mapper->load($filePath);
 
-        $successCount   = 0;
-        $failedCount    = 0;
-        $duplicateCount = 0;
-        $archivedCount  = 0;
-        $totalCount     = 0;
+        $allowed = $allowedCourses === null
+            ? null
+            : array_map(fn ($c) => strtoupper(trim((string) $c)), $allowedCourses);
 
-        foreach ($rows as $row) {
-            // Skip fully blank rows
-            if (
-                collect($row)
-                    ->filter(fn ($v) => trim((string) $v) !== '')
-                    ->isEmpty()
-            ) {
+        $r = [
+            'total' => 0, 'success' => 0, 'moved' => 0, 'restored' => 0,
+            'duplicate' => 0, 'held' => 0, 'archived' => 0, 'failed' => 0,
+            'errors' => [], 'rows' => [],
+        ];
+
+        if ($dry) {
+            $r['detected'] = $this->mapper->describe($cols, $headers);
+        }
+
+        $seen = [];
+
+        foreach ($rows as $i => $row) {
+            $line = $i + 2; // row 1 is the header
+            $d    = $this->mapper->parseRow($row, $cols);
+
+            if ($d === null) {
                 continue;
             }
 
-            $totalCount++;
+            $r['total']++;
 
-            $studentNumber = trim((string) ($row[$mapping['student_number']] ?? ''));
-            $fullName      = trim((string) ($row[$mapping['full_name']] ?? ''));
-            $email         = trim((string) ($row[$mapping['email']] ?? ''));
-            $mobileNumber  = $this->normalizeMobile((string) ($row[$mapping['mobile_number']] ?? ''));
-            $program       = trim((string) ($row[$mapping['program']] ?? ''));
-            $yearLevel     = trim((string) ($row[$mapping['year_level']] ?? ''));
-            $programType   = trim((string) ($row[$mapping['program_type']] ?? ''));
-
-            // Block is optional: only read it if the column was mapped
-            $block = null;
-            if (isset($mapping['block']) && $mapping['block'] !== '') {
-                $block = strtoupper(trim((string) ($row[$mapping['block']] ?? '')));
-                $block = $block !== '' ? $block : null;
+            if ($problem = $this->mapper->problem($d, $allowed)) {
+                [$outcome, $message] = ['failed', $problem];
+            } else {
+                try {
+                    [$outcome, $message] = $this->handle($d, $dry);
+                } catch (Throwable $e) {
+                    Log::error("StudentImport: row {$line} ({$d['id']}) failed: {$e->getMessage()}");
+                    [$outcome, $message] = ['failed', 'Could not save this row (see the log).'];
+                }
             }
 
-            // Normalize so filters/grouping don't split BSED / BSEd / bsed
-            $program     = strtoupper($program);
-            $programType = ucwords(strtolower($programType)); // "field study" -> "Field Study"
-
-            if ($studentNumber === '' || $fullName === '' || $email === '') {
-                $failedCount++;
-                continue;
+            // The preview does not write, so it must notice the same Student Id twice in one file.
+            if ($dry && in_array($outcome, ['success', 'moved', 'restored'], true)) {
+                if (isset($seen[$d['id']])) {
+                    [$outcome, $message] = ['duplicate', 'Same Student Id appears earlier in this file.'];
+                }
+                $seen[$d['id']] = true;
             }
 
-            // Archived record (same student number or email): never recreate or overwrite it.
-            // The admin must restore it from Student Records instead.
-            $archivedMatch = Student::onlyArchived()
-                ->where(function ($q) use ($studentNumber, $email) {
-                    $q->where('student_number', $studentNumber)
-                        ->orWhere('email', $email)
-                        ->orWhereHas('user', fn ($u) => $u->where('email', $email));
-                })
-                ->exists();
+            $r[$outcome]++;
 
-            if ($archivedMatch) {
-                $archivedCount++;
-                continue;
+            if ($message && count($r['errors']) < 100) {
+                $r['errors'][] = ['line' => $line, 'id' => $d['id'] ?: '—', 'reason' => $message];
             }
 
-            // Existing student: skip, but backfill block if it is currently empty
-            $existing = Student::where('student_number', $studentNumber)->first();
+            if ($dry) {
+                $r['rows'][] = [
+                    'line'    => $line,
+                    'id'      => $d['id'],
+                    'name'    => trim($d['last'] . ', ' . $d['first'] . ($d['mi'] !== '' ? ' ' . $d['mi'] : '')),
+                    'course'  => $d['course'],
+                    'year'    => $d['year'],
+                    'outcome' => $outcome,
+                    'message' => $message,
+                ];
+            }
+        }
 
-            if ($existing) {
-                if ($block && blank($existing->block)) {
-                    $existing->update(['block' => $block]);
+        if (! $dry) {
+            Import::create([
+                'file_name'          => $name ?? basename($filePath),
+                'imported_by'        => $userId,
+                'total_records'      => $r['total'],
+                'successful_records' => $r['success'] + $r['moved'] + $r['restored'],
+                'failed_records'     => $r['failed'],
+                'duplicate_records'  => $r['duplicate'] + $r['held'] + $r['archived'],
+            ]);
+        }
+
+        return $r;
+    }
+
+    /** @return array{0:string,1:?string} [outcome, message] */
+    private function handle(array $d, bool $dry): array
+    {
+        // 1. Archived record with the same Student Id (it can never be created twice).
+        $archived = Student::onlyArchived()->with('user')->where('student_number', $d['id'])->first();
+
+        if ($archived) {
+            // Finished Field Study (auto-archived) and now Year 4: bring the SAME account back for Internship.
+            if ($archived->archive_reason === self::ARCHIVE_FS_DONE && $d['year'] === 4) {
+                if (! $dry) {
+                    DB::transaction(function () use ($archived, $d) {
+                        $this->applyInternship($archived, $d, [
+                            'archived_at' => null, 'archived_by' => null, 'archive_reason' => null,
+                            'archive_remarks' => null, 'archive_batch' => null, 'user_status_before_archive' => null,
+                        ]);
+                        $archived->user?->update(['status' => true]);
+                    });
                 }
 
-                $duplicateCount++;
-                continue;
+                return ['restored', 'Finished Field Study. The account is reactivated for Internship.'];
             }
 
-            [$firstName, $middleName, $lastName] = $this->parseFullName($fullName);
-            $password = $this->generatePassword($lastName, $studentNumber);
+            return ['archived', 'This record is archived. Ask the admin to restore it.'];
+        }
 
-            // Students imported as "Internship" skip the Field Study stage, so
-            // their Internship is unlocked for initial requirements review.
-            // Everyone else stays locked until Field Study is completed.
-            $internshipStatus = $programType === 'Internship'
+        // 2. Existing active student.
+        $existing = Student::where('student_number', $d['id'])->first();
+
+        if ($existing) {
+            if ($d['year'] !== 4 || $existing->is_internship_track || $existing->internship_completed_at !== null) {
+                return ['duplicate', null];
+            }
+
+            // Still working in Field Study: a Year 4 row does not pull them out of it.
+            if ($existing->field_study_completed_at === null) {
+                return ['held', 'Still in Field Study, so not moved to Internship.'];
+            }
+
+            if (! $dry) {
+                $this->applyInternship($existing, $d);
+            }
+
+            return ['moved', 'Finished Field Study. Moved to Internship.'];
+        }
+
+        // 3. New student.
+        return $this->create($d, $dry);
+    }
+
+    private function create(array $d, bool $dry): array
+    {
+        $password = StudentCredentials::defaultPassword($d['last'], $d['id']);
+
+        if ($password === null) {
+            return ['failed', 'Student Id needs at least 4 digits and the last name needs letters.'];
+        }
+
+        if ($dry) {
+            return ['success', null];
+        }
+
+        $first = Str::title($d['first']);
+        $last  = Str::title($d['last']);
+        $mi    = mb_strlen($d['mi']) <= 1 ? Str::upper($d['mi']) : Str::title($d['mi']);
+        $mi    = $mi !== '' ? $mi : null;
+
+        DB::transaction(function () use ($d, $password, $first, $last, $mi) {
+            $user = User::create([
+                'name'                 => trim("{$first} {$last}"),
+                'first_name'           => $first,
+                'middle_name'          => $mi,
+                'last_name'            => $last,
+                'email'                => null,          // the student adds it after the first login
+                'username'             => $d['id'],
+                'password'             => Hash::make($password),
+                'role'                 => 'student',
+                'status'               => true,
+                'mobile_number'        => null,
+                'must_change_password' => true,   // forces a new password at the first login
+            ]);
+
+            Student::create([
+                'user_id'             => $user->id,
+                'student_number'      => $d['id'],
+                'reference_number'    => $d['id'],
+                'first_name'          => $first,
+                'middle_name'         => $mi,
+                'last_name'           => $last,
+                'gender'              => $d['sex'],
+                'program'             => $d['course'],
+                'course_code'         => $d['course'],
+                'program_type'        => $d['type'],
+                'year_level'          => $d['year'],
+                'block'               => null,           // filled by the student after the first login
+                'field_study_hours'   => 0,
+                'internship_hours'    => 0,
+                'is_eligible'         => false,
+                'internship_status'   => $d['type'] === 'Internship' ? 'pending_review' : 'locked',
+                'status'              => 'inactive',
+                'is_imported'         => true,
+                'is_late_enrollee'    => false,
+                'registration_status' => 'accepted',
+            ]);
+        });
+
+        return ['success', null];
+    }
+
+    /** Put an existing student on the Internship track and ask them to fill their profile again. */
+       /** Put an existing student on the Internship track and ask them to fill their profile again. */
+    private function applyInternship(Student $s, array $d, array $extra = []): void
+    {
+        $s->forceFill($extra + [
+            'program'              => $d['course'],
+            'course_code'          => $d['course'],
+            'program_type'         => 'Internship',
+            'year_level'           => 4,
+            'internship_status'    => in_array($s->internship_status, [null, '', 'locked'], true)
                 ? 'pending_review'
-                : 'locked';
-
-            try {
-                DB::transaction(function () use (
-                    $studentNumber, $firstName, $middleName, $lastName,
-                    $email, $mobileNumber, $program, $programType, $yearLevel,
-                    $block, $password, $internshipStatus
-                ) {
-                    $user = User::create([
-                        'name'                 => trim("{$firstName} {$lastName}"),
-                        'first_name'           => $firstName,
-                        'middle_name'          => $middleName,
-                        'last_name'            => $lastName,
-                        'email'                => $email,
-                        'password'             => Hash::make($password),
-                        'role'                 => 'student',
-                        'status'               => true,
-                        'mobile_number'        => $mobileNumber,
-                        'must_change_password' => false,
-                    ]);
-
-                    $student = Student::create([
-                        'user_id'             => $user->id,
-                        'student_number'      => $studentNumber,
-                        'reference_number'    => $studentNumber,
-                        'email'               => $email,
-                        'mobile_number'       => $mobileNumber,
-                        'first_name'          => $firstName,
-                        'middle_name'         => $middleName,
-                        'last_name'           => $lastName,
-                        'program'             => $program,
-                        'program_type'        => $programType,
-                        'year_level'          => $yearLevel,
-                        'block'               => $block,
-                        'field_study_hours'   => 0,
-                        'internship_hours'    => 0,
-                        'is_eligible'         => false,
-                        'internship_status'   => $internshipStatus,
-                        'status'              => 'inactive',
-                        'is_imported'         => true,
-                        'is_late_enrollee'    => false,
-                        'registration_status' => 'accepted',
-                    ]);
-
-                    // Send credentials. A mail failure doesn't roll back account creation.
-                    try {
-                        Mail::to($email)->queue(new StudentAccountCredentials($student, $password));
-                    } catch (\Throwable $mailException) {
-                        Log::warning("StudentImport: failed to email credentials to {$email}: {$mailException->getMessage()}");
-                    }
-                });
-
-                $successCount++;
-            } catch (\Throwable $e) {
-                Log::error("StudentImport: failed to import row for student_number {$studentNumber}: {$e->getMessage()}");
-                $failedCount++;
-            }
-        }
-
-        Import::create([
-            'file_name'          => $originalFileName ?? basename($filePath),
-            'imported_by'        => $importedById,
-            'total_records'      => $totalCount,
-            'successful_records' => $successCount,
-            'failed_records'     => $failedCount,
-            'duplicate_records'  => $duplicateCount,
-        ]);
-
-        return [
-            'total'     => $totalCount,
-            'success'   => $successCount,
-            'failed'    => $failedCount,
-            'duplicate' => $duplicateCount,
-            'archived'  => $archivedCount,
-        ];
-    }
-
-    /**
-     * Parse "LASTNAME, FIRSTNAME MIDDLE" into [first, middle, last].
-     */
-    private function parseFullName(string $fullName): array
-    {
-        if (! str_contains($fullName, ',')) {
-            // Fallback: no comma, treat whole string as first name
-            return [ucwords(strtolower($fullName)), '', ''];
-        }
-
-        [$lastPart, $firstPart] = array_map('trim', explode(',', $fullName, 2));
-
-        $lastName = ucwords(strtolower($lastPart));
-
-        $firstTokens = preg_split('/\s+/', trim($firstPart));
-        $firstName   = ucwords(strtolower(array_shift($firstTokens) ?? ''));
-        $middleName  = ucwords(strtolower(implode(' ', $firstTokens)));
-
-        return [$firstName, $middleName, $lastName];
-    }
-
-    /**
-     * Restore the leading zero Excel drops from PH mobile numbers.
-     * 9176433012 -> 09176433012, +639176433012 -> 09176433012
-     */
-    private function normalizeMobile(string $mobile): string
-    {
-        $digits = preg_replace('/\D+/', '', $mobile);
-
-        if ($digits === '') {
-            return '';
-        }
-
-        if (strlen($digits) === 12 && str_starts_with($digits, '63')) {
-            return '0' . substr($digits, 2);
-        }
-
-        if (strlen($digits) === 10 && str_starts_with($digits, '9')) {
-            return '0' . $digits;
-        }
-
-        return $digits;
-    }
-
-    /**
-     * Password = uppercase last name + last 4 digits of student number.
-     * e.g. Costales / 20231168 -> COSTALES1168
-     */
-    private function generatePassword(string $lastName, string $studentNumber): string
-    {
-        $lastFour = substr($studentNumber, -4);
-
-        return strtoupper($lastName) . $lastFour;
+                : $s->internship_status,
+            'block'                => null,
+            'profile_completed_at' => null,
+            'terms_accepted_at'    => null,
+            'terms_version'        => null,
+            'status'               => 'inactive',
+        ])->save();
     }
 }

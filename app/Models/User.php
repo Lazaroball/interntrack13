@@ -9,6 +9,8 @@ use Illuminate\Notifications\Notifiable;
 use App\Models\Student;
 use App\Models\Supervisor;
 use App\Models\Coordinator;
+use App\Models\ProgramHead;
+use App\Models\CooperatingTeacher;
 
 class User extends Authenticatable
 {
@@ -35,7 +37,33 @@ class User extends Authenticatable
         return $this->hasOne(Coordinator::class);
     }
 
-        /*
+    public function programHead()
+    {
+        return $this->hasOne(ProgramHead::class);
+    }
+
+    public function cooperatingTeacher()
+    {
+        return $this->hasOne(CooperatingTeacher::class);
+    }
+
+    /*
+    |--------------------------------------------------------------------------
+    | Role Helper Methods
+    |--------------------------------------------------------------------------
+    */
+
+    public function isProgramHead(): bool
+    {
+        return $this->role === 'program_head';
+    }
+
+    public function isCooperatingTeacher(): bool
+    {
+        return $this->role === 'cooperating_teacher';
+    }
+
+    /*
     |--------------------------------------------------------------------------
     | Secretary Helper Methods
     |--------------------------------------------------------------------------
@@ -69,6 +97,7 @@ class User extends Authenticatable
         'first_name',
         'last_name',
         'middle_name',
+        'username',
         'email',
         'password',
         'role',

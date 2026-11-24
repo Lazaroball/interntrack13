@@ -2,25 +2,25 @@
 
 namespace App\Http\Controllers\Coordinator;
 
-use App\Http\Controllers\Controller;
-use App\Models\PartnerSchool;
 use App\Helpers\ActivityLogger;
-use Illuminate\Http\Request;
+use App\Http\Controllers\Controller;
+use App\Models\Deployment;
+use App\Models\FieldStudyFormSchedule;
+use App\Models\PartnerSchool;
 use Carbon\Carbon;
+use DomainException;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
+use Illuminate\Validation\Rule;
 
 class PartnerSchoolController extends Controller
 {
-    /**
-     * Display a listing of partner schools.
-     */
     public function index(Request $request)
     {
-        // Only deployed students occupy a slot. Pending applications
-        // no longer reserve a slot ahead of confirmed deployment.
+        // Only deployed students occupy a slot.
         $query = PartnerSchool::withCount([
-            'deployments as occupied_slots' => function ($q) {
-                $q->where('status', 'deployed');
-            }
+            'deployments as occupied_slots' => fn ($q) => $q->where('status', 'deployed'),
         ]);
 
         switch ($request->get('sort', 'newest')) {
@@ -41,237 +41,215 @@ class PartnerSchoolController extends Controller
 
         $totalPartnerSchools = $partnerSchools->count();
 
-    $acceptingSchoolsCount = $partnerSchools
-    ->filter(function ($school) {
-        return $school->canAcceptNewInterns();
-    })
-    ->count();
-
         $expiredMoaCount = $partnerSchools
-            ->filter(function ($school) {
-                return $school->moa_status_display === 'expired';
-            })
+            ->filter(fn ($school) => $school->moa_status_display === 'expired')
             ->count();
 
         $fullSlotsCount = $partnerSchools
-            ->filter(function ($school) {
-                return $school->isFull();
-            })
+            ->filter(fn ($school) => $school->isFull())
             ->count();
 
-        // Dynamically derive institutional type options from existing data.
-        $schoolTypes = PartnerSchool::query()
-            ->whereNotNull('school_type')
-            ->where('school_type', '!=', '')
-            ->distinct()
-            ->orderBy('school_type')
-            ->pluck('school_type');
+        $schoolTypes = collect(PartnerSchool::TYPES);
 
         return view('coordinator.partner-schools.index', compact(
             'partnerSchools',
             'totalPartnerSchools',
-            'acceptingSchoolsCount',
             'expiredMoaCount',
             'fullSlotsCount',
             'schoolTypes'
         ));
     }
 
-    /**
-     * Show create form.
-     */
+    /** School profile with its students, supervisors and deployments. */
+    public function show(PartnerSchool $partnerSchool)
+    {
+        $partnerSchool->load('cooperatingTeacher.user');
+
+        $active = Deployment::with(['student', 'supervisor'])
+            ->deployed()
+            ->whereNull('completed_at')
+            ->where('partner_school_id', $partnerSchool->id)
+            ->get();
+
+        $assignedStudents = $active->pluck('student')->filter()
+            ->unique('id')->sortBy('last_name')->values();
+
+        $assignedSupervisors = $active->pluck('supervisor')->filter()
+            ->unique('id')->sortBy('last_name')->values();
+
+        $recentDeployments = Deployment::with(['student', 'supervisor'])
+            ->where('partner_school_id', $partnerSchool->id)
+            ->latest('id')
+            ->limit(10)
+            ->get();
+
+        return view('coordinator.partner-schools.show', compact(
+            'partnerSchool',
+            'assignedStudents',
+            'assignedSupervisors',
+            'recentDeployments'
+        ));
+    }
+
+    /*
+    |--------------------------------------------------------------------------
+    | Transfer students to another school
+    |--------------------------------------------------------------------------
+    */
+
+    /** GET /coordinator/partner-schools/{partnerSchool}/transfer */
+    public function transferForm(PartnerSchool $partnerSchool)
+    {
+        $deployments = Deployment::with(['student', 'supervisor'])
+            ->open()
+            ->where('partner_school_id', $partnerSchool->id)
+            ->get()
+            ->filter(fn ($d) => $d->student)
+            ->sortBy(fn ($d) => $d->student->last_name . ' ' . $d->student->first_name)
+            ->values();
+
+        $targets = PartnerSchool::withCount([
+                'deployments as occupied_slots' => fn ($q) => $q->where('status', 'deployed'),
+            ])
+            ->where('id', '!=', $partnerSchool->id)
+            ->orderBy('school_name')
+            ->get()
+            ->map(function ($s) {
+                $validMoa  = $s->hasValidMoa();
+                $remaining = $s->remaining_slots;
+
+                return [
+                    'id'        => $s->id,
+                    'name'      => $s->school_name,
+                    'type'      => (string) $s->school_type,
+                    'address'   => (string) $s->address,
+                    'remaining' => $remaining,
+                    'ok'        => $validMoa && $remaining > 0,
+                    'reason'    => ! $validMoa ? 'MOA not valid' : ($remaining <= 0 ? 'Full' : null),
+                ];
+            })
+            ->values();
+
+        return view('coordinator.partner-schools.transfer', compact('partnerSchool', 'deployments', 'targets'));
+    }
+
+    /** POST /coordinator/partner-schools/{partnerSchool}/transfer */
+    public function transfer(Request $request, PartnerSchool $partnerSchool)
+    {
+        $data = $request->validate([
+            'target_school_id' => [
+                'required', 'integer',
+                Rule::exists('partner_schools', 'id')->whereNull('deleted_at'),
+                Rule::notIn([$partnerSchool->id]),
+            ],
+            'deployment_ids'   => ['required', 'array', 'min:1'],
+            'deployment_ids.*' => ['integer'],
+        ], [
+            'target_school_id.required' => 'Choose the school to transfer the students to.',
+            'target_school_id.not_in'   => 'Choose a different school than the one you are transferring from.',
+            'deployment_ids.required'   => 'Select at least one student to transfer.',
+            'deployment_ids.min'        => 'Select at least one student to transfer.',
+        ]);
+
+        $ids = array_values(array_unique(array_map('intval', $data['deployment_ids'])));
+
+        try {
+            [$target, $moved] = DB::transaction(function () use ($partnerSchool, $data, $ids) {
+                // Lock the target so two transfers cannot overfill it.
+                $target = PartnerSchool::lockForUpdate()->findOrFail($data['target_school_id']);
+
+                if (! $target->hasValidMoa()) {
+                    throw new DomainException("{$target->school_name} does not have a valid MOA, so students cannot be transferred there.");
+                }
+
+                $deployments = Deployment::with('student')
+                    ->open()
+                    ->where('partner_school_id', $partnerSchool->id)
+                    ->whereIn('id', $ids)
+                    ->lockForUpdate()
+                    ->get();
+
+                if ($deployments->count() !== count($ids)) {
+                    throw new DomainException('Some selected students are no longer at this school. Reload the page and try again.');
+                }
+
+                $occupied  = Deployment::where('partner_school_id', $target->id)->where('status', 'deployed')->count();
+                $remaining = max(0, (int) $target->available_slots - $occupied);
+
+                if ($deployments->count() > $remaining) {
+                    throw new DomainException(
+                        "{$target->school_name} has {$remaining} free "
+                        . ($remaining === 1 ? 'slot' : 'slots')
+                        . " but you selected {$deployments->count()} students."
+                    );
+                }
+
+                // Keep the Field Study form available: copy the old school's date
+                // when the target has none yet.
+                $movesFieldStudy = $deployments->contains(fn ($d) => $d->program === 'Field Study');
+
+                if ($movesFieldStudy && ! FieldStudyFormSchedule::where('partner_school_id', $target->id)->exists()) {
+                    $schedule = FieldStudyFormSchedule::where('partner_school_id', $partnerSchool->id)->first();
+
+                    if ($schedule) {
+                        FieldStudyFormSchedule::create([
+                            'partner_school_id' => $target->id,
+                            'opens_on'          => $schedule->opens_on,
+                            'supervisor_id'     => $schedule->supervisor_id,
+                        ]);
+                    }
+                }
+
+                // Only the school changes. Logs, forms and evaluations stay on the same deployment row.
+                foreach ($deployments as $d) {
+                    $d->update(['partner_school_id' => $target->id]);
+                }
+
+                return [$target, $deployments];
+            });
+        } catch (DomainException $e) {
+            return back()->withInput()->with('error', $e->getMessage());
+        }
+
+        $names = $moved->map(fn ($d) => $d->student?->full_name)->filter()->implode(', ');
+
+        ActivityLogger::log(
+            'Transferred',
+            'Partner Schools',
+            "Transferred {$moved->count()} student(s) from {$partnerSchool->school_name} to {$target->school_name}: {$names}"
+        );
+
+        $stillOpen = $partnerSchool->deployments()->open()->count();
+
+        if ($stillOpen === 0) {
+            return redirect()
+                ->route('coordinator.partner-schools.index')
+                ->with('success', "{$moved->count()} student(s) moved to {$target->school_name}. {$partnerSchool->school_name} has no students left and can now be deleted.");
+        }
+
+        return redirect()
+            ->route('coordinator.partner-schools.transfer', $partnerSchool)
+            ->with('success', "{$moved->count()} student(s) moved to {$target->school_name}. {$stillOpen} still at {$partnerSchool->school_name}.");
+    }
+
+    /*
+    |--------------------------------------------------------------------------
+    | Create / edit / delete
+    |--------------------------------------------------------------------------
+    */
+
     public function create()
     {
         return view('coordinator.partner-schools.create');
     }
 
-    /**
-     * Store partner school.
-     */
     public function store(Request $request)
-
     {
-        $validated = $request->validate([
-            'school_name' => [
-                'required',
-                'string',
-                'max:255',
-            ],
+        $validated = $this->validated($request);
 
-            'school_type' => [
-                'required',
-                'string',
-                'max:255',
-            ],
-
-            'other_school_type' => [
-                'nullable',
-                'required_if:school_type,Other',
-                'string',
-                'max:255',
-            ],
-
-            'address' => [
-                'required',
-                'string',
-                'max:500',
-            ],
-
-            'contact_person' => [
-                'nullable',
-                'string',
-                'max:255',
-            ],
-
-            'contact_number' => [
-                'nullable',
-                'string',
-                'max:20',
-            ],
-
-            'email' => [
-                'nullable',
-                'email',
-                'max:255',
-                'unique:partner_schools,email',
-            ],
-
-            'available_slots' => [
-                'required',
-                'integer',
-                'min:0',
-            ],
-
-            'remarks' => [
-                'nullable',
-                'string',
-                'max:1000',  
-            ],
-           
-
-            /*
-            |--------------------------------------------------------------------------
-            | Geolocation
-            |--------------------------------------------------------------------------
-            */
-
-            'latitude' => [
-                'nullable',
-                'numeric',
-                'between:-90,90',
-            ],
-
-            'longitude' => [
-                'nullable',
-                'numeric',
-                'between:-180,180',
-            ],
-
-            'radius_meters' => [
-                'required',
-                'integer',
-                'min:10',
-                'max:1000',
-            ],
-
-            /*
-            |--------------------------------------------------------------------------
-            | MOA
-            |--------------------------------------------------------------------------
-            */
-
-            'moa_started_at' => [
-                'nullable',
-                'date',
-            ],
-
-            'moa_expires_at' => [
-                'nullable',
-                'date',
-                'after_or_equal:moa_started_at',
-            ],
-
-            'moa_file' => [
-                'nullable',
-                'file',
-                'mimes:pdf',
-                'max:5120',
-            ],
-        ]);
-
-        /*
-        |--------------------------------------------------------------------------
-        | School Type
-        |--------------------------------------------------------------------------
-        */
-
-        if ($validated['school_type'] === 'Other') {
-            $validated['school_type'] = $validated['other_school_type'];
-        }
-
-        unset($validated['other_school_type']);
-
-        /*
-        |--------------------------------------------------------------------------
-        | Contact Defaults
-        |--------------------------------------------------------------------------
-        */
-
-       
-
-        /*
-        |--------------------------------------------------------------------------
-        | MOA Dates
-        |--------------------------------------------------------------------------
-        |
-        | The coordinator enters the actual dates stated on the MOA.
-        | The system does not automatically calculate the expiration date.
-        |
-        */
-
-        if (!empty($validated['moa_started_at'])) {
-            $validated['moa_started_at'] = Carbon::parse(
-                $validated['moa_started_at']
-            )->toDateString();
-
-            $validated['moa_expires_at'] = !empty($validated['moa_expires_at'])
-                ? Carbon::parse($validated['moa_expires_at'])->toDateString()
-                : null;
-
-            $validated['moa_status'] = 'active';
-        } else {
-            $validated['moa_started_at'] = null;
-            $validated['moa_expires_at'] = null;
-            $validated['moa_status'] = 'inactive';
-        }
-
-        /*
-        |--------------------------------------------------------------------------
-        | Upload MOA PDF
-        |--------------------------------------------------------------------------
-        */
-
-        if ($request->hasFile('moa_file')) {
-            $validated['moa_file'] = $request
-                ->file('moa_file')
-                ->store('moa_files', 'public');
-        }
-
-        /*
-        |--------------------------------------------------------------------------
-        | Create Partner School
-        |--------------------------------------------------------------------------
-        */
-
-        $validated['accepting_interns'] = true;
+        $validated['moa_file'] = $request->file('moa_file')->store('moa_files', 'public');
 
         $school = PartnerSchool::create($validated);
-
-        /*
-        |--------------------------------------------------------------------------
-        | Activity Log
-        |--------------------------------------------------------------------------
-        */
 
         ActivityLogger::log(
             'Created',
@@ -281,209 +259,31 @@ class PartnerSchoolController extends Controller
 
         return redirect()
             ->route('coordinator.partner-schools.index')
-            ->with(
-                'success',
-                'Partner school registered successfully.'
-            );
+            ->with('success', 'Partner school registered successfully.');
     }
 
-    /**
-     * Show edit form.
-     */
     public function edit(PartnerSchool $partnerSchool)
     {
-        return view(
-            'coordinator.partner-schools.edit',
-            compact('partnerSchool')
-        );
+        return view('coordinator.partner-schools.edit', compact('partnerSchool'));
     }
 
-    /**
-     * Update partner school.
-     */
-    public function update(
-        Request $request,
-        PartnerSchool $partnerSchool
-    ) {
-        $validated = $request->validate([
-            'school_name' => [
-                'required',
-                'string',
-                'max:255',
-            ],
-
-            'school_type' => [
-                'required',
-                'string',
-                'max:255',
-            ],
-
-            'other_school_type' => [
-                'nullable',
-                'required_if:school_type,Other',
-                'string',
-                'max:255',
-            ],
-
-            'address' => [
-                'required',
-                'string',
-                'max:500',
-            ],
-
-            'contact_person' => [
-                'nullable',
-                'string',
-                'max:255',
-            ],
-
-            'contact_number' => [
-                'nullable',
-                'string',
-                'max:20',
-            ],
-
-            'email' => [
-                'nullable',
-                'email',
-                'max:255',
-                'unique:partner_schools,email,' . $partnerSchool->id,
-            ],
-
-            'available_slots' => [
-                'required',
-                'integer',
-                'min:0',
-            ],
-
-            'remarks' => [
-                'nullable',
-                'string',
-                'max:1000',
-            ],
-               'accepting_interns' => [
-    'required', 'boolean'
-],
-            /*
-            |--------------------------------------------------------------------------
-            | Geolocation
-            |--------------------------------------------------------------------------
-            */
-
-            'latitude' => [
-                'nullable',
-                'numeric',
-                'between:-90,90',
-            ],
-
-            'longitude' => [
-                'nullable',
-                'numeric',
-                'between:-180,180',
-            ],
-
-            'radius_meters' => [
-                'required',
-                'integer',
-                'min:10',
-                'max:1000',
-            ],
-
-            /*
-            |--------------------------------------------------------------------------
-            | MOA
-            |--------------------------------------------------------------------------
-            */
-
-            'moa_started_at' => [
-                'nullable',
-                'date',
-            ],
-
-            'moa_expires_at' => [
-                'nullable',
-                'date',
-                'after_or_equal:moa_started_at',
-            ],
-
-            'moa_file' => [
-                'nullable',
-                'file',
-                'mimes:pdf',
-                'max:5120',
-            ],
-        ]);
-
-        /*
-        |--------------------------------------------------------------------------
-        | School Type
-        |--------------------------------------------------------------------------
-        */
-
-        if ($validated['school_type'] === 'Other') {
-            $validated['school_type'] = $validated['other_school_type'];
-        }
-
-        unset($validated['other_school_type']);
-
-        /*
-        |--------------------------------------------------------------------------
-        | Contact Defaults
-        |--------------------------------------------------------------------------
-        */
-
-     
-        /*
-        |--------------------------------------------------------------------------
-        | MOA Dates
-        |--------------------------------------------------------------------------
-        |
-        | The coordinator enters the actual dates stated on the MOA.
-        | The system does not automatically calculate the expiration date.
-        |
-        */
-
-        if (!empty($validated['moa_started_at'])) {
-            $validated['moa_started_at'] = Carbon::parse(
-                $validated['moa_started_at']
-            )->toDateString();
-
-            $validated['moa_expires_at'] = !empty($validated['moa_expires_at'])
-                ? Carbon::parse($validated['moa_expires_at'])->toDateString()
-                : null;
-
-            $validated['moa_status'] = 'active';
-        } else {
-            $validated['moa_started_at'] = null;
-            $validated['moa_expires_at'] = null;
-            $validated['moa_status'] = 'inactive';
-        }
-
-        /*
-        |--------------------------------------------------------------------------
-        | Upload New MOA
-        |--------------------------------------------------------------------------
-        */
+    public function update(Request $request, PartnerSchool $partnerSchool)
+    {
+        $validated = $this->validated($request, $partnerSchool);
 
         if ($request->hasFile('moa_file')) {
-            $validated['moa_file'] = $request
-                ->file('moa_file')
-                ->store('moa_files', 'public');
+            $oldFile = $partnerSchool->moa_file;
+
+            $validated['moa_file'] = $request->file('moa_file')->store('moa_files', 'public');
+
+            if ($oldFile) {
+                Storage::disk('public')->delete($oldFile);
+            }
+        } else {
+            unset($validated['moa_file']);
         }
 
-        /*
-        |--------------------------------------------------------------------------
-        | Update Partner School
-        |--------------------------------------------------------------------------
-        */
-
         $partnerSchool->update($validated);
-
-        /*
-        |--------------------------------------------------------------------------
-        | Activity Log
-        |--------------------------------------------------------------------------
-        */
 
         ActivityLogger::log(
             'Updated',
@@ -493,17 +293,21 @@ class PartnerSchoolController extends Controller
 
         return redirect()
             ->route('coordinator.partner-schools.index')
-            ->with(
-                'success',
-                'Partner school updated successfully.'
-            );
+            ->with('success', 'Partner school updated successfully.');
     }
 
-    /**
-     * Delete partner school.
-     */
     public function destroy(PartnerSchool $partnerSchool)
     {
+        $open = $partnerSchool->deployments()->open()->count();
+
+        if ($open > 0) {
+            return redirect()
+                ->route('coordinator.partner-schools.index')
+                ->with('error', "{$partnerSchool->school_name} still has {$open} active or pending "
+                    . ($open === 1 ? 'student' : 'students')
+                    . '. Use "Transfer" to move them to another school first, then delete this school.');
+        }
+
         ActivityLogger::log(
             'Deleted',
             'Partner Schools',
@@ -514,9 +318,61 @@ class PartnerSchoolController extends Controller
 
         return redirect()
             ->route('coordinator.partner-schools.index')
-            ->with(
-                'success',
-                'Partner school deleted successfully.'
-            );
+            ->with('success', 'Partner school deleted successfully.');
+    }
+
+    /*
+    |--------------------------------------------------------------------------
+    | Shared by store() and update()
+    |--------------------------------------------------------------------------
+    */
+
+    /**
+     * The MOA PDF is required. When editing, it is only required if the
+     * school has no file on record yet.
+     */
+    private function validated(Request $request, ?PartnerSchool $school = null): array
+    {
+        $needsFile = $school === null || empty($school->moa_file);
+
+        $validated = $request->validate([
+            'school_name'       => ['required', 'string', 'max:255'],
+            'school_type'       => ['required', Rule::in(PartnerSchool::TYPES)],
+
+            // Filled in by the map
+            'address'           => ['required', 'string', 'max:500'],
+            'latitude'          => ['required', 'numeric', 'between:-90,90'],
+            'longitude'         => ['required', 'numeric', 'between:-180,180'],
+            'radius_meters'     => ['required', 'integer', 'min:10', 'max:1000'],
+
+            'principal_name'    => ['required', 'string', 'max:255'],
+            'contact_number'    => ['nullable', 'string', 'max:20'],
+            'email'             => [
+                'nullable', 'email', 'max:255',
+                Rule::unique('partner_schools', 'email')->ignore($school?->id),
+            ],
+
+            'available_slots'   => ['required', 'integer', 'min:0'],
+
+            // MOA: file and both dates are required
+            'moa_started_at'    => ['required', 'date'],
+            'moa_expires_at'    => ['required', 'date', 'after_or_equal:moa_started_at'],
+            'moa_file'          => [$needsFile ? 'required' : 'nullable', 'file', 'mimes:pdf', 'max:5120'],
+        ], [
+            'school_type.in'          => 'Choose Private School, Elementary School or Secondary School.',
+            'principal_name.required' => 'The principal name is required.',
+            'latitude.required'       => 'Pick the school location on the map.',
+            'longitude.required'      => 'Pick the school location on the map.',
+            'address.required'        => 'The address is required. Search or click the map to fill it in.',
+            'moa_started_at.required' => 'The MOA start date is required.',
+            'moa_expires_at.required' => 'The MOA expiration date is required.',
+            'moa_file.required'       => 'Upload the signed MOA as a PDF.',
+        ]);
+
+        $validated['moa_started_at'] = Carbon::parse($validated['moa_started_at'])->toDateString();
+        $validated['moa_expires_at'] = Carbon::parse($validated['moa_expires_at'])->toDateString();
+        $validated['moa_status']     = 'active';
+
+        return $validated;
     }
 }

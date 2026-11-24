@@ -20,9 +20,11 @@ class Student extends Model
         'first_name',
         'middle_name',
         'last_name',
+        'gender',
         'program',
         'program_type',
         'year_level',
+        'course_code',
         'block',
         'field_study_hours',
         'internship_hours',
@@ -34,6 +36,7 @@ class Student extends Model
         'is_late_enrollee',
         'registration_status',
         'enrollment_form_path',
+        'field_study_1_completed_at',
         'field_study_completed_at',
 
         // Internship stage
@@ -55,17 +58,36 @@ class Student extends Model
         'is_eligible'                      => 'boolean',
         'is_imported'                      => 'boolean',
         'is_late_enrollee'                 => 'boolean',
+        'field_study_1_completed_at'       => 'datetime',
         'field_study_completed_at'         => 'datetime',
 
         // Internship stage
         'internship_coordinator_passed_at' => 'datetime',
         'internship_supervisor_passed_at'  => 'datetime',
         'internship_completed_at'          => 'datetime',
-        
+
         // for admin record delete
         'archived_at'                => 'datetime',
         'user_status_before_archive' => 'boolean',
     ];
+
+    /*
+    |--------------------------------------------------------------------------
+    | Model events
+    |--------------------------------------------------------------------------
+    */
+
+    protected static function booted(): void
+    {
+        // A student on the Internship track is never left 'locked'.
+        // (Mass updates through the query builder skip this hook.)
+        static::saving(function (Student $student) {
+            if ($student->is_internship_track
+                && ($student->internship_status ?? 'locked') === 'locked') {
+                $student->internship_status = 'pending_review';
+            }
+        });
+    }
 
     /*
     |--------------------------------------------------------------------------
@@ -122,6 +144,49 @@ class Student extends Model
             ->latestOfMany('id');
     }
 
+    /** All supervisor evaluations (Internship final observation). */
+    public function evaluations()
+    {
+        return $this->hasMany(Evaluation::class);
+    }
+
+    /** Coordinator-entered FS1 / FS2 grades (university half). */
+    public function fieldStudyGrades()
+    {
+        return $this->hasMany(FieldStudyGrade::class);
+    }
+
+    /** The school grading form (Total Points + photo of the signed paper form). */
+    public function fieldStudySchoolGrade()
+    {
+        return $this->hasOne(FieldStudySchoolGrade::class);
+    }
+
+    /** Grade record for one Field Study level (1 or 2), or null. */
+    public function fieldStudyGrade(int $level): ?FieldStudyGrade
+    {
+        return $this->relationLoaded('fieldStudyGrades')
+            ? $this->fieldStudyGrades->firstWhere('level', $level)
+            : $this->fieldStudyGrades()->where('level', $level)->first();
+    }
+
+    public function headAssignments()
+    {
+        return $this->hasMany(StudentHeadAssignment::class);
+    }
+
+    /** The student's current assignment as Student Head, if any. */
+    public function activeHeadAssignment()
+    {
+        return $this->hasOne(StudentHeadAssignment::class)->where('status', StudentHeadAssignment::ACTIVE);
+    }
+
+    // for admin delete record
+    public function archivedBy()
+    {
+        return $this->belongsTo(User::class, 'archived_by');
+    }
+
     /*
     |--------------------------------------------------------------------------
     | Accessors
@@ -157,6 +222,485 @@ class Student extends Model
             ->exists();
     }
 
+    public function getIsStudentHeadAttribute(): bool
+    {
+        return $this->activeHeadAssignment()->exists();
+    }
+
+    public function getIsArchivedAttribute(): bool
+    {
+        return $this->archived_at !== null;
+    }
+    /** Partner school of the student's approved, open deployment (null if none). */
+public function getCurrentSchoolIdAttribute(): ?int
+{
+    $id = $this->deployments()
+        ->deployed()
+        ->whereNull('completed_at')
+        ->orderByDesc('id')
+        ->value('partner_school_id');
+
+    return $id ? (int) $id : null;
+}
+
+    /*
+    |--------------------------------------------------------------------------
+    | Field Study levels (FS1 / FS2)
+    |--------------------------------------------------------------------------
+    */
+
+    /**
+     * Which Field Study level the student is on right now.
+     * 1 = Field Study 1, 2 = Field Study 2, null = Field Study is finished.
+     */
+    public function getCurrentFieldStudyLevelAttribute(): ?int
+    {
+        if ($this->field_study_completed_at !== null) {
+            return null;
+        }
+
+        return $this->field_study_1_completed_at !== null ? 2 : 1;
+    }
+
+    /**
+     * The ONE module the student works in. Internship when the student is on
+     * the Internship track, otherwise Field Study. The two never show together.
+     */
+    public function getActiveStageAttribute(): string
+    {
+        return $this->is_internship_unlocked ? 'Internship' : 'Field Study';
+    }
+
+    /*
+    |--------------------------------------------------------------------------
+    | Activity stage (ONE shared rule for the Activities pages)
+    |--------------------------------------------------------------------------
+    */
+
+    /**
+     * Students who work in this Activity stage right now.
+     *
+     *  Internship  = on the Internship track.
+     *  Field Study = NOT on the Internship track.
+     *     FS1 = has not cleared FS1 yet (everyone, when $includeFinished).
+     *     FS2 = has cleared FS1.
+     */
+   public function scopeOnActivityStage($q, string $stage, ?int $level = null, bool $includeFinished = false)
+{
+    $track = "LOWER(TRIM(COALESCE(program_type, ''))) = 'internship'";
+
+    if ($stage === 'Internship') {
+        return $q->whereRaw($track);
+    }
+
+    // Field Study: FS1 and FS2 run side by side. FS2 never waits for FS1.
+    return $q->whereRaw("NOT ({$track})");
+}
+    /**
+     * Has this student ever worked in Field Study?
+     * A student re-enrolled for Internship (program_type = Internship) keeps
+     * access to their old Field Study activities and grades.
+     */
+    public function getHasFieldStudyHistoryAttribute(): bool
+    {
+        return $this->field_study_1_completed_at !== null
+            || $this->field_study_completed_at !== null
+            || $this->field_study_status === 'accepted'
+            || $this->fieldStudyGrades()->exists()
+            || $this->deployments()
+                ->where('program', 'Field Study')
+                ->where('status', '!=', 'cancelled')
+                ->exists();
+    }
+
+    /** Query version of has_field_study_history. */
+    public function scopeWithFieldStudyHistory($q)
+    {
+        return $q->where(function ($w) {
+            $w->whereNotNull('field_study_1_completed_at')
+                ->orWhereNotNull('field_study_completed_at')
+                ->orWhere('field_study_status', 'accepted')
+                ->orWhereHas('fieldStudyGrades')
+                ->orWhereHas('deployments', fn ($d) => $d
+                    ->where('program', 'Field Study')
+                    ->where('status', '!=', 'cancelled'));
+        });
+    }
+
+    /** Can this student's Activities be opened or graded in this stage / level? */
+   public function isOnActivityStage(string $stage, ?int $level = null): bool
+{
+    // Internship depends only on the Internship track.
+    if ($stage === 'Internship') {
+        return $this->is_internship_track;
+    }
+
+    // Field Study: any Field Study student. Internship-track students
+    // only if they actually did Field Study before.
+    return ! $this->is_internship_track || $this->has_field_study_history;
+}
+
+    /**
+     * Are the activity grades of this stage frozen?
+     *  Field Study: the level is completed.
+     *  Internship : the Internship is passed, or the coordinator confirmed the
+     *               final evaluation of the current deployment (reopen it to change grades).
+     */
+    public function activitiesLocked(string $stage, ?int $level = null): bool
+    {
+        if ($stage !== 'Internship') {
+            return $this->fieldStudyLevelLocked($level ?? 1);
+        }
+
+        if ($this->internship_completed_at !== null) {
+            return true;
+        }
+
+        $deployment = $this->internshipDeployment()->first();
+
+        return $deployment
+            && Evaluation::where('student_id', $this->id)
+                ->where('deployment_id', $deployment->id)
+                ->whereNotNull('coordinator_confirmed_at')
+                ->exists();
+    }
+
+    /** Internship grade for the Student Grades page: evaluators 60% + activities 40%. */
+    public function internshipGradeBreakdown(): ?array
+    {
+        $hasInternship = $this->is_internship_track
+            || $this->deployments()->where('program', 'Internship')->where('status', '!=', 'cancelled')->exists();
+
+        if (! $hasInternship) {
+            return null;
+        }
+
+        $activities = Activity::summaryFor($this, 'Internship');
+
+        $evaluation = Evaluation::where('student_id', $this->id)
+            ->orderByRaw('confirmed_at IS NULL')   // confirmed first
+            ->orderByDesc('id')
+            ->first();
+
+        if (! $evaluation) {
+            return [
+                'evaluation'       => null,
+                'activities'       => $activities,
+                'activities_grade' => $activities['grade'],
+                'final_grade'      => null,
+                'result'           => null,
+                'is_final'         => false,
+            ];
+        }
+
+        return $evaluation->breakdown() + ['evaluation' => $evaluation, 'activities' => $activities];
+    }
+
+    /** Everything the Student Grades page needs, from the one source. */
+    public function gradeOverview(): array
+    {
+        return [
+            'field_study_1' => $this->fieldStudyBreakdown(1),
+            'field_study_2' => $this->fieldStudyBreakdown(2),
+            'internship'    => $this->internshipGradeBreakdown(),
+        ];
+    }
+    /** Grades link shows only after the coordinator released something. */
+    public function getCanSeeGradesAttribute(): bool
+    {
+        if ($this->is_internship_track) {
+            return $this->releasedInternshipEvaluation() !== null;
+        }
+
+        return $this->field_study_1_completed_at !== null;
+    }
+
+    /** Supervisor AND coordinator confirmed. Reopening clears both, so it disappears again. */
+    public function releasedInternshipEvaluation(): ?Evaluation
+    {
+        return Evaluation::where('student_id', $this->id)
+            ->whereNotNull('confirmed_at')
+            ->whereNotNull('coordinator_confirmed_at')
+            ->latest('coordinator_confirmed_at')
+            ->first();
+    }
+
+    /** What the student sees on Grades and Evaluation. Null = nothing released. */
+    public function gradesForStudent(): ?array
+    {
+        if (! $this->can_see_grades) {
+            return null;
+        }
+
+        if ($this->is_internship_track) {
+            $e = $this->releasedInternshipEvaluation()->load('otherEvaluatorResults');
+            $b = $e->breakdown();
+
+            $w       = config('grading.weights.internship', ['evaluators' => 0.6, 'activities' => 0.4]);
+            $demo    = (float) $b['demo_average'];
+            $act     = $b['activities_grade'] ?? Activity::summaryFor($this, 'Internship')['grade'];
+            $final   = $act !== null ? round($demo * $w['evaluators'] + $act * $w['activities'], 2) : null;
+            $passing = (float) $b['passing_grade'];
+
+            return [
+                'stage'      => 'Internship',
+                'internship' => [
+                    'supervisor_total'    => $b['supervisor_total'],
+                    'others_count'        => $b['others_count'],
+                    'others_average'      => $b['others_average'],
+                    'evaluation_grade'    => $demo,
+                    'activities_grade'    => $act,
+                    'weights'             => $w,
+                    'final_grade'         => $final,
+                    'passing_grade'       => $passing,
+                    'result'              => $final === null ? null : ($final >= $passing ? 'passed' : 'failed'),
+                    'supervisor_comments' => $e->comments,
+                    'evaluator_remarks'   => $e->otherEvaluatorResults->pluck('remarks')->filter()->values()->all(),
+                ],
+            ];
+        }
+
+        $form = $this->fieldStudySchoolGrade;
+        $fs2  = $form && $form->confirmed_at !== null ? $this->fieldStudyBreakdown(2) : null;
+
+        if ($fs2) {
+            $fs2['suggestion'] = $form->remarks;
+        }
+
+        return [
+            'stage'  => 'Field Study',
+            'levels' => [1 => $this->fieldStudyBreakdown(1), 2 => $fs2],
+        ];
+    }
+    /**
+     * A level's grade is locked once that level is completed.
+     * Completing FS2 locks both levels.
+     */
+    public function fieldStudyLevelLocked(int $level): bool
+    {
+        if ($this->field_study_completed_at !== null) {
+            return true;
+        }
+
+        return $level === 1 && $this->field_study_1_completed_at !== null;
+    }
+
+    /**
+     * Grade breakdown for one Field Study level, or null when no activity is checked yet.
+     *
+     *  FS1: final = activities grade (100% coordinator)
+     *  FS2: final = 50% activities + 50% school form (Cooperating Teacher), once the form is confirmed
+     *
+     * 'university' is kept as an alias of 'activities' so older views keep working.
+     */
+    public function fieldStudyBreakdown(int $level): ?array
+    {
+        $summary    = Activity::summaryFor($this, 'Field Study', $level);
+        $activities = $summary['grade'];
+
+        // Levels completed before activities existed keep their stored grade.
+        if ($activities === null && $this->fieldStudyLevelLocked($level)) {
+            $stored     = FieldStudyGrade::where('student_id', $this->id)->where('level', $level)->first();
+            $activities = $stored ? (float) $stored->grade : null;
+        }
+
+        if ($activities === null) {
+            return null;
+        }
+
+        $passing = (float) config('grading.passing_grade', 75);
+        $w       = config("grading.weights.field_study_{$level}", ['activities' => 1.0]);
+        $school  = null;
+        $final   = $activities;
+
+        if ($level === 2) {
+            $form   = $this->fieldStudySchoolGrade;
+            $school = $form && $form->confirmed_at !== null && $form->school_grade !== null
+                ? (float) $form->school_grade
+                : null;
+            $final  = $school !== null
+                ? round($activities * $w['activities'] + $school * $w['school'], 2)
+                : null;
+        }
+
+        return [
+            'level'         => $level,
+            'activities'    => $activities,
+            'university'    => $activities,
+            'school'        => $school,
+            'weights'       => $w,
+            'summary'       => $summary,
+            'final_grade'   => $final,
+            'passing_grade' => $passing,
+            'result'        => $final === null
+                ? null
+                : ($final >= $passing ? FieldStudyGrade::RESULT_PASSED : FieldStudyGrade::RESULT_FAILED),
+        ];
+    }
+
+    /** Re-compute and store the grade snapshot (field_study_grades) for a level. Locked levels are left alone. */
+    public function syncFieldStudyResult(int $level, ?int $userId = null): void
+    {
+        $this->unsetRelation('fieldStudyGrades');
+        $this->unsetRelation('fieldStudySchoolGrade');
+
+        if ($this->fieldStudyLevelLocked($level)) {
+            return;
+        }
+
+        $b     = $this->fieldStudyBreakdown($level);
+        $grade = FieldStudyGrade::where('student_id', $this->id)->where('level', $level)->first();
+
+        if (! $b) {
+            $grade?->delete();   // nothing is checked any more
+
+            return;
+        }
+
+        $grade ??= new FieldStudyGrade(['student_id' => $this->id, 'level' => $level]);
+
+        $grade->forceFill([
+            'grade'         => $b['activities'],
+            'grade_source'  => 'activities',
+            'school_grade'  => $b['school'],
+            'final_grade'   => $b['final_grade'],
+            'passing_grade' => $b['passing_grade'],
+            'result'        => $b['result'],
+            'graded_by'     => $userId ?? $grade->graded_by ?? auth()->id(),
+            'graded_at'     => now(),
+        ])->save();
+
+        $this->unsetRelation('fieldStudyGrades');
+    }
+
+    /** Why this Field Study level cannot be completed yet (null = it can). */
+    public function fieldStudyPassBlocker(int $level): ?string
+    {
+        $this->unsetRelation('fieldStudyGrades');
+        $this->unsetRelation('fieldStudySchoolGrade');
+
+        $summary = Activity::summaryFor($this, 'Field Study', $level);
+
+        if ($summary['total'] === 0 && ! $this->fieldStudyGrade($level)) {
+            return "No Field Study {$level} activities are scheduled for this student yet.";
+        }
+
+        if (! $summary['required_done']) {
+            return $summary['required_pending'] . ' required Field Study ' . $level
+                . ($summary['required_pending'] === 1 ? ' activity is' : ' activities are') . ' not checked yet.';
+        }
+
+        $b = $this->fieldStudyBreakdown($level);
+
+        if (! $b) {
+            return "No Field Study {$level} activity has been checked yet.";
+        }
+
+        if ($level === 2) {
+            $form = $this->fieldStudySchoolGrade;
+
+            if (! $form || ! $form->submitted_at) {
+                return 'The school grading form (Total Points) has not been submitted by the Cooperating Teacher yet.';
+            }
+
+            if (empty($form->form_photo_path)) {
+                return 'The photo of the signed physical grading form is missing.';
+            }
+
+            if ($form->confirmed_at === null) {
+                return 'The coordinator has not confirmed the school grading form yet. Review it under Field Study Forms.';
+            }
+        }
+
+        if ($b['final_grade'] === null || $b['final_grade'] < $b['passing_grade']) {
+            return sprintf(
+                'The final grade (%s) is below the passing grade of %s.',
+                $b['final_grade'] === null ? '—' : number_format($b['final_grade'], 2),
+                number_format($b['passing_grade'], 2)
+            );
+        }
+
+        return null;
+    }
+
+    protected function assertCanCompleteFieldStudy(int $level): void
+    {
+        if ($message = $this->fieldStudyPassBlocker($level)) {
+            throw new DomainException($message);
+        }
+    }
+
+    /**
+     * Coordinator clears Field Study 1. Unlocks Field Study 2.
+     * Safe to call twice. Throws DomainException if FS1 is not graded/passed.
+     */
+    public function markFieldStudy1Completed(): void
+    {
+        if ($this->field_study_1_completed_at || $this->field_study_completed_at) {
+            return;
+        }
+
+        $this->assertCanCompleteFieldStudy(1);
+
+        $this->forceFill(['field_study_1_completed_at' => now()])->save();
+    }
+
+    /**
+ * ONE shared way to complete Field Study (= FS2 done). The coordinator
+ * button and the coordinator's FieldStudyRequest approval call this.
+ * Safe to call twice. Throws DomainException if the gate is not met.
+ *
+ * It does NOT unlock Internship. The Internship track is set by the
+ * masterlist import or by the coordinator (program_type).
+ */
+public function markFieldStudyCompleted(): void
+{
+    if ($this->field_study_completed_at) {
+        return;
+    }
+
+    $this->assertCanCompleteFieldStudy(2);
+
+    DB::transaction(function () {
+        $this->fieldStudyDeployment()->first()?->update([
+            'completed_at' => now(),
+            'status'       => 'completed',
+        ]);
+
+        $this->forceFill([
+            'field_study_1_completed_at' => $this->field_study_1_completed_at ?? now(),
+            'field_study_completed_at'   => now(),
+        ])->save();
+    });
+}
+
+    /**
+     * Should "Select School" show in the student navigation?
+     *
+     * Visible once the requirements of the CURRENT stage are accepted, and it
+     * disappears as soon as the coordinator approves the deployment.
+     * Field Study 1 and 2 share one deployment, so it stays hidden for both.
+     */
+    public function getCanSeeSelectSchoolAttribute(): bool
+    {
+        $program = $this->active_stage;
+
+        if ($program === 'Internship') {
+            if (! $this->can_select_internship_school) {
+                return false;
+            }
+        } else {
+            if ($this->field_study_status !== 'accepted' || $this->field_study_completed_at !== null) {
+                return false;
+            }
+        }
+
+        return ! $this->deployments()
+            ->where('program', $program)
+            ->deployed()
+            ->exists();
+    }
+
     /*
     |--------------------------------------------------------------------------
     | Internship Stage
@@ -166,28 +710,36 @@ class Student extends Model
     public function getInternshipStatusLabelAttribute(): string
     {
         return match ($this->internship_status) {
-            'locked'                  => 'Locked (Field Study not completed)',
+            'locked'                  => 'Locked',
             'pending_review'          => 'Pending Review',
             'requirements_incomplete' => 'Requirements Incomplete',
             'accepted'                => 'Accepted for Internship',
             'rejected'                => 'Rejected / Needs Correction',
-            default                   => 'Locked (Field Study not completed)',
+            default                   => 'Locked',
         };
     }
 
     /**
-     * Internship is reachable ONLY after the coordinator cleared Field Study
-     * (field_study_completed_at is set) AND the status column is not 'locked'.
-     * A stray internship_status value can no longer unlock it early.
+     * The masterlist (or the coordinator, when creating the account) put this
+     * student on the Internship track. Case and spacing are ignored.
      */
-    public function getIsInternshipUnlockedAttribute(): bool
+    public function getIsInternshipTrackAttribute(): bool
     {
-        return $this->field_study_completed_at !== null
-            && ($this->internship_status ?? 'locked') !== 'locked';
+        return strcasecmp(trim((string) $this->program_type), 'Internship') === 0;
     }
 
     /**
-     * Valid only when BOTH coordinator and supervisor have passed.
+     * The Internship module is open to every student on the Internship track.
+     * Field Study clearance is NOT required.
+     */
+    public function getIsInternshipUnlockedAttribute(): bool
+    {
+        return $this->is_internship_track;
+    }
+
+    /**
+     * Valid once the coordinator has passed the student. The supervisor's
+     * part is the confirmed evaluation, recorded at the same moment.
      */
     public function getIsInternshipValidAttribute(): bool
     {
@@ -216,6 +768,7 @@ class Student extends Model
     {
         $required = RequirementDefinition::active()
             ->forStage($stage)
+            ->appliesTo($this->id)
             ->where('is_required', true)
             ->when($phase === 'initial', fn ($q) => $q->where(
                 fn ($p) => $p->where('phase', 'initial')->orWhereNull('phase')
@@ -236,49 +789,138 @@ class Student extends Model
         return $approved >= $required->count();
     }
 
+    /*
+    |--------------------------------------------------------------------------
+    | Internship pass (coordinator, based on the confirmed evaluation grade)
+    |--------------------------------------------------------------------------
+    */
+
     /**
-     * ONE shared way to complete Field Study. Both the coordinator button
-     * and the FieldStudyRequest approval must call this.
-     * Safe to call twice (does nothing the second time).
+     * The supervisor's confirmed (locked) evaluation for the student's
+     * Internship deployment, or null if it is not confirmed yet.
      */
-    public function markFieldStudyCompleted(): void
+    public function confirmedInternshipEvaluation(?Deployment $deployment = null): ?Evaluation
     {
-        if ($this->field_study_completed_at) {
-            return;
+        $deployment ??= $this->internshipDeployment()->first();
+
+        if (! $deployment) {
+            return null;
         }
 
-        DB::transaction(function () {
-            $this->fieldStudyDeployment()->first()?->update([
-                'completed_at' => now(),
-                'status'       => 'completed',
-            ]);
-
-            $this->forceFill([
-                'field_study_completed_at' => now(),
-                'program_type'             => 'Internship',
-                'internship_status'        => $this->internship_status === 'locked'
-                    ? 'pending_review'
-                    : $this->internship_status,
-            ])->save();
-        });
+        // Final = the supervisor confirmed AND the coordinator confirmed the final evaluation.
+        return Evaluation::where('student_id', $this->id)
+            ->where('deployment_id', $deployment->id)
+            ->whereNotNull('confirmed_at')
+            ->whereNotNull('coordinator_confirmed_at')
+            ->latest('coordinator_confirmed_at')
+            ->first();
     }
 
+    public function internshipPassBlocker(): ?string
+    {
+        if ($this->internship_completed_at) {
+            return 'This student has already completed the Internship.';
+        }
+
+        if (! $this->is_internship_unlocked || $this->internship_status !== 'accepted') {
+            return 'The student has not been accepted for Internship.';
+        }
+
+        $deployment = $this->internshipDeployment()->first();
+
+        if (! $deployment || ! $deployment->is_approved) {
+            return 'The student has no active, approved Internship deployment.';
+        }
+
+        if (! $this->hasAllRequiredApproved('Internship', 'initial')) {
+            return 'All required Internship requirements must be approved first.';
+        }
+
+        $evaluation = $this->confirmedInternshipEvaluation($deployment);
+
+        if (! $evaluation) {
+            $latest = Evaluation::where('student_id', $this->id)
+                ->where('deployment_id', $deployment->id)->latest('id')->first();
+
+            return match (true) {
+                ! $latest                => 'The supervisor has not evaluated this student yet.',
+                ! $latest->isConfirmed() => 'The supervisor has not confirmed the final evaluation yet.',
+                default                  => 'The coordinator has not confirmed the final evaluation yet. Open the Internship result to confirm it.',
+            };
+        }
+
+        if ($evaluation->result !== Evaluation::RESULT_PASSED) {
+            return sprintf(
+                'The final grade (%s) is below the passing grade of %s. The student cannot be passed.',
+                number_format((float) $evaluation->final_grade, 2),
+                number_format((float) $evaluation->passing_grade, 2)
+            );
+        }
+
+        return null;
+    }
+
+    protected function assertCanPassInternship(): void
+    {
+        if ($message = $this->internshipPassBlocker()) {
+            throw new DomainException($message);
+        }
+    }
+
+    /**
+     * Coordinator pass. This alone completes the Internship, because the
+     * supervisor's part is the confirmed evaluation, which is recorded here
+     * as the supervisor's pass.
+     */
+    public function getIsInternshipPassPendingAttribute(): bool
+    {
+        return $this->internship_coordinator_passed_at !== null
+            && $this->internship_supervisor_passed_at === null
+            && $this->internship_completed_at === null;
+    }
+
+    /** Students whose completion request is waiting for this supervisor (Supervisor id). */
+    public function scopeAwaitingSupervisorPass($q, int $supervisorId)
+    {
+        return $q->whereNotNull('internship_coordinator_passed_at')
+            ->whereNull('internship_supervisor_passed_at')
+            ->whereNull('internship_completed_at')
+            ->whereHas('deployments', fn ($d) => $d
+                ->where('supervisor_id', $supervisorId)
+                ->where('program', 'Internship')
+                ->whereNull('completed_at')
+                ->where('status', '!=', 'cancelled'));
+    }
+
+    /**
+     * Step 1: coordinator pass. This does NOT complete the Internship.
+     * It sends the completion request to the supervisor.
+     * Blocked by internshipPassBlocker() (so a failing grade never sends a request).
+     */
     public function passInternshipAsCoordinator(int $coordinatorId): void
     {
         $this->assertCanPassInternship();
 
-        DB::transaction(function () use ($coordinatorId) {
-            $this->forceFill([
-                'internship_coordinator_passed_at' => now(),
-                'internship_coordinator_passed_by' => $coordinatorId,
-            ])->save();
-
-            $this->finalizeInternshipIfBothPassed();
-        });
+        $this->forceFill([
+            'internship_coordinator_passed_at' => now(),
+            'internship_coordinator_passed_by' => $coordinatorId,
+        ])->save();
     }
 
+    /**
+     * Step 2: supervisor pass. Only after the coordinator's request.
+     * Re-checks the grade, then completes the Internship.
+     */
     public function passInternshipAsSupervisor(int $supervisorId): void
     {
+        if ($this->internship_completed_at) {
+            throw new DomainException('This student has already completed the Internship.');
+        }
+
+        if (! $this->is_internship_pass_pending) {
+            throw new DomainException('The coordinator has not sent a completion request for this student yet.');
+        }
+
         $this->assertCanPassInternship();
 
         DB::transaction(function () use ($supervisorId) {
@@ -289,6 +931,22 @@ class Student extends Model
 
             $this->finalizeInternshipIfBothPassed();
         });
+    }
+
+    /**
+     * Cancel a pending completion request (used when the coordinator reopens
+     * the evaluation). Does nothing if there is no pending request.
+     */
+    public function cancelInternshipPassRequest(): void
+    {
+        if (! $this->is_internship_pass_pending) {
+            return;
+        }
+
+        $this->forceFill([
+            'internship_coordinator_passed_at' => null,
+            'internship_coordinator_passed_by' => null,
+        ])->save();
     }
 
     protected function finalizeInternshipIfBothPassed(): void
@@ -307,36 +965,4 @@ class Student extends Model
             'status'                  => 'completed',
         ])->save();
     }
-
-    protected function assertCanPassInternship(): void
-    {
-        if ($this->internship_completed_at) {
-            throw new DomainException('This student has already completed the Internship.');
-        }
-
-        if (! $this->is_internship_unlocked || $this->internship_status !== 'accepted') {
-            throw new DomainException('The student has not been accepted for Internship.');
-        }
-
-        $deployment = $this->internshipDeployment()->first();
-
-        if (! $deployment || ! $deployment->is_approved) {
-            throw new DomainException('The student has no active, approved Internship deployment.');
-        }
-
-        if (! $this->hasAllRequiredApproved('Internship')) {
-            throw new DomainException('All required Internship requirements must be approved first.');
-        }
-    }
-
-    // for admin delete record
-public function archivedBy()
-{
-    return $this->belongsTo(User::class, 'archived_by');
-}
-
-public function getIsArchivedAttribute(): bool
-{
-    return $this->archived_at !== null;
-}
 }
