@@ -9,20 +9,17 @@ return new class extends Migration
     /**
      * Run the migrations.
      */
-    public function up(): void
+public function up(): void
 {
-    Schema::table('users', function (Blueprint $table) {
-        $table->string('role')->default('student');
-    });
+    if (!Schema::hasColumn('users', 'role')) {
+        Schema::table('users', function (Blueprint $table) {
+            $table->string('role')->default('student');
+        });
+    }
 }
 
-    /**
-     * Reverse the migrations.
-     */
-   public function down(): void
+public function down(): void
 {
-    Schema::table('users', function (Blueprint $table) {
-        $table->dropColumn('role');
-    });
+    // Intentionally empty: the role column is created in create_users_table
 }
 };
