@@ -103,6 +103,7 @@ class User extends Authenticatable
         'role',
         'status',
         'mobile_number',
+        'profile_photo',
         'must_change_password',
         'last_login_at',
         'secretary_type',

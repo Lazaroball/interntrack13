@@ -1,8 +1,10 @@
 {{-- resources/views/student/partials/nav.blade.php --}}
 @php
-    $navStudent   = $student ?? auth()->user()->student;
-    $navFullName  = $navStudent->full_name ?? auth()->user()->name ?? 'Student';
+    $navUser      = auth()->user();
+    $navStudent   = $student ?? $navUser->student;
+    $navFullName  = $navStudent->full_name ?? $navUser->name ?? 'Student';
     $navFirstName = $navStudent->first_name ?? explode(' ', trim($navFullName))[0];
+    $navPhoto     = $navUser->profile_photo ? asset('storage/' . $navUser->profile_photo) : null;
 
     // One module at a time: Internship-track students only get Internship links.
     $navIsIntern = (bool) optional($navStudent)->is_internship_unlocked;
@@ -88,36 +90,38 @@
                 </div>
 
                 <div class="relative" x-data="{ open: false }">
-                    <button @click="open = !open"
+                    <button @click="open = !open" type="button"
                             class="flex items-center gap-2 pl-1 pr-2.5 py-1 rounded-xl border border-slate-200
                                    bg-white hover:bg-blue-50 hover:border-blue-200 transition-colors duration-150
                                    focus:outline-none focus:ring-2 focus:ring-blue-400 focus:ring-offset-1">
-                        @php $navPhoto = auth()->user()->profile_photo ? asset('storage/' . auth()->user()->profile_photo) : null; @endphp
-<div class="w-7 h-7 rounded-lg bg-blue-600 overflow-hidden flex items-center justify-center text-white text-xs font-bold select-none">
-    @if ($navPhoto)
-        <img src="{{ $navPhoto }}" alt="" class="w-full h-full object-cover">
-    @else
-        {{ strtoupper(substr($navFirstName ?: 'S', 0, 1)) }}
-    @endif
-</div>
-                            {{ strtoupper(substr($navFirstName ?: 'S', 0, 1)) }}
+                        <div class="w-7 h-7 rounded-lg bg-blue-600 overflow-hidden flex items-center justify-center text-white text-xs font-bold select-none">
+                            @if ($navPhoto)
+                                <img src="{{ $navPhoto }}" alt="" class="w-full h-full object-cover">
+                            @else
+                                {{ strtoupper(substr($navFirstName ?: 'S', 0, 1)) }}
+                            @endif
                         </div>
                         <span class="hidden sm:block text-sm font-semibold text-slate-700">{{ $navFirstName }}</span>
                         <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" class="w-3.5 h-3.5 text-slate-400"><polyline points="6 9 12 15 18 9"/></svg>
                     </button>
+
                     <div x-show="open" x-cloak @click.outside="open = false"
                          x-transition:enter="transition ease-out duration-100" x-transition:enter-start="opacity-0 scale-95" x-transition:enter-end="opacity-100 scale-100"
                          x-transition:leave="transition ease-in duration-75" x-transition:leave-start="opacity-100 scale-100" x-transition:leave-end="opacity-0 scale-95"
-                         class="absolute right-0 mt-2 w-48 bg-white rounded-xl border border-slate-100 shadow-lg shadow-slate-200/60 py-1 z-50">
+                         class="absolute right-0 mt-2 w-52 bg-white rounded-xl border border-slate-100 shadow-lg shadow-slate-200/60 py-1 z-50">
+
                         <a href="{{ route('student.profile') }}" class="flex items-center gap-2.5 px-4 py-2.5 text-sm text-slate-600 hover:bg-blue-50 hover:text-blue-700 transition-colors">
                             <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="w-4 h-4"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
                             My Profile
                         </a>
+
                         <a href="{{ route('student.profile.settings') }}" class="flex items-center gap-2.5 px-4 py-2.5 text-sm text-slate-600 hover:bg-blue-50 hover:text-blue-700 transition-colors">
-    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="w-4 h-4"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h0a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51h0a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v0a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
-    Profile Settings
-</a>
+                            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="w-4 h-4"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h0a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51h0a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v0a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+                            Profile Settings
+                        </a>
+
                         <div class="my-1 border-t border-slate-100"></div>
+
                         <form method="POST" action="{{ route('logout') }}">
                             @csrf
                             <button type="submit" class="w-full flex items-center gap-2.5 px-4 py-2.5 text-sm text-red-500 hover:bg-red-50 transition-colors">
@@ -129,7 +133,7 @@
                 </div>
 
                 {{-- Mobile menu toggle --}}
-                <button @click="mobileOpen = !mobileOpen" class="md:hidden text-slate-500 hover:text-slate-800 p-1.5">
+                <button @click="mobileOpen = !mobileOpen" type="button" class="md:hidden text-slate-500 hover:text-slate-800 p-1.5">
                     <svg x-show="!mobileOpen" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="w-6 h-6"><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="18" x2="21" y2="18"/></svg>
                     <svg x-show="mobileOpen" x-cloak xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="w-6 h-6"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
                 </button>
@@ -148,6 +152,11 @@
                     {{ $item['label'] }}
                 </a>
             @endforeach
+
+            <a href="{{ route('student.profile.settings') }}"
+               class="block px-3.5 py-2 rounded-lg text-sm font-medium text-slate-500 hover:text-slate-800 hover:bg-slate-100">
+                Profile Settings
+            </a>
         </div>
     </div>
 </header>
