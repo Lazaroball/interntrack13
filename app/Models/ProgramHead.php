@@ -16,6 +16,7 @@ class ProgramHead extends Model
         'first_name',
         'middle_name',
         'last_name',
+        'program_title',
         'status',
     ];
 
@@ -28,51 +29,122 @@ class ProgramHead extends Model
         return $this->belongsTo(User::class);
     }
 
-    public function courseCodes()
+    /*
+    |--------------------------------------------------------------------------
+    | Programs (what this head owns)
+    |--------------------------------------------------------------------------
+    */
+
+    public function programs()
     {
-        return $this->hasMany(ProgramHeadCourseCode::class);
+        return $this->hasMany(ProgramHeadProgram::class);
     }
 
-    /** ['C234', 'C235', ...] */
-    public function courseCodeList(): array
+    /** ['BPED', 'BSED ENGLISH', ...] uppercase, same format as students.program. */
+    public function programList(): array
     {
-        return $this->courseCodes->pluck('course_code')->all();
+        return $this->programs
+            ->pluck('program')
+            ->map(fn ($p) => strtoupper($p))
+            ->values()
+            ->all();
     }
 
-    /** "C234, C235" for display. */
-    public function courseCodeString(): string
+    /** "BPE, BPED" for display. */
+    public function programString(): string
     {
-        return implode(', ', $this->courseCodeList());
+        return implode(', ', $this->programList());
     }
 
-    public function handlesCourseCode(?string $code): bool
+    public function handlesProgram(?string $program): bool
     {
-        return $code !== null
-            && in_array(strtoupper(trim($code)), $this->courseCodeList(), true);
+        return $program !== null
+            && in_array(strtoupper(trim($program)), $this->programList(), true);
     }
 
     /**
-     * Every student in this head's course codes.
+     * Every student in this head's programs.
      * All Program Head queries should start here so one head can never
      * reach another head's students (an empty list matches nobody).
      */
     public function studentsQuery()
     {
-        return Student::query()->whereIn('course_code', $this->courseCodeList());
+        return Student::query()->whereIn('students.program', $this->programList());
     }
 
-    /** Make the stored codes exactly match $codes. */
-    public function syncCourseCodes(array $codes): void
+    /** Make the stored programs exactly match $programs (uppercase values). */
+    public function syncPrograms(array $programs): void
     {
-        DB::transaction(function () use ($codes) {
-            $this->courseCodes()->whereNotIn('course_code', $codes)->delete();
+        DB::transaction(function () use ($programs) {
+            $this->programs()->whereNotIn('program', $programs)->delete();
 
-            foreach ($codes as $code) {
-                $this->courseCodes()->firstOrCreate(['course_code' => $code]);
+            foreach ($programs as $program) {
+                $this->programs()->firstOrCreate(['program' => $program]);
             }
         });
 
-        $this->unsetRelation('courseCodes');
+        $this->unsetRelation('programs');
+    }
+
+    /*
+    |--------------------------------------------------------------------------
+    | Program catalog (config/programs.php) for the admin form
+    |--------------------------------------------------------------------------
+    | The group labels are only headings and title suggestions. They are never
+    | stored as permissions.
+    */
+
+    /** [['label' => 'Human Kinetics', 'programs' => [['value' => 'BPED', 'label' => 'BPED'], ...]], ...] */
+    public static function catalog(): array
+    {
+        return collect(config('programs.groups', []))
+            ->map(fn ($group) => [
+                'label'    => $group['label'],
+                'programs' => collect($group['programs'])
+                    ->map(fn ($p) => ['value' => strtoupper($p), 'label' => $p])
+                    ->all(),
+            ])
+            ->values()
+            ->all();
+    }
+
+    /** Every allowed program value (uppercase). */
+    public static function allPrograms(): array
+    {
+        return collect(self::catalog())
+            ->pluck('programs')
+            ->flatten(1)
+            ->pluck('value')
+            ->unique()
+            ->values()
+            ->all();
+    }
+
+    /*
+    |--------------------------------------------------------------------------
+    | Old course-code API (kept so pages that are not updated yet keep working)
+    |--------------------------------------------------------------------------
+    | These now return the PROGRAM list. The old table is no longer used.
+    */
+
+    public function courseCodes()
+    {
+        return $this->hasMany(ProgramHeadCourseCode::class);
+    }
+
+    public function courseCodeList(): array
+    {
+        return $this->programList();
+    }
+
+    public function courseCodeString(): string
+    {
+        return $this->programString();
+    }
+
+    public function handlesCourseCode(?string $code): bool
+    {
+        return $this->handlesProgram($code);
     }
 
     public function getFullNameAttribute(): string

@@ -24,42 +24,58 @@
       x-data="{
           students: {{ \Illuminate\Support\Js::from($students) }},
           stage: {{ \Illuminate\Support\Js::from((string) old('stage', '')) }},
+          school: {{ \Illuminate\Support\Js::from((string) old('partner_school_id', '')) }},
           major: {{ \Illuminate\Support\Js::from((string) old('major', '')) }},
           block: {{ \Illuminate\Support\Js::from((string) old('block', '')) }},
           selected: {{ \Illuminate\Support\Js::from(array_map('strval', (array) old('student_ids', []))) }},
 
           init() {
-              this.$watch('stage', () => { this.major = ''; this.block = ''; this.selected = []; });
+              this.$watch('stage', () => { this.school = ''; this.major = ''; this.block = ''; this.selected = []; });
+              this.$watch('school', () => { this.major = ''; this.block = ''; this.selected = []; });
               this.$watch('major', () => { this.block = ''; this.selected = []; });
               this.$watch('block', () => { this.selected = []; });
           },
 
           get isInternship() { return this.stage === 'Internship'; },
 
+          get stageStudents() {
+              return this.students.filter(s => s.stage === this.stage);
+          },
+          get schools() {
+              const found = new Map(this.stageStudents.map(s => [s.school_id, s.school]));
+              return [...found]
+                  .map(([id, name]) => ({ id, name }))
+                  .sort((a, b) => a.name.localeCompare(b.name));
+          },
+          get schoolStudents() {
+              return this.stageStudents.filter(s => s.school_id === this.school);
+          },
           get majors() {
-              return [...new Set(this.students.filter(s => s.stage === this.stage).map(s => s.major))].sort();
+              return [...new Set(this.schoolStudents.map(s => s.major))].sort();
+          },
+          get majorStudents() {
+              return this.schoolStudents.filter(s => this.major === '__all__' || s.major === this.major);
           },
           get blocks() {
-              return [...new Set(this.students
-                  .filter(s => s.stage === this.stage && s.major === this.major)
-                  .map(s => s.block))].sort();
+              return [...new Set(this.majorStudents.map(s => s.block))]
+                  .sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
           },
           get list() {
-              if (!this.stage || !this.major || this.block === null) return [];
-              return this.students.filter(s => s.stage === this.stage && s.major === this.major && s.block === this.block);
+              if (!this.stage || !this.school || !this.major || !this.block) return [];
+              return this.majorStudents.filter(s => this.block === '__all__' || s.block === this.block);
           },
           get selectable() { return this.list.filter(s => !s.already_scheduled); },
-          get allSelected() { return this.selectable.length > 0 && this.selected.length === this.selectable.length; },
 
           selectAll() { this.selected = this.selectable.map(s => String(s.id)); },
           clearAll()  { this.selected = []; },
-          blockLabel(b) { return b === '' ? 'No block' : 'Block ' + b; }
+          majorLabel(m) { return m === '__none__' ? 'No program' : m; },
+          blockLabel(b) { return b === '__none__' ? 'No block' : 'Block ' + b; }
       }">
 
     <div>
         <p class="text-[11px] font-bold tracking-[0.2em] uppercase text-blue-500 mb-0.5">Supervisor</p>
         <h1 class="text-2xl font-extrabold text-slate-800 leading-tight">Schedule Observation</h1>
-        <p class="text-sm text-slate-400 mt-0.5">Schedule a whole block at once: pick the stage, program and block, then check the students</p>
+        <p class="text-sm text-slate-400 mt-0.5">Schedule a whole block at once: pick the stage, partner school, program and block, then check the students</p>
     </div>
 
     @if ($errors->any())
@@ -83,8 +99,8 @@
         <form method="POST" action="{{ route('supervisor.observations.store') }}" class="space-y-5">
             @csrf
 
-            {{-- Stage / Program / Block --}}
-            <div class="grid grid-cols-1 sm:grid-cols-3 gap-5">
+            {{-- Stage / Partner School / Program / Block --}}
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-5">
                 <div>
                     <label for="stage" class="{{ $labelClass }}">Stage</label>
                     <select name="stage" id="stage" required x-model="stage" class="{{ $inputClass }}">
@@ -95,19 +111,31 @@
                 </div>
 
                 <div>
+                    <label for="partner_school_id" class="{{ $labelClass }}">Partner School</label>
+                    <select name="partner_school_id" id="partner_school_id" required x-model="school" :disabled="!stage" class="{{ $inputClass }}">
+                        <option value="" disabled>Select partner school…</option>
+                        <template x-for="p in schools" :key="p.id">
+                            <option :value="p.id" x-text="p.name" :selected="p.id === school"></option>
+                        </template>
+                    </select>
+                </div>
+
+                <div>
                     <label for="major" class="{{ $labelClass }}">Program</label>
-                    <select name="major" id="major" required x-model="major" :disabled="!stage" class="{{ $inputClass }}">
+                    <select name="major" id="major" required x-model="major" :disabled="!school" class="{{ $inputClass }}">
                         <option value="" disabled>Select program…</option>
+                        <option value="__all__" :selected="major === '__all__'">All programs</option>
                         <template x-for="m in majors" :key="m">
-                            <option :value="m" x-text="m" :selected="m === major"></option>
+                            <option :value="m" x-text="majorLabel(m)" :selected="m === major"></option>
                         </template>
                     </select>
                 </div>
 
                 <div>
                     <label for="block" class="{{ $labelClass }}">Block</label>
-                    <select name="block" id="block" x-model="block" :disabled="!major" class="{{ $inputClass }}">
-                        <option value="" disabled x-show="false"></option>
+                    <select name="block" id="block" required x-model="block" :disabled="!major" class="{{ $inputClass }}">
+                        <option value="" disabled>Select block…</option>
+                        <option value="__all__" :selected="block === '__all__'">All blocks</option>
                         <template x-for="b in blocks" :key="b">
                             <option :value="b" x-text="blockLabel(b)" :selected="b === block"></option>
                         </template>
@@ -120,7 +148,7 @@
             </p>
 
             {{-- Students --}}
-            <div x-show="stage && major" x-cloak class="rounded-xl border border-slate-100 bg-slate-50">
+            <div x-show="stage && school && major && block" x-cloak class="rounded-xl border border-slate-100 bg-slate-50">
                 <div class="flex flex-wrap items-center justify-between gap-2 px-4 py-3 border-b border-slate-100">
                     <p class="text-xs font-bold uppercase tracking-widest text-slate-400">
                         Students
@@ -158,7 +186,8 @@
                                 <p class="text-sm font-semibold text-slate-800" x-text="s.name"></p>
                                 <p class="text-xs text-slate-400 truncate">
                                     <span class="font-mono" x-text="s.student_number"></span>
-                                    <span x-show="s.school"> · <span x-text="s.school"></span></span>
+                                    · <span x-text="majorLabel(s.major)"></span>
+                                    · <span x-text="blockLabel(s.block)"></span>
                                 </p>
                             </div>
                             <span x-show="s.already_scheduled"

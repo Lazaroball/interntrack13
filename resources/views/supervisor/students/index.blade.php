@@ -31,27 +31,77 @@
         </span>
     </div>
 
-    {{-- ── Client-side Search ── --}}
-    {{-- No backend search/filter exists on this controller, so this is a pure JS filter over the already-scoped list. --}}
+    {{-- ── Client-side Search and Filters ── --}}
+    {{-- Pure JS filter over the already-scoped list. Filter options are built from the listed students. --}}
     @if ($deployments->isNotEmpty())
-        <div class="bg-white rounded-2xl border border-slate-100 shadow-sm shadow-blue-50 px-5 py-5">
+        @php
+            $selectClass = 'w-full px-3.5 py-2.5 rounded-xl border-2 border-slate-200 bg-white text-sm text-slate-700 outline-none transition-all duration-200 focus:ring-2 focus:ring-blue-300 focus:border-blue-400';
+            $labelClass  = 'block text-xs font-bold uppercase tracking-widest text-slate-400 mb-1.5';
+        @endphp
+
+        <div class="bg-white rounded-2xl border border-slate-100 shadow-sm shadow-blue-50 px-5 py-5 space-y-4">
             <div class="relative">
                 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
                      stroke-width="2" stroke-linecap="round" stroke-linejoin="round"
                      class="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400">
                     <circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/>
                 </svg>
-                <input type="text" id="searchInput"
+                <input type="text" id="searchInput" autocomplete="off" aria-label="Search students"
                        placeholder="Search by student name, student number, or partner school…"
                        class="w-full pl-9 pr-4 py-2.5 rounded-xl border-2 border-slate-200 bg-white text-sm
                               text-slate-700 placeholder-slate-400 outline-none transition-all duration-200
                               focus:ring-2 focus:ring-blue-300 focus:border-blue-400" />
             </div>
+
+            <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+                <div>
+                    <label for="stageFilter" class="{{ $labelClass }}">Stage</label>
+                    <select id="stageFilter" autocomplete="off" class="{{ $selectClass }}">
+                        <option value="">All stages</option>
+                    </select>
+                </div>
+                <div>
+                    <label for="schoolFilter" class="{{ $labelClass }}">Partner School</label>
+                    <select id="schoolFilter" autocomplete="off" class="{{ $selectClass }}">
+                        <option value="">All partner schools</option>
+                    </select>
+                </div>
+                <div>
+                    <label for="programFilter" class="{{ $labelClass }}">Program</label>
+                    <select id="programFilter" autocomplete="off" class="{{ $selectClass }}">
+                        <option value="">All programs</option>
+                    </select>
+                </div>
+                <div>
+                    <label for="blockFilter" class="{{ $labelClass }}">Block</label>
+                    <select id="blockFilter" autocomplete="off" class="{{ $selectClass }}">
+                        <option value="">All blocks</option>
+                    </select>
+                </div>
+            </div>
+
+            <div class="flex items-center justify-between gap-3">
+                <p id="resultCount" aria-live="polite" class="text-xs font-semibold text-slate-500">
+                    Showing {{ $deployments->count() }} of {{ $deployments->count() }}
+                </p>
+                <button type="button" id="clearFilters" disabled
+                        class="px-3 py-1.5 rounded-lg text-xs font-bold bg-white text-slate-600 border border-slate-200 hover:bg-slate-100 transition-all duration-150 disabled:opacity-50">
+                    Clear filters
+                </button>
+            </div>
+        </div>
+
+        <div id="noResults" style="display: none"
+             class="bg-white rounded-2xl border border-slate-100 shadow-sm shadow-blue-50 text-center py-12 px-6">
+            <p class="text-sm font-bold text-slate-700">No students match</p>
+            <p class="text-sm text-slate-400 mt-1">Try a different search or clear the filters.</p>
         </div>
     @endif
 
     {{-- ── Student List ── --}}
     @if ($deployments->isNotEmpty())
+
+        <div id="studentList" class="space-y-6">
 
         {{-- Desktop table --}}
         <div class="hidden md:block bg-white rounded-2xl border border-slate-100 shadow-sm shadow-blue-50 overflow-hidden">
@@ -60,7 +110,9 @@
                     <thead>
                         <tr class="bg-slate-50 border-b border-slate-100">
                             <th class="text-left px-5 py-3 text-[11px] font-bold uppercase tracking-widest text-slate-400">Student</th>
+                            <th class="text-left px-4 py-3 text-[11px] font-bold uppercase tracking-widest text-slate-400 whitespace-nowrap">Stage</th>
                             <th class="text-left px-4 py-3 text-[11px] font-bold uppercase tracking-widest text-slate-400 whitespace-nowrap">Program</th>
+                            <th class="text-left px-4 py-3 text-[11px] font-bold uppercase tracking-widest text-slate-400 whitespace-nowrap">Block</th>
                             <th class="text-left px-4 py-3 text-[11px] font-bold uppercase tracking-widest text-slate-400 whitespace-nowrap">Partner School</th>
                             <th class="text-left px-4 py-3 text-[11px] font-bold uppercase tracking-widest text-slate-400 whitespace-nowrap">Deployment Date</th>
                             <th class="text-left px-4 py-3 text-[11px] font-bold uppercase tracking-widest text-slate-400 whitespace-nowrap">Academic Year</th>
@@ -73,7 +125,12 @@
                         @foreach ($deployments as $deployment)
                             @php $student = $deployment->student; @endphp
                             <tr class="hover:bg-blue-50/40 transition-colors duration-100"
-                                data-search="{{ strtolower(($student->first_name ?? '').' '.($student->last_name ?? '').' '.($student->student_number ?? '').' '.optional($deployment->partnerSchool)->school_name) }}">
+                                data-stage="{{ $deployment->program }}"
+                                data-school="{{ $deployment->partner_school_id }}"
+                                data-school-name="{{ $deployment->partnerSchool?->school_name ?? 'No partner school assigned' }}"
+                                data-program="{{ trim((string) $student?->program) ?: '__none__' }}"
+                                data-block="{{ trim((string) $student?->block) ?: '__none__' }}"
+                                data-search="{{ mb_strtolower(implode(' ', array_filter([$student?->first_name, $student?->middle_name, $student?->last_name, $student?->student_number, $deployment->partnerSchool?->school_name]))) }} {{ mb_strtolower(trim($student?->first_name . ' ' . $student?->last_name)) }}">
 
                                 {{-- Student --}}
                                 <td class="px-5 py-4">
@@ -93,9 +150,19 @@
                                     </div>
                                 </td>
 
-                                {{-- Program --}}
+                                {{-- Stage --}}
                                 <td class="px-4 py-4 text-slate-700 font-medium whitespace-nowrap">
                                     {{ $deployment->program ?? '—' }}
+                                </td>
+
+                                {{-- Program --}}
+                                <td class="px-4 py-4 text-slate-700 font-medium">
+                                    {{ $student?->program ?: '—' }}
+                                </td>
+
+                                {{-- Block --}}
+                                <td class="px-4 py-4 text-slate-700 font-medium whitespace-nowrap">
+                                    {{ $student?->block ?: '—' }}
                                 </td>
 
                                 {{-- Partner School --}}
@@ -179,7 +246,12 @@
             @foreach ($deployments as $deployment)
                 @php $student = $deployment->student; $status = $deployment->status; @endphp
                 <div class="bg-white rounded-2xl border border-slate-100 shadow-sm shadow-blue-50 p-4"
-                     data-search="{{ strtolower(($student->first_name ?? '').' '.($student->last_name ?? '').' '.($student->student_number ?? '').' '.optional($deployment->partnerSchool)->school_name) }}">
+                     data-stage="{{ $deployment->program }}"
+                     data-school="{{ $deployment->partner_school_id }}"
+                     data-school-name="{{ $deployment->partnerSchool?->school_name ?? 'No partner school assigned' }}"
+                     data-program="{{ trim((string) $student?->program) ?: '__none__' }}"
+                     data-block="{{ trim((string) $student?->block) ?: '__none__' }}"
+                     data-search="{{ mb_strtolower(implode(' ', array_filter([$student?->first_name, $student?->middle_name, $student?->last_name, $student?->student_number, $deployment->partnerSchool?->school_name]))) }} {{ mb_strtolower(trim($student?->first_name . ' ' . $student?->last_name)) }}">
 
                     <div class="flex items-center gap-3 mb-3">
                         <div class="w-10 h-10 rounded-xl bg-blue-100 flex items-center justify-center
@@ -200,8 +272,16 @@
 
                     <dl class="grid grid-cols-2 gap-y-2 gap-x-3 text-xs mb-3">
                         <div>
-                            <dt class="text-slate-400 font-semibold uppercase tracking-wide text-[10px]">Program</dt>
+                            <dt class="text-slate-400 font-semibold uppercase tracking-wide text-[10px]">Stage</dt>
                             <dd class="text-slate-700 font-medium">{{ $deployment->program ?? '—' }}</dd>
+                        </div>
+                        <div>
+                            <dt class="text-slate-400 font-semibold uppercase tracking-wide text-[10px]">Program</dt>
+                            <dd class="text-slate-700 font-medium">{{ $student?->program ?: '—' }}</dd>
+                        </div>
+                        <div>
+                            <dt class="text-slate-400 font-semibold uppercase tracking-wide text-[10px]">Block</dt>
+                            <dd class="text-slate-700 font-medium">{{ $student?->block ?: '—' }}</dd>
                         </div>
                         <div>
                             <dt class="text-slate-400 font-semibold uppercase tracking-wide text-[10px]">Partner School</dt>
@@ -270,6 +350,8 @@
             @endforeach
         </div>
 
+        </div>
+
     @else
         {{-- ── Empty State ── --}}
         <div class="bg-white rounded-2xl border border-slate-100 shadow-sm shadow-blue-50 text-center py-16 px-6">
@@ -285,7 +367,7 @@
 
 </main>
 
-{{-- ── Vanilla Javascript Client-side Search ── --}}
+{{-- ── Vanilla Javascript Search and Filters ── --}}
 <script>
     const searchInput = document.getElementById('searchInput');
 
@@ -294,14 +376,72 @@
         const cardRows = Array.from(document.querySelectorAll('#studentCardList > div'));
         const allRows = tableRows.concat(cardRows);
 
-        searchInput.addEventListener('input', () => {
-            const term = searchInput.value.trim().toLowerCase();
+        const clearButton = document.getElementById('clearFilters');
+        const resultCount = document.getElementById('resultCount');
+        const noResults = document.getElementById('noResults');
+        const studentList = document.getElementById('studentList');
+
+        // In cascade order: each dropdown is limited by the ones before it.
+        const filters = [
+            { key: 'stage',   el: document.getElementById('stageFilter'),   label: (row) => row.dataset.stage },
+            { key: 'school',  el: document.getElementById('schoolFilter'),  label: (row) => row.dataset.schoolName },
+            { key: 'program', el: document.getElementById('programFilter'), label: (row) => row.dataset.program === '__none__' ? 'No program' : row.dataset.program },
+            { key: 'block',   el: document.getElementById('blockFilter'),   label: (row) => row.dataset.block === '__none__' ? 'No block' : 'Block ' + row.dataset.block },
+        ];
+
+        const matches = (row, list) => list.every((f) => f.el.value === '' || row.dataset[f.key] === f.el.value);
+
+        // Rebuild the options of every dropdown from position "start" onwards.
+        const buildOptions = (start) => {
+            filters.slice(start).forEach((filter, offset) => {
+                const parents = filters.slice(0, start + offset);
+                const options = new Map();
+
+                tableRows
+                    .filter((row) => matches(row, parents))
+                    .forEach((row) => options.set(row.dataset[filter.key], filter.label(row)));
+
+                filter.el.length = 1; // keep the "All" option
+                Array.from(options)
+                    .sort((a, b) => a[1].localeCompare(b[1], undefined, { numeric: true }))
+                    .forEach(([value, text]) => filter.el.add(new Option(text, value)));
+            });
+        };
+
+        const apply = () => {
+            const term = searchInput.value.trim().toLowerCase().replace(/\s+/g, ' ');
+            const isVisible = (row) => matches(row, filters) && row.dataset.search.includes(term);
 
             allRows.forEach((row) => {
-                const match = row.dataset.search.includes(term);
-                row.style.display = match ? '' : 'none';
+                row.style.display = isVisible(row) ? '' : 'none';
+            });
+
+            const shown = tableRows.filter(isVisible).length;
+
+            resultCount.textContent = `Showing ${shown} of ${tableRows.length}`;
+            noResults.style.display = shown === 0 ? '' : 'none';
+            studentList.style.display = shown === 0 ? 'none' : '';
+            clearButton.disabled = term === '' && filters.every((f) => f.el.value === '');
+        };
+
+        searchInput.addEventListener('input', apply);
+
+        filters.forEach((filter, index) => {
+            filter.el.addEventListener('change', () => {
+                buildOptions(index + 1); // the dropdowns after this one go back to "All"
+                apply();
             });
         });
+
+        clearButton.addEventListener('click', () => {
+            searchInput.value = '';
+            filters.forEach((f) => { f.el.value = ''; });
+            buildOptions(0);
+            apply();
+        });
+
+        buildOptions(0);
+        apply();
     }
 </script>
 

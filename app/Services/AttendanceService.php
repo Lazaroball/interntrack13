@@ -21,20 +21,27 @@ use Illuminate\Support\Str;
  *
  * A Student Head belongs to a SLOT: partner school + program + block.
  *
- * WHO REVIEWS (one rule, see reviewersFor()):
- *   - A Student Head's own attendance      -> the Cooperating Teacher (CT) of the school.
- *   - A student whose school + block has an active head -> that head.
- *   - A student whose school + block has NO active head, or while a "head
- *     unavailable" report is open for that slot -> the CT of the school
- *     (the head may still act while a report is open).
+ * WHO REVIEWS (see reviewersFor()):
+ *   - A Student Head's own attendance -> the Cooperating Teacher (CT) only.
+ *   - Any other student               -> the head of the slot (if any) AND the CT.
+ *     The CT can always act, even when the head is around. First to act wins.
+ *
+ * WHO COUNTS THE HOURS:
+ *   - The head collects: accepting / editing a Time Out (or pausing) sends the
+ *     entry to the CT as "awaiting_teacher". No hours count yet.
+ *   - The CT confirms: hours count (completed).
+ *   - When the CT accepts / edits a Time Out directly, it completes right away.
  *
  * Flow:
  *   student  timeIn()  -> waiting_head
  *   reviewer acceptTimeIn() / editTimeIn() / cancel()  -> in_progress / cancelled
  *   student  timeOut() -> waiting_timeout
- *   reviewer acceptTimeOut() / editTimeOut()           -> completed (hours counted)
- *   reviewer pause()   -> completed at the pause time; the student then needs a new Time In
- *   system   autoCloseStale() -> 6:00 PM close, waits for the reviewer
+ *   head     acceptTimeOut() / editTimeOut()  -> awaiting_teacher
+ *   CT       acceptTimeOut() / editTimeOut()  -> completed (hours counted)
+ *   CT       acceptTimeOut() on awaiting_teacher = confirm -> completed
+ *   CT       cancel() on awaiting_teacher = return to the head -> waiting_timeout
+ *   reviewer pause()   -> head: awaiting_teacher, CT: completed at the pause time
+ *   system   autoCloseStale() -> 5:00 PM close, waits for the reviewer
  *   system   expireStale()    -> a waiting entry older than 15 days becomes "expired"
  *   coordinator decides an expired entry: accept / edit / reject
  *
@@ -44,8 +51,9 @@ class AttendanceService
 {
     public const TZ = 'Asia/Manila';
 
-    public const OPEN_TIME  = '06:00:00';
-    public const CLOSE_TIME = '18:00:00';
+    public const OPEN_TIME   = '06:00:00';
+    public const CLOSE_TIME  = '17:00:00';
+    public const CLOSE_LABEL = '5:00 PM';
 
     public const MAX_BACKDATE_DAYS = 7;
     public const MAX_GPS_ACCURACY_M = 150;
@@ -168,7 +176,7 @@ class AttendanceService
 
     /*
     |--------------------------------------------------------------------------
-    | Who reviews whom (the ONE rule)
+    | Who reviews whom
     |--------------------------------------------------------------------------
     */
 
@@ -193,6 +201,7 @@ class AttendanceService
 
     /**
      * Who may review this student's attendance right now.
+     * The CT can ALWAYS act. The head can act on students of his own slot.
      *
      * @return array{head:bool,teacher:bool}
      */
@@ -203,17 +212,9 @@ class AttendanceService
             return ['head' => false, 'teacher' => true];
         }
 
-        $schoolId = $student->current_school_id;
-
-        // No active head for this school + block: the CT covers it.
-        if (! $this->headAssignmentFor($student, $schoolId)) {
-            return ['head' => false, 'teacher' => true];
-        }
-
-        // The slot has a head. The CT joins only while a report is open.
         return [
-            'head'    => true,
-            'teacher' => HeadUnavailabilityReport::hasOpenForSlot($schoolId, $student->program, (string) $student->block),
+            'head'    => (bool) $this->headAssignmentFor($student),
+            'teacher' => true,
         ];
     }
 
@@ -232,24 +233,17 @@ class AttendanceService
             ->first();
     }
 
-    /** Why nobody can review this student's attendance. Null when someone can. */
+    /**
+     * Why attendance cannot be reviewed for this student. Null when it can.
+     * The CT confirms every entry, so the school needs an active CT.
+     */
     public function reviewerProblem(Student $student): ?string
     {
-        $who = $this->reviewersFor($student);
-
-        if ($who['head'] || $this->teacherFor($student)) {
+        if ($this->teacherFor($student)) {
             return null;
         }
 
-        if ($this->activeAssignment($student)) {
-            return 'Your school has no active Cooperating Teacher yet, so nobody can approve your attendance as Student Head. Please tell your coordinator.';
-        }
-
-        if (blank($student->block)) {
-            return 'You are not assigned to a block and your school has no active Cooperating Teacher yet. Please tell your coordinator.';
-        }
-
-        return 'Your block at this school has no Student Head and the school has no active Cooperating Teacher yet. Please tell your coordinator.';
+        return 'Your school has no active Cooperating Teacher yet, so nobody can confirm your attendance. Please tell your coordinator.';
     }
 
     /** May this Student Head review this student's attendance? */
@@ -272,14 +266,12 @@ class AttendanceService
             && (int) $student->current_school_id === (int) $mine->partner_school_id;
     }
 
-    /** May this CT review this entry? (school + the one rule) */
+    /** May this CT review this entry? Any entry made at the CT's school. */
     public function canTeacherReviewLog(CooperatingTeacher $teacher, DailyLog $log): bool
     {
         $log->loadMissing('student');
 
-        return $log->student !== null
-            && $teacher->servesLog($log)
-            && $this->reviewersFor($log->student)['teacher'];
+        return $log->student !== null && $teacher->servesLog($log);
     }
 
     /** @param Student|CooperatingTeacher $reviewer */
@@ -316,59 +308,25 @@ class AttendanceService
             ->pluck('id');
     }
 
-    /* ------------------------- CT: what the teacher covers ------------------------- */
-
-    /** Heads, slots with an active head and slots with an open report, loaded once. */
-    private function teacherContext(): array
-    {
-        $heads   = StudentHeadAssignment::active()->get(['student_id', 'partner_school_id', 'program', 'block']);
-        $reports = HeadUnavailabilityReport::unresolved()->headUnavailable()->get(['partner_school_id', 'program', 'block']);
-
-        return [
-            'head_ids'    => $heads->pluck('student_id')->all(),
-            'head_blocks' => $heads->map(fn ($a) => $this->slotKey($a->partner_school_id, $a->program, $a->block))->all(),
-            'open_blocks' => $reports->map(fn ($r) => $this->slotKey($r->partner_school_id, $r->program, $r->block))->all(),
-        ];
-    }
-
-    private function slotKey($schoolId, ?string $program, $block): string
-    {
-        return (int) $schoolId . '|' . $program . '|' . (string) $block;
-    }
-
-    /** Same answer as reviewersFor()['teacher'], without a query per student. */
-    private function teacherMayReview(Student $student, int $schoolId, array $ctx): bool
-    {
-        if (in_array($student->id, $ctx['head_ids'])) {
-            return true;
-        }
-
-        $key = $this->slotKey($schoolId, $student->program, $student->block);
-
-        return ! in_array($key, $ctx['head_blocks']) || in_array($key, $ctx['open_blocks']);
-    }
-
-    /** Students at the CT's school whose attendance this CT reviews right now. */
+    /** Every student currently deployed at the CT's school (heads included). */
     public function teacherReviewableStudents(CooperatingTeacher $teacher): Collection
     {
         StudentHeadAssignment::reconcile();
 
-        $ctx      = $this->teacherContext();
-        $schoolId = (int) $teacher->partner_school_id;
-
         return $teacher->studentsQuery()
             ->orderBy('last_name')
             ->orderBy('first_name')
-            ->get()
-            ->filter(fn (Student $s) => $this->teacherMayReview($s, $schoolId, $ctx))
-            ->values();
+            ->get();
     }
 
     /**
      * The work list (head or CT).
      *
+     * Head: waiting_in, waiting_out, running, sent (already with the CT, read-only).
+     * CT:   waiting_in, awaiting (collected by heads, ready to confirm), waiting_out, running.
+     *
      * @param  Student|CooperatingTeacher  $reviewer
-     * @return array{waiting_in:Collection,waiting_out:Collection,running:Collection}
+     * @return array<string,Collection>
      */
     public function queueFor($reviewer): array
     {
@@ -382,7 +340,7 @@ class AttendanceService
 
         $ids = $this->reviewableStudentIds($reviewer);
 
-        $base = fn (string $status) => DailyLog::with(['student', 'deployment.partnerSchool'])
+        $base = fn (string $status) => DailyLog::with(['student', 'deployment.partnerSchool', 'timeOutReviewer'])
             ->whereIn('student_id', $ids)
             ->where('status', $status);
 
@@ -391,28 +349,23 @@ class AttendanceService
             'waiting_out' => $base(DailyLog::STATUS_WAITING_TIMEOUT)->orderBy('date')->orderBy('time_out')->get(),
             'running'     => $base(DailyLog::STATUS_IN_PROGRESS)->whereDate('date', $this->now()->toDateString())
                                 ->orderBy('time_in')->get(),
+            'sent'        => $base(DailyLog::STATUS_AWAITING_TEACHER)->orderBy('date')->orderBy('time_out')->get(),
         ];
     }
 
     private function teacherQueue(CooperatingTeacher $teacher): array
     {
-        $ctx      = $this->teacherContext();
-        $schoolId = (int) $teacher->partner_school_id;
-
         $base = fn (string $status) => $teacher->logsQuery()
-            ->with(['student', 'deployment.partnerSchool'])
+            ->with(['student', 'deployment.partnerSchool', 'timeOutReviewer'])
             ->where('status', $status);
 
-        $keep = fn (Collection $logs) => $logs
-            ->filter(fn (DailyLog $l) => $l->student && $this->teacherMayReview($l->student, $schoolId, $ctx))
-            ->values();
-
         return [
-            'waiting_in'  => $keep($base(DailyLog::STATUS_WAITING_HEAD)->orderBy('date')->orderBy('time_in')->get()),
-            'waiting_out' => $keep($base(DailyLog::STATUS_WAITING_TIMEOUT)->orderBy('date')->orderBy('time_out')->get()),
-            'running'     => $keep($base(DailyLog::STATUS_IN_PROGRESS)
+            'waiting_in'  => $base(DailyLog::STATUS_WAITING_HEAD)->orderBy('date')->orderBy('time_in')->get(),
+            'awaiting'    => $base(DailyLog::STATUS_AWAITING_TEACHER)->orderBy('date')->orderBy('time_out')->get(),
+            'waiting_out' => $base(DailyLog::STATUS_WAITING_TIMEOUT)->orderBy('date')->orderBy('time_out')->get(),
+            'running'     => $base(DailyLog::STATUS_IN_PROGRESS)
                                 ->whereDate('date', $this->now()->toDateString())
-                                ->orderBy('time_in')->get()),
+                                ->orderBy('time_in')->get(),
         ];
     }
 
@@ -479,7 +432,7 @@ class AttendanceService
         $today = $now->toDateString();
 
         if ($now->lt($this->at($today, self::OPEN_TIME)) || $now->gte($this->at($today, self::CLOSE_TIME))) {
-            throw new AttendanceException('Time In is only open from 6:00 AM to 6:00 PM (Philippines time).');
+            throw new AttendanceException('Time In is only open from 6:00 AM to ' . self::CLOSE_LABEL . ' (Philippines time).');
         }
 
         $deployment = $this->approvedDeployment($student);
@@ -627,6 +580,19 @@ class AttendanceService
         return $this->who($reviewer, 'time_out_reviewed') + ['time_out_reviewed_at' => now()];
     }
 
+    /**
+     * Stamp for a Time Out decision. When the CT confirms an entry the head already
+     * collected, only the CT id is added so the head's name and time are kept.
+     */
+    private function stampOutFor(DailyLog $log, $reviewer): array
+    {
+        if ($reviewer instanceof CooperatingTeacher && $log->status === DailyLog::STATUS_AWAITING_TEACHER) {
+            return ['time_out_reviewed_by_teacher' => $reviewer->id];
+        }
+
+        return $this->stampOut($reviewer);
+    }
+
     private function roleLabel($reviewer): string
     {
         return $reviewer instanceof CooperatingTeacher ? 'Cooperating Teacher' : 'Student Head';
@@ -677,7 +643,7 @@ class AttendanceService
             }
 
             if ($new->gt($upper)) {
-                throw new AttendanceException('The arrival time cannot be in the future or after 6:00 PM.');
+                throw new AttendanceException('The arrival time cannot be in the future or after ' . self::CLOSE_LABEL . '.');
             }
 
             $log->update([
@@ -696,14 +662,21 @@ class AttendanceService
     |--------------------------------------------------------------------------
     | Reviewer: review Time Out
     |--------------------------------------------------------------------------
+    | Head: accepting / editing sends the entry to the CT (awaiting_teacher).
+    | CT:   accepting / editing completes it and counts the hours. The CT can also
+    |       confirm an entry the head already collected.
     */
 
     public function acceptTimeOut(DailyLog $log, $reviewer): DailyLog
     {
         return $this->locked($log, $reviewer, function (DailyLog $log) use ($reviewer) {
-            $this->requireStatus($log, DailyLog::STATUS_WAITING_TIMEOUT, 'This Time Out is no longer waiting.');
+            $this->requireStatusIn(
+                $log,
+                $this->timeOutStatusesFor($reviewer),
+                'This Time Out is no longer waiting.'
+            );
 
-            return $this->complete($log, $this->stampOut($reviewer));
+            return $this->finish($reviewer, $log, $this->stampOutFor($log, $reviewer));
         });
     }
 
@@ -713,7 +686,11 @@ class AttendanceService
         $time   = $this->parseTime($time);
 
         return $this->locked($log, $reviewer, function (DailyLog $log) use ($reviewer, $time, $reason) {
-            $this->requireStatus($log, DailyLog::STATUS_WAITING_TIMEOUT, 'This Time Out is no longer waiting.');
+            $this->requireStatusIn(
+                $log,
+                $this->timeOutStatusesFor($reviewer),
+                'This Time Out is no longer waiting.'
+            );
 
             $date  = $log->date->toDateString();
             $new   = $this->at($date, $time);
@@ -724,24 +701,44 @@ class AttendanceService
             }
 
             if ($new->gt($upper)) {
-                throw new AttendanceException('Time Out cannot be in the future or after 6:00 PM.');
+                throw new AttendanceException('Time Out cannot be in the future or after ' . self::CLOSE_LABEL . '.');
             }
+
+            $attributes = $this->stampOutFor($log, $reviewer);
 
             $log->time_out    = $new->format('H:i:s');
             $log->edit_reason = $this->appendReason($log->edit_reason, "Time Out: {$reason}");
 
-            return $this->complete($log, $this->stampOut($reviewer));
+            return $this->finish($reviewer, $log, $attributes);
         });
+    }
+
+    /** Statuses a reviewer may decide a Time Out on. The CT can also confirm what a head collected. */
+    private function timeOutStatusesFor($reviewer): array
+    {
+        return $reviewer instanceof CooperatingTeacher
+            ? [DailyLog::STATUS_WAITING_TIMEOUT, DailyLog::STATUS_AWAITING_TEACHER]
+            : [DailyLog::STATUS_WAITING_TIMEOUT];
+    }
+
+    /** CT: completes and counts the hours. Head: sends the entry to the CT. */
+    private function finish($reviewer, DailyLog $log, array $attributes): DailyLog
+    {
+        return $reviewer instanceof CooperatingTeacher
+            ? $this->complete($log, $attributes)
+            : $this->sendToTeacher($log, $attributes);
     }
 
     /*
     |--------------------------------------------------------------------------
-    | Reviewer: cancel (waiting requests only)
+    | Reviewer: cancel
     |--------------------------------------------------------------------------
     | - A waiting Time In is cancelled: the student was not there.
     | - A waiting Time Out is rejected: the session goes back to "in progress"
     |   and the student can Time Out again. If that day is already over the
     |   student can no longer Time Out, so the session is cancelled instead.
+    | - An entry the head sent to the CT (awaiting_teacher) is RETURNED by the CT:
+    |   it goes back to "waiting_timeout" for the head (or the CT) to review again.
     */
 
     public function cancel(DailyLog $log, $reviewer, string $reason): DailyLog
@@ -757,6 +754,22 @@ class AttendanceService
                     'review_expires_at' => null,
                     'reminder_sent_at'  => null,
                 ] + $this->who($reviewer, 'cancelled'));
+
+                return $log;
+            }
+
+            if ($log->status === DailyLog::STATUS_AWAITING_TEACHER) {
+                if (! $reviewer instanceof CooperatingTeacher) {
+                    throw new AttendanceException('This entry is already with the Cooperating Teacher.');
+                }
+
+                $log->update([
+                    'status'            => DailyLog::STATUS_WAITING_TIMEOUT,
+                    'hours_rendered'    => 0,
+                    'cancel_reason'     => mb_substr("Returned by Cooperating Teacher: {$reason}", 0, 255),
+                    'review_expires_at' => $this->reviewDeadline(),
+                    'reminder_sent_at'  => null,
+                ]);
 
                 return $log;
             }
@@ -800,7 +813,8 @@ class AttendanceService
     | Reviewer: pause a running session
     |--------------------------------------------------------------------------
     | Closes the session at the pause time (now by default, editable). Time up to
-    | that moment counts. The student needs a new Time In, which the reviewer accepts.
+    | that moment counts once it is confirmed. The CT's pause completes right away.
+    | A head's pause is sent to the CT. The student needs a new Time In either way.
     */
 
     public function pause(DailyLog $log, $reviewer, ?string $time, string $reason): DailyLog
@@ -819,12 +833,12 @@ class AttendanceService
             }
 
             if ($at->gt($upper)) {
-                throw new AttendanceException('The pause time cannot be in the future or after 6:00 PM.');
+                throw new AttendanceException('The pause time cannot be in the future or after ' . self::CLOSE_LABEL . '.');
             }
 
             $log->time_out = $at->format('H:i:s');
 
-            return $this->complete($log, [
+            return $this->finish($reviewer, $log, [
                 'paused_at'    => $at,
                 'pause_reason' => $reason,
             ] + $this->who($reviewer, 'paused') + $this->stampOut($reviewer));
@@ -837,8 +851,10 @@ class AttendanceService
     |--------------------------------------------------------------------------
     | $data: date (Y-m-d), time_in, time_out, reason, photo (data URL), lat, lng, accuracy
     |
-    | Student Head: the head's GPS is saved but never blocks (unchanged).
+    | Student Head: the head's GPS is saved but never blocks. The entry is sent to the
+    |               CT (awaiting_teacher) and counts after the CT confirms it.
     | Cooperating Teacher: must be inside the school's radius, like a Time In.
+    |               The entry is completed and counted right away.
     */
 
     /** @param Student|CooperatingTeacher $reviewer */
@@ -847,8 +863,8 @@ class AttendanceService
         $isTeacher = $reviewer instanceof CooperatingTeacher;
 
         if ($isTeacher) {
-            if (! $reviewer->servesStudent($student) || ! $this->reviewersFor($student)['teacher']) {
-                throw new AttendanceException('You can only record attendance for students at your school whose attendance you review.');
+            if (! $reviewer->servesStudent($student)) {
+                throw new AttendanceException('You can only record attendance for students at your school.');
             }
         } elseif (! $this->canReviewStudent($reviewer, $student)) {
             throw new AttendanceException('You can only record attendance for students you review.');
@@ -889,7 +905,7 @@ class AttendanceService
         }
 
         if ($outAt->gt($upper)) {
-            throw new AttendanceException('Time Out cannot be in the future or after 6:00 PM.');
+            throw new AttendanceException('Time Out cannot be in the future or after ' . self::CLOSE_LABEL . '.');
         }
 
         $deployment = $this->approvedDeployment($student);
@@ -950,21 +966,24 @@ class AttendanceService
             $reviewer, $isTeacher, $student, $deployment, $date, $in, $out, $inAt, $outAt, $reason, $path, $point
         ) {
             $log = DailyLog::create([
-                'student_id'       => $student->id,
-                'deployment_id'    => $deployment->id,
-                'date'             => $date,
-                'time_in'          => $in,
-                'time_out'         => $out,
-                'hours_rendered'   => $this->hoursBetween($inAt, $outAt),
-                'status'           => DailyLog::STATUS_COMPLETED,
-                'edit_reason'      => mb_substr("Recorded by {$this->roleLabel($reviewer)}: {$reason}", 0, 255),
-                'recorded_by_head' => ! $isTeacher,
-                'photo_path'       => $path,
-                'recorded_lat'     => $point['lat'] ?? null,
-                'recorded_lng'     => $point['lng'] ?? null,
+                'student_id'        => $student->id,
+                'deployment_id'     => $deployment->id,
+                'date'              => $date,
+                'time_in'           => $in,
+                'time_out'          => $out,
+                'hours_rendered'    => $this->hoursBetween($inAt, $outAt),
+                'status'            => $isTeacher ? DailyLog::STATUS_COMPLETED : DailyLog::STATUS_AWAITING_TEACHER,
+                'review_expires_at' => $isTeacher ? null : $this->reviewDeadline(),
+                'edit_reason'       => mb_substr("Recorded by {$this->roleLabel($reviewer)}: {$reason}", 0, 255),
+                'recorded_by_head'  => ! $isTeacher,
+                'photo_path'        => $path,
+                'recorded_lat'      => $point['lat'] ?? null,
+                'recorded_lng'      => $point['lng'] ?? null,
             ] + $this->stampIn($reviewer) + $this->stampOut($reviewer) + $this->who($reviewer, 'recorded'));
 
-            $this->syncStudentHours($student, $deployment->program);
+            if ($isTeacher) {
+                $this->syncStudentHours($student, $deployment->program);
+            }
 
             return $log;
         });
@@ -972,9 +991,9 @@ class AttendanceService
 
     /*
     |--------------------------------------------------------------------------
-    | 6:00 PM automatic close (and stale sessions from earlier days)
+    | 5:00 PM automatic close (and stale sessions from earlier days)
     |--------------------------------------------------------------------------
-    | A running session is closed at 6:00 PM and waits for the reviewer.
+    | A running session is closed at 5:00 PM and waits for the reviewer.
     | No hours are counted until it is accepted. The 15-day window starts here.
     */
 
@@ -1068,7 +1087,12 @@ class AttendanceService
     public function coordinatorAccept(DailyLog $log, Coordinator $coordinator): DailyLog
     {
         return $this->lockedExpired($log, function (DailyLog $log) use ($coordinator) {
-            if ($log->expired_from !== DailyLog::STATUS_WAITING_TIMEOUT || ! $log->time_out) {
+            $hadTimeOut = in_array($log->expired_from, [
+                DailyLog::STATUS_WAITING_TIMEOUT,
+                DailyLog::STATUS_AWAITING_TEACHER,
+            ], true);
+
+            if (! $hadTimeOut || ! $log->time_out) {
                 throw new AttendanceException('This entry has no Time Out yet. Enter both times, or reject it.');
             }
 
@@ -1100,7 +1124,7 @@ class AttendanceService
             }
 
             if ($outAt->gt($upper)) {
-                throw new AttendanceException('Time Out cannot be in the future or after 6:00 PM.');
+                throw new AttendanceException('Time Out cannot be in the future or after ' . self::CLOSE_LABEL . '.');
             }
 
             $clash = DailyLog::where('student_id', $log->student_id)
@@ -1151,7 +1175,7 @@ class AttendanceService
     | Hours
     |--------------------------------------------------------------------------
     | students.field_study_hours / internship_hours = floor of the total of
-    | COMPLETED (accepted) logs for that program, same rule the old controller used.
+    | COMPLETED (confirmed) logs for that program. awaiting_teacher counts nothing.
     */
 
     public function syncStudentHours(Student $student, ?string $program): void
@@ -1219,6 +1243,13 @@ class AttendanceService
         }
     }
 
+    private function requireStatusIn(DailyLog $log, array $statuses, string $message): void
+    {
+        if (! in_array($log->status, $statuses, true)) {
+            throw new AttendanceException($message);
+        }
+    }
+
     /**
      * Sets hours, marks the row completed, applies $attributes and updates the student's totals.
      * time_in / time_out must already be set on $log.
@@ -1244,6 +1275,30 @@ class AttendanceService
             $log->student ?? $log->student()->first(),
             optional($log->deployment)->program ?? optional(Deployment::find($log->deployment_id))->program
         );
+
+        return $log;
+    }
+
+    /**
+     * The head collected this entry: it now waits for the CT. No hours are counted yet.
+     * The 15-day window starts again so the CT gets a full window.
+     */
+    private function sendToTeacher(DailyLog $log, array $attributes = []): DailyLog
+    {
+        $in  = $log->startsAt();
+        $out = $log->endsAt();
+
+        if (! $in || ! $out || $out->lte($in)) {
+            throw new AttendanceException('Time Out must be later than Time In.');
+        }
+
+        $log->forceFill($attributes);
+
+        $log->hours_rendered    = $this->hoursBetween($in, $out);
+        $log->status            = DailyLog::STATUS_AWAITING_TEACHER;
+        $log->review_expires_at = $this->reviewDeadline();
+        $log->reminder_sent_at  = null;
+        $log->save();
 
         return $log;
     }

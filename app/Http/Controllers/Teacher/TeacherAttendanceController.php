@@ -15,6 +15,9 @@ use Illuminate\Support\Facades\Storage;
 /**
  * Cooperating Teacher attendance pages. Only reachable through the
  * "cooperating.teacher" middleware (active CT account).
+ *
+ * The CT can act on every student at the school, with or without a Student Head.
+ * Entries a head collected (awaiting_teacher) are confirmed, edited or returned here.
  */
 class TeacherAttendanceController extends Controller
 {
@@ -32,7 +35,9 @@ class TeacherAttendanceController extends Controller
         $teacher = $this->teacher($request);
         $queue   = $this->attendance->queueFor($teacher);
 
-        $waiting = $queue['waiting_in']->concat($queue['waiting_out']);
+        $waiting = $queue['waiting_in']
+            ->concat($queue['waiting_out'])
+            ->concat($queue['awaiting']);
 
         return view('teacher.attendance.index', [
             'teacher'      => $teacher,
@@ -50,13 +55,19 @@ class TeacherAttendanceController extends Controller
     {
         $teacher = $this->teacher($request);
 
+        $message = match ($log->status) {
+            DailyLog::STATUS_AWAITING_TEACHER => 'Confirmed. The hours are counted.',
+            default                           => 'Accepted.',
+        };
+
         return $this->run(function () use ($log, $teacher) {
             match ($log->status) {
-                DailyLog::STATUS_WAITING_HEAD    => $this->attendance->acceptTimeIn($log, $teacher),
-                DailyLog::STATUS_WAITING_TIMEOUT => $this->attendance->acceptTimeOut($log, $teacher),
+                DailyLog::STATUS_WAITING_HEAD     => $this->attendance->acceptTimeIn($log, $teacher),
+                DailyLog::STATUS_WAITING_TIMEOUT,
+                DailyLog::STATUS_AWAITING_TEACHER => $this->attendance->acceptTimeOut($log, $teacher),
                 default => throw new AttendanceException('This entry is no longer waiting.'),
             };
-        }, 'Accepted.');
+        }, $message);
     }
 
     public function edit(Request $request, DailyLog $log)
@@ -70,8 +81,9 @@ class TeacherAttendanceController extends Controller
 
         return $this->run(function () use ($log, $teacher, $data) {
             match ($log->status) {
-                DailyLog::STATUS_WAITING_HEAD    => $this->attendance->editTimeIn($log, $teacher, $data['time'], $data['reason']),
-                DailyLog::STATUS_WAITING_TIMEOUT => $this->attendance->editTimeOut($log, $teacher, $data['time'], $data['reason']),
+                DailyLog::STATUS_WAITING_HEAD     => $this->attendance->editTimeIn($log, $teacher, $data['time'], $data['reason']),
+                DailyLog::STATUS_WAITING_TIMEOUT,
+                DailyLog::STATUS_AWAITING_TEACHER => $this->attendance->editTimeOut($log, $teacher, $data['time'], $data['reason']),
                 default => throw new AttendanceException('This entry is no longer waiting.'),
             };
         }, 'Time updated and accepted.');
@@ -83,9 +95,15 @@ class TeacherAttendanceController extends Controller
 
         $teacher = $this->teacher($request);
 
+        $message = match ($log->status) {
+            DailyLog::STATUS_AWAITING_TEACHER => 'Returned to the Student Head.',
+            DailyLog::STATUS_WAITING_TIMEOUT  => 'Time Out rejected.',
+            default                           => 'Request cancelled.',
+        };
+
         return $this->run(
             fn () => $this->attendance->cancel($log, $teacher, $data['reason']),
-            $log->status === DailyLog::STATUS_WAITING_TIMEOUT ? 'Time Out rejected.' : 'Request cancelled.'
+            $message
         );
     }
 

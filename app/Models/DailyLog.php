@@ -12,12 +12,13 @@ class DailyLog extends Model
 
     public const TZ = 'Asia/Manila';
 
-    public const STATUS_WAITING_HEAD    = 'waiting_head';    // Time In tapped, waiting for the reviewer (head or CT)
-    public const STATUS_IN_PROGRESS     = 'in_progress';     // Time In accepted, the clock is running
-    public const STATUS_WAITING_TIMEOUT = 'waiting_timeout'; // Time Out tapped, waiting for the reviewer
-    public const STATUS_COMPLETED       = 'completed';       // accepted and counted
-    public const STATUS_CANCELLED       = 'cancelled';       // counts nothing
-    public const STATUS_EXPIRED         = 'expired';         // waited 15 days, now with the coordinator
+    public const STATUS_WAITING_HEAD     = 'waiting_head';     // Time In tapped, waiting for the reviewer (head or CT)
+    public const STATUS_IN_PROGRESS      = 'in_progress';      // Time In accepted, the clock is running
+    public const STATUS_WAITING_TIMEOUT  = 'waiting_timeout';  // Time Out tapped, waiting for the reviewer
+    public const STATUS_AWAITING_TEACHER = 'awaiting_teacher'; // collected by the Student Head, waiting for the CT to confirm
+    public const STATUS_COMPLETED        = 'completed';        // confirmed and counted
+    public const STATUS_CANCELLED        = 'cancelled';        // counts nothing
+    public const STATUS_EXPIRED          = 'expired';          // waited 15 days, now with the coordinator
 
     /** A waiting entry can wait this long before it escalates to the coordinator. */
     public const REVIEW_WINDOW_DAYS = 15;
@@ -145,18 +146,27 @@ class DailyLog extends Model
     |--------------------------------------------------------------------------
     */
 
-    /** Only accepted time counts toward hours. */
+    /** Only confirmed time counts toward hours. */
     public function scopeCounted($query)
     {
         return $query->where('status', self::STATUS_COMPLETED);
     }
 
+    /** Entries still waiting for someone (reviewer, or the CT after the head collected them). */
     public function scopeWaiting($query)
     {
-        return $query->whereIn('status', [self::STATUS_WAITING_HEAD, self::STATUS_WAITING_TIMEOUT]);
+        return $query->whereIn('status', [
+            self::STATUS_WAITING_HEAD,
+            self::STATUS_WAITING_TIMEOUT,
+            self::STATUS_AWAITING_TEACHER,
+        ]);
     }
 
-    /** Rows that block a new Time In (still open or waiting). Expired rows do not block. */
+    /**
+     * Rows that block a new Time In (still open or waiting for the first review).
+     * awaiting_teacher does NOT block: the student's own part is finished.
+     * Expired rows do not block.
+     */
     public function scopeOpenSession($query)
     {
         return $query->whereIn('status', [
@@ -211,25 +221,39 @@ class DailyLog extends Model
         return $this->status === self::STATUS_EXPIRED;
     }
 
+    /** Waiting for the FIRST review (head or CT). The student's page uses this. */
     public function getNeedsApprovalAttribute(): bool
     {
         return in_array($this->status, [self::STATUS_WAITING_HEAD, self::STATUS_WAITING_TIMEOUT], true);
     }
 
+    /** Collected by the Student Head and waiting for the CT to confirm. */
+    public function getIsAwaitingTeacherAttribute(): bool
+    {
+        return $this->status === self::STATUS_AWAITING_TEACHER;
+    }
+
+    /** Waiting for anybody (used by the 15-day counters). */
+    public function getIsWaitingReviewAttribute(): bool
+    {
+        return $this->needs_approval || $this->is_awaiting_teacher;
+    }
+
     public function getStatusLabelAttribute(): string
     {
         return match ($this->status) {
-            self::STATUS_WAITING_HEAD    => 'Time In waiting for approval',
-            self::STATUS_IN_PROGRESS     => 'In Progress',
-            self::STATUS_WAITING_TIMEOUT => 'Time Out waiting for approval',
-            self::STATUS_COMPLETED       => $this->paused_at
+            self::STATUS_WAITING_HEAD     => 'Time In waiting for approval',
+            self::STATUS_IN_PROGRESS      => 'In Progress',
+            self::STATUS_WAITING_TIMEOUT  => 'Time Out waiting for approval',
+            self::STATUS_AWAITING_TEACHER => 'Waiting for Cooperating Teacher',
+            self::STATUS_COMPLETED        => $this->paused_at
                 ? 'Paused'
                 : ($this->expired_decision ? 'Completed (decided by coordinator)' : 'Completed'),
-            self::STATUS_CANCELLED       => $this->expired_decision === self::DECISION_REJECTED
+            self::STATUS_CANCELLED        => $this->expired_decision === self::DECISION_REJECTED
                 ? 'Rejected by coordinator'
                 : 'Cancelled',
-            self::STATUS_EXPIRED         => 'Expired, with the coordinator',
-            default                      => ucfirst((string) $this->status),
+            self::STATUS_EXPIRED          => 'Expired, with the coordinator',
+            default                       => ucfirst((string) $this->status),
         };
     }
 
@@ -266,6 +290,18 @@ class DailyLog extends Model
         return $this->timeOutTeacher?->full_name ?? $this->timeOutReviewer?->full_name;
     }
 
+    /** The Student Head who collected the Time Out (null when the CT acted alone). */
+    public function getCollectedByNameAttribute(): ?string
+    {
+        return $this->timeOutReviewer?->full_name;
+    }
+
+    /** The CT who confirmed the Time Out. */
+    public function getConfirmedByNameAttribute(): ?string
+    {
+        return $this->timeOutTeacher?->full_name;
+    }
+
     public function getRecordedByNameAttribute(): ?string
     {
         return $this->recorderTeacher?->full_name ?? $this->recorder?->full_name;
@@ -298,7 +334,7 @@ class DailyLog extends Model
     {
         $start = $this->review_started_at;
 
-        if (! $this->needs_approval || ! $start) {
+        if (! $this->is_waiting_review || ! $start) {
             return null;
         }
 
@@ -310,7 +346,7 @@ class DailyLog extends Model
     {
         $deadline = $this->reviewDeadline();
 
-        if (! $this->needs_approval || ! $deadline) {
+        if (! $this->is_waiting_review || ! $deadline) {
             return null;
         }
 

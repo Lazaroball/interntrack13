@@ -15,6 +15,12 @@
     $field = 'w-full px-3 py-2 rounded-xl border-2 border-slate-200 text-sm focus:ring-2 focus:ring-blue-300 outline-none';
     $fmt   = fn ($t) => $t ? \Carbon\Carbon::parse($t)->format('g:i A') : '—';
     $chip  = fn ($on) => $on ? 'bg-blue-600 text-white' : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-50';
+
+    // Entries that already had a Time Out when they expired
+    $outStatuses = [
+        \App\Models\DailyLog::STATUS_WAITING_TIMEOUT,
+        \App\Models\DailyLog::STATUS_AWAITING_TEACHER,
+    ];
 @endphp
 
 <body class="min-h-screen bg-slate-50 text-slate-900 antialiased">
@@ -80,9 +86,15 @@
                     @foreach ($logs as $log)
                         @php
                             $s          = $log->student;
-                            $hasOut     = $log->expired_from === \App\Models\DailyLog::STATUS_WAITING_TIMEOUT && $log->time_out;
+                            $hasOut     = in_array($log->expired_from, $outStatuses, true) && $log->time_out;
                             $inValue    = \Carbon\Carbon::parse($log->requested_time_in ?: $log->time_in)->format('H:i');
                             $outValue   = $hasOut ? \Carbon\Carbon::parse($log->time_out)->format('H:i') : '';
+
+                            $waitingLabel = match ($log->expired_from) {
+                                \App\Models\DailyLog::STATUS_WAITING_TIMEOUT  => 'Time Out was waiting',
+                                \App\Models\DailyLog::STATUS_AWAITING_TEACHER => 'Waiting for Cooperating Teacher to confirm',
+                                default                                       => 'Time In was waiting',
+                            };
                         @endphp
 
                         <div class="p-5" x-data="{ mode: null }">
@@ -113,10 +125,10 @@
                                             Expired {{ $log->expired_at?->diffForHumans() }}
                                         </span>
                                         <span class="px-2 py-0.5 rounded-full bg-blue-50 text-blue-700 ring-1 ring-blue-200">
-                                            {{ $log->expired_from === \App\Models\DailyLog::STATUS_WAITING_TIMEOUT ? 'Time Out was waiting' : 'Time In was waiting' }}
+                                            {{ $waitingLabel }}
                                         </span>
                                         @if ($log->auto_closed)
-                                            <span class="px-2 py-0.5 rounded-full bg-violet-50 text-violet-700 ring-1 ring-violet-200">Closed automatically at 6:00 PM</span>
+                                            <span class="px-2 py-0.5 rounded-full bg-violet-50 text-violet-700 ring-1 ring-violet-200">Closed automatically at {{ $fmt($log->time_out) }}</span>
                                         @endif
                                     </div>
 
@@ -152,11 +164,11 @@
                                 @csrf
                                 <div>
                                     <label class="block text-xs font-semibold text-slate-500 mb-1">Time In</label>
-                                    <input type="time" name="time_in" required min="06:00" max="18:00" value="{{ $inValue }}" class="{{ $field }}">
+                                    <input type="time" name="time_in" required min="06:00" max="17:00" value="{{ $inValue }}" class="{{ $field }}">
                                 </div>
                                 <div>
                                     <label class="block text-xs font-semibold text-slate-500 mb-1">Time Out</label>
-                                    <input type="time" name="time_out" required min="06:00" max="18:00" value="{{ $outValue }}" class="{{ $field }}">
+                                    <input type="time" name="time_out" required min="06:00" max="17:00" value="{{ $outValue }}" class="{{ $field }}">
                                 </div>
                                 <div class="sm:col-span-2">
                                     <label class="block text-xs font-semibold text-slate-500 mb-1">Reason</label>

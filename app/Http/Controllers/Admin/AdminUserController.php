@@ -11,7 +11,8 @@ use App\Models\CooperatingTeacher;
 use App\Models\DailyLog;
 use App\Models\HeadUnavailabilityReport;
 use App\Models\PartnerSchool;
-use App\Models\ProgramHeadCourseCode;
+use App\Models\ProgramHead;
+use App\Models\ProgramHeadProgram;
 
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -32,7 +33,7 @@ class AdminUserController extends Controller
     // ─────────────────────────────────────────────
     public function index(Request $request)
     {
-        $query = User::with(['programHead.courseCodes', 'cooperatingTeacher.partnerSchool'])
+        $query = User::with(['programHead.programs', 'cooperatingTeacher.partnerSchool'])
             ->whereIn('role', self::MANAGED_ROLES)
             ->orderBy('created_at', 'desc');
 
@@ -70,6 +71,7 @@ class AdminUserController extends Controller
     {
         return view('admin.users.create', [
             'schools' => $this->availableSchools(),
+            'catalog' => ProgramHead::catalog(),
         ]);
     }
 
@@ -85,7 +87,11 @@ class AdminUserController extends Controller
             'email'         => ['required', 'email', 'max:255', 'unique:users,email'],
             'mobile_number' => ['nullable', 'string', 'max:20'],
             'role'          => ['required', Rule::in(self::MANAGED_ROLES)],
-            'course_codes'  => ['required_if:role,program_head', 'nullable', 'string', 'max:255'],
+
+            // Program Head only (ignored for every other role)
+            'program_title' => ['exclude_unless:role,program_head', 'required', 'string', 'max:100'],
+            'programs'      => ['exclude_unless:role,program_head', 'required', 'array', 'min:1'],
+            'programs.*'    => ['exclude_unless:role,program_head', 'string', Rule::in(ProgramHead::allPrograms())],
 
             // Cooperating Teacher only (ignored for every other role)
             'partner_school_id' => [
@@ -99,19 +105,22 @@ class AdminUserController extends Controller
 
             'password'      => ['required', 'string', 'min:8', 'confirmed'],
         ], [
-            'course_codes.required_if'     => 'Enter at least one course code for a Program Head.',
+            'program_title.required'       => 'Enter the title of this Program Head, for example Human Kinetics.',
+            'programs.required'            => 'Choose at least one program.',
+            'programs.min'                 => 'Choose at least one program.',
+            'programs.*.in'                => 'One of the chosen programs is not valid.',
             'partner_school_id.required'   => 'Choose the school this Cooperating Teacher belongs to.',
             'partner_school_id.unique'     => 'That school already has a Cooperating Teacher.',
             'partner_school_id.exists'     => 'Choose a valid partner school.',
         ]);
 
-        // Parsed and checked BEFORE anything is saved, so a bad or duplicate
-        // course code never leaves a half-created account behind.
-        $courseCodes = $validated['role'] === 'program_head'
-            ? $this->parseCourseCodes($validated['course_codes'] ?? '')
+        // Checked BEFORE anything is saved, so a program that already belongs to
+        // another Program Head never leaves a half-created account behind.
+        $programs = $validated['role'] === 'program_head'
+            ? $this->checkPrograms($validated['programs'] ?? [])
             : [];
 
-        DB::transaction(function () use ($validated, $courseCodes) {
+        DB::transaction(function () use ($validated, $programs) {
 
             /*
             |--------------------------------------------------------------------------
@@ -168,7 +177,7 @@ class AdminUserController extends Controller
 
             /*
             |--------------------------------------------------------------------------
-            | Create Program Head Profile + Course Codes
+            | Create Program Head Profile + Programs
             |--------------------------------------------------------------------------
             */
             if ($validated['role'] === 'program_head') {
@@ -178,10 +187,11 @@ class AdminUserController extends Controller
                     'first_name'      => $validated['first_name'],
                     'middle_name'     => $validated['middle_name'] ?? null,
                     'last_name'       => $validated['last_name'],
+                    'program_title'   => $validated['program_title'],
                     'status'          => true,
                 ]);
 
-                $head->syncCourseCodes($courseCodes);
+                $head->syncPrograms($programs);
             }
 
             /*
@@ -223,11 +233,12 @@ class AdminUserController extends Controller
     {
         $this->authorizeManaged($user);
 
-        $user->load(['programHead.courseCodes', 'cooperatingTeacher']);
+        $user->load(['programHead.programs', 'cooperatingTeacher']);
 
         return view('admin.users.edit', [
             'user'    => $user,
             'schools' => $this->availableSchools($user->cooperatingTeacher?->partner_school_id),
+            'catalog' => ProgramHead::catalog(),
         ]);
     }
 
@@ -247,7 +258,11 @@ class AdminUserController extends Controller
             'email'         => ['required', 'email', 'max:255', Rule::unique('users', 'email')->ignore($user->id)],
             'mobile_number' => ['nullable', 'string', 'max:20'],
             'role'          => ['required', Rule::in(self::MANAGED_ROLES)],
-            'course_codes'  => ['required_if:role,program_head', 'nullable', 'string', 'max:255'],
+
+            // Program Head only (ignored for every other role)
+            'program_title' => ['exclude_unless:role,program_head', 'required', 'string', 'max:100'],
+            'programs'      => ['exclude_unless:role,program_head', 'required', 'array', 'min:1'],
+            'programs.*'    => ['exclude_unless:role,program_head', 'string', Rule::in(ProgramHead::allPrograms())],
 
             // Cooperating Teacher only (ignored for every other role)
             'partner_school_id' => [
@@ -261,16 +276,19 @@ class AdminUserController extends Controller
 
             'status'        => ['required', 'boolean'],
         ], [
-            'course_codes.required_if'     => 'Enter at least one course code for a Program Head.',
+            'program_title.required'       => 'Enter the title of this Program Head, for example Human Kinetics.',
+            'programs.required'            => 'Choose at least one program.',
+            'programs.min'                 => 'Choose at least one program.',
+            'programs.*.in'                => 'One of the chosen programs is not valid.',
             'partner_school_id.required'   => 'Choose the school this Cooperating Teacher belongs to.',
             'partner_school_id.unique'     => 'That school already has a Cooperating Teacher.',
             'partner_school_id.exists'     => 'Choose a valid partner school.',
         ]);
 
-        // Parsed and checked BEFORE anything is saved. The Program Head's own
-        // existing codes are ignored by the "already assigned" check.
-        $courseCodes = $validated['role'] === 'program_head'
-            ? $this->parseCourseCodes($validated['course_codes'] ?? '', $user->programHead?->id)
+        // Checked BEFORE anything is saved. The Program Head's own existing
+        // programs are ignored by the "already assigned" check.
+        $programs = $validated['role'] === 'program_head'
+            ? $this->checkPrograms($validated['programs'] ?? [], $user->programHead?->id)
             : [];
 
         // Also checked BEFORE anything is saved.
@@ -299,7 +317,7 @@ class AdminUserController extends Controller
 
         if ($oldRole !== $validated['role']) {
 
-            // Remove old profile (a Program Head's course codes go with it)
+            // Remove old profile (a Program Head's programs go with it)
             if ($oldRole === 'coordinator' && $user->coordinator) {
                 $user->coordinator()->delete();
             }
@@ -344,7 +362,7 @@ class AdminUserController extends Controller
                 ]);
             }
 
-            // Create Program Head profile + course codes
+            // Create Program Head profile + programs
             if ($validated['role'] === 'program_head') {
 
                 $head = $user->programHead()->create([
@@ -352,10 +370,11 @@ class AdminUserController extends Controller
                     'first_name'      => $validated['first_name'],
                     'middle_name'     => $validated['middle_name'] ?? null,
                     'last_name'       => $validated['last_name'],
+                    'program_title'   => $validated['program_title'],
                     'status'          => (bool) $validated['status'],
                 ]);
 
-                $head->syncCourseCodes($courseCodes);
+                $head->syncPrograms($programs);
             }
 
             // Create Cooperating Teacher profile
@@ -396,17 +415,18 @@ class AdminUserController extends Controller
                 ]);
             }
 
-            // Update existing Program Head profile + course codes
+            // Update existing Program Head profile + programs
             if ($user->role === 'program_head' && $user->programHead) {
 
                 $user->programHead->update([
-                    'first_name'  => $validated['first_name'],
-                    'middle_name' => $validated['middle_name'] ?? null,
-                    'last_name'   => $validated['last_name'],
-                    'status'      => (bool) $validated['status'],
+                    'first_name'    => $validated['first_name'],
+                    'middle_name'   => $validated['middle_name'] ?? null,
+                    'last_name'     => $validated['last_name'],
+                    'program_title' => $validated['program_title'],
+                    'status'        => (bool) $validated['status'],
                 ]);
 
-                $user->programHead->syncCourseCodes($courseCodes);
+                $user->programHead->syncPrograms($programs);
             }
 
             // Update existing Cooperating Teacher profile
@@ -700,39 +720,33 @@ class AdminUserController extends Controller
     }
 
     /**
-     * "c234, C235 ; c236" -> ['C234', 'C235', 'C236'].
-     * Rejects bad formats and codes that already belong to another Program Head.
+     * Cleans the chosen programs (uppercase, no duplicates) and rejects any that
+     * already belong to another Program Head. One program = one Program Head.
      */
-    private function parseCourseCodes(string $input, ?int $ignoreHeadId = null): array
+    private function checkPrograms(array $input, ?int $ignoreHeadId = null): array
     {
-        $codes = collect(preg_split('/[\s,;]+/', strtoupper($input), -1, PREG_SPLIT_NO_EMPTY))
+        $programs = collect($input)
+            ->map(fn ($p) => strtoupper(trim((string) $p)))
+            ->filter()
             ->unique()
             ->values();
 
-        if ($codes->isEmpty()) {
+        if ($programs->isEmpty()) {
             throw ValidationException::withMessages([
-                'course_codes' => 'Enter at least one course code.',
+                'programs' => 'Choose at least one program.',
             ]);
         }
 
-        $invalid = $codes->reject(fn ($c) => preg_match('/^[A-Z0-9\-]{2,20}$/', $c));
-
-        if ($invalid->isNotEmpty()) {
-            throw ValidationException::withMessages([
-                'course_codes' => 'Invalid course code: ' . $invalid->implode(', ') . '. Use letters and numbers only.',
-            ]);
-        }
-
-        $taken = ProgramHeadCourseCode::whereIn('course_code', $codes)
+        $taken = ProgramHeadProgram::whereIn('program', $programs)
             ->when($ignoreHeadId, fn ($q) => $q->where('program_head_id', '!=', $ignoreHeadId))
-            ->pluck('course_code');
+            ->pluck('program');
 
         if ($taken->isNotEmpty()) {
             throw ValidationException::withMessages([
-                'course_codes' => 'Already assigned to another Program Head: ' . $taken->implode(', ') . '.',
+                'programs' => 'Already assigned to another Program Head: ' . $taken->implode(', ') . '.',
             ]);
         }
 
-        return $codes->all();
+        return $programs->all();
     }
 }

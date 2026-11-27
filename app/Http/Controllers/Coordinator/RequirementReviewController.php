@@ -24,7 +24,7 @@ class RequirementReviewController extends Controller
 
     private const STAGES = ['Field Study', 'Internship'];
 
-    private const TABS = ['initial', 'ongoing'];
+    private const TABS = ['initial', 'ongoing', 'terminal'];
 
     private function resolveStage(Request $request): string
     {
@@ -65,6 +65,35 @@ class RequirementReviewController extends Controller
         return $required->reject(fn ($d) => $approvedIds->contains($d->id))->values();
     }
 
+    /** One student, one phase: the counts and the single status the list shows. */
+    private function summarize(int $required, int $approved, Collection $waitingFiles, int $rejected): array
+    {
+        $waiting = $waitingFiles->count();
+
+        $state = match (true) {
+            $waiting > 0                            => 'to_check',
+            $required > 0 && $approved >= $required => 'completed',
+            $rejected > 0                           => 'not_passed',
+            $required > 0                           => 'not_submitted',
+            default                                 => 'none',
+        };
+
+        $since = $waitingFiles
+            ->map(fn ($s) => optional($s->submitted_at ?? $s->created_at)->timestamp)
+            ->filter()
+            ->min();
+
+        return [
+            'state'    => $state,
+            'required' => $required,
+            'approved' => $approved,
+            'waiting'  => $waiting,
+            'rejected' => $rejected,
+            'sinceTs'  => $since,
+            'since'    => $since ? Carbon::createFromTimestamp($since)->format('M d, g:i A') : null,
+        ];
+    }
+
     /*
     |--------------------------------------------------------------------------
     | List
@@ -73,14 +102,15 @@ class RequirementReviewController extends Controller
 
     /**
      * GET /coordinator/requirements/review
-     *     ?stage=Field Study|Internship&tab=initial|ongoing&program=..&block=..
+     *     ?stage=Field Study|Internship&tab=initial|ongoing|terminal
+     *     &status=..&program=..&block=..&q=..&page=..
      *
-     * Counts are per STUDENT (a student with several waiting files counts once)
-     * and cover every program and block of the stage.
+     * Counts are per STUDENT (a student with several waiting files counts once).
+     * Program and Block are optional filters ("All" by default).
      *
      * Field Study and Internship are separate lists: students imported straight
      * onto the Internship track (Program Type = Internship) never appear under
-     * Field Study, unless they finished Field Study in the system.
+     * Field Study.
      */
     public function index(Request $request)
     {
@@ -89,239 +119,305 @@ class RequirementReviewController extends Controller
 
         $tab = in_array($request->get('tab'), self::TABS, true) ? $request->get('tab') : 'initial';
 
-        // Submission filter (Initial tab only): not_submitted | incomplete | all_submitted
-        $submissionFilter = $request->get('submission');
-        $progressMap = [
-            'not_submitted' => 'grey',
-            'incomplete'    => 'orange',
-            'all_submitted' => 'green',
-        ];
-        if (! array_key_exists($submissionFilter, $progressMap)) {
-            $submissionFilter = null;
-        }
-
         $reviewableStatuses = $stage === 'Internship'
             ? ['pending_review', 'requirements_incomplete', 'accepted', 'rejected']
             : ['pending_review', 'requirements_incomplete', 'requirements_approved', 'accepted', 'rejected'];
 
-        // ── Program: one program at a time ──
-        $programs = Student::query()
+        // Every student of this stage (all programs, all blocks).
+        $students = Student::query()
             ->whereNull('archived_at')
-            ->whereNotNull('program')
-            ->where('program', '!=', '')
-            ->distinct()
-            ->orderBy('program')
-            ->pluck('program');
+            ->whereIn($statusColumn, $reviewableStatuses)
+            ->when($stage === 'Field Study', fn ($q) => $q
+                ->whereRaw("LOWER(TRIM(COALESCE(program_type, ''))) != 'internship'"))
+            ->orderBy('last_name')
+            ->orderBy('first_name')
+            ->get();
+
+        // ── Definitions, split by phase ──
+        $definitions = RequirementDefinition::active()
+            ->forStage($stage)
+            ->with('schedules')
+            ->get();
+
+        $initialDefs  = $definitions->filter(fn ($d) => in_array($d->phase, [null, '', 'initial'], true));
+        $ongoingDefs  = $definitions->filter(fn ($d) => $d->phase === 'ongoing');
+        $terminalDefs = $definitions->filter(fn ($d) => $d->phase === 'terminal');
+
+        // Everyone's requirements + the student's own extras.
+        $applies = fn (Collection $defs, Student $s) => $defs
+            ->filter(fn ($d) => $d->student_id === null || (int) $d->student_id === $s->id);
+
+        // ── Ongoing: which required slots are already due (date reached) ──
+        $periods = StagePeriod::allFor(StagePeriod::currentSchoolYear());
+        $today   = Carbon::today();
+        $any     = RequirementSchedule::ANY_DAY;
+        $dueKeys = [];
+
+        foreach ($ongoingDefs->where('is_required', true) as $def) {
+            $period = $periods->get($def->period_key);
+            $keys   = [];
+
+            if ($period && $period->isConfigured()) {
+                for ($n = 1; $n <= RequirementSchedule::MAX_WEEKS; $n++) {
+                    // Whole-week requirement: due once the week has started.
+                    if ($period->containsWeek($n) && $def->isScheduledFor($n, $any)) {
+                        $start = $period->weekStart($n);
+
+                        if ($start && $start->lte($today)) {
+                            $keys[] = "{$def->id}|{$n}|{$any}";
+                        }
+                    }
+
+                    // Per-day requirement: due once that day has arrived.
+                    foreach (Deployment::DAYS as $day) {
+                        if (! $def->isScheduledFor($n, $day)) {
+                            continue;
+                        }
+
+                        $date = $period->slotDate($n, $day);
+
+                        if ($date && $period->containsDate($date) && $date->lte($today)) {
+                            $keys[] = "{$def->id}|{$n}|{$day}";
+                        }
+                    }
+                }
+            }
+
+            $dueKeys[$def->id] = $keys;
+        }
+
+        // Students who are deployed (only they have ongoing / terminal work).
+        $deployedIds = Deployment::deployed()
+            ->where('program', $stage)
+            ->pluck('student_id')
+            ->unique()
+            ->flip()
+            ->all();
+
+        $submissionsByStudent = Requirement::whereIn('student_id', $students->pluck('id'))
+            ->whereIn('requirement_definition_id', $definitions->pluck('id'))
+            ->get(['student_id', 'requirement_definition_id', 'week_number', 'day_of_week', 'file_path', 'status', 'submitted_at', 'created_at'])
+            ->groupBy('student_id');
+
+        $filed = fn ($s) => filled($s->file_path);
+
+        $rows = [];
+
+        foreach ($students as $student) {
+            $subs = $submissionsByStudent->get($student->id, collect());
+
+            // ── Initial ──
+            $myInitial   = $applies($initialDefs, $student);
+            $initialSubs = $subs->whereNull('week_number')
+                ->whereIn('requirement_definition_id', $myInitial->pluck('id')->all());
+            $initialReq  = $myInitial->where('is_required', true)->pluck('id');
+
+            $initial = $this->summarize(
+                $initialReq->count(),
+                $initialSubs->where('status', Requirement::STATUS_APPROVED)
+                    ->pluck('requirement_definition_id')->unique()->intersect($initialReq)->count(),
+                $initialSubs->whereIn('status', Requirement::NEEDS_REVIEW)->filter($filed),
+                $initialSubs->where('status', Requirement::STATUS_REJECTED)->count()
+            );
+
+            $ongoing  = null;
+            $terminal = null;
+
+            if (isset($deployedIds[$student->id])) {
+                              // ── Ongoing ──
+                $myOngoing   = $applies($ongoingDefs, $student);
+                $ongoingSubs = $subs->whereNotNull('week_number')
+                    ->whereIn('requirement_definition_id', $myOngoing->pluck('id')->all());
+
+                // Plain collections of strings (not Eloquent), so intersect() works.
+                $due = collect($myOngoing->where('is_required', true)->all())
+                    ->flatMap(fn ($d) => $dueKeys[$d->id] ?? [])
+                    ->unique()
+                    ->values();
+
+                $approvedKeys = collect($ongoingSubs->where('status', Requirement::STATUS_APPROVED)->all())
+                    ->map(fn ($s) => "{$s->requirement_definition_id}|{$s->week_number}|{$s->day_of_week}")
+                    ->unique()
+                    ->values();
+
+                $ongoing = $this->summarize(
+                    $due->count(),
+                    $approvedKeys->intersect($due)->count(),
+                    $ongoingSubs->whereIn('status', Requirement::NEEDS_REVIEW)->filter($filed),
+                    $ongoingSubs->where('status', Requirement::STATUS_REJECTED)->count()
+                );
+
+                // ── Terminal ──
+                $myTerminal   = $applies($terminalDefs, $student);
+                $terminalSubs = $subs->whereNull('week_number')
+                    ->whereIn('requirement_definition_id', $myTerminal->pluck('id')->all());
+                $terminalReq  = $myTerminal->where('is_required', true)->pluck('id');
+
+                $terminal = $this->summarize(
+                    $terminalReq->count(),
+                    $terminalSubs->where('status', Requirement::STATUS_APPROVED)
+                        ->pluck('requirement_definition_id')->unique()->intersect($terminalReq)->count(),
+                    $terminalSubs->whereIn('status', Requirement::NEEDS_REVIEW)->filter($filed),
+                    $terminalSubs->where('status', Requirement::STATUS_REJECTED)->count()
+                );
+            }
+
+            $rows[] = [
+                'id'            => $student->id,
+                'name'          => $student->full_name,
+                'sortName'      => strtolower($student->last_name . ' ' . $student->first_name),
+                'studentNumber' => $student->student_number,
+                'program'       => $student->program,
+                'block'         => $student->block !== null && $student->block !== '' ? (string) $student->block : null,
+                'statusLabel'   => $stage === 'Internship'
+                    ? $student->internship_status_label
+                    : $student->field_study_status_label,
+                'reviewUrl'     => route('coordinator.requirements.review.show', ['student' => $student->id, 'stage' => $stage]),
+                'phases'        => [
+                    'initial'  => $initial,
+                    'ongoing'  => $ongoing,
+                    'terminal' => $terminal,
+                ],
+            ];
+        }
+
+        $rows = collect($rows);
+
+        // ══════════════ Filters, counts, sorting, pagination ══════════════
+
+        $status = $request->get('status');
+        if (! in_array($status, ['to_check', 'not_submitted', 'not_passed', 'completed'], true)) {
+            $status = null;
+        }
+
+        $search = trim((string) $request->get('q', ''));
+
+        // Only students that have this tab (Ongoing / Terminal: deployed students only).
+        $tabRows = $rows->filter(fn ($r) => $r['phases'][$tab] !== null)->values();
+
+        // Program: optional, "All" by default.
+        $programs = $tabRows->pluck('program')->filter()->unique()->sort()->values();
 
         $selectedProgram = $programs->contains($request->get('program'))
             ? $request->get('program')
-            : $programs->first();
+            : null;
 
-        // ── Block: first block of the program by default ──
-        $blocks = Student::query()
-            ->whereNull('archived_at')
-            ->where('program', $selectedProgram)
-            ->whereNotNull('block')
-            ->where('block', '!=', '')
-            ->distinct()
-            ->pluck('block')
-            ->map(fn ($b) => (string) $b)
+        // Block: optional, limited to the selected program.
+        $blocks = $tabRows
+            ->when($selectedProgram, fn ($c) => $c->where('program', $selectedProgram))
+            ->pluck('block')->filter()->unique()
             ->sort(fn ($a, $b) => strnatcmp($a, $b))
             ->values();
 
         $selectedBlock = $blocks->contains((string) $request->get('block'))
             ? (string) $request->get('block')
-            : $blocks->first();
+            : null;
 
-        // EVERY student of this stage (all programs, all blocks).
-        // Field Study list: leave out students who are on the Internship track
-        // and never did Field Study here (they belong to the Internship list only).
-        $allStudents = Student::query()
-            ->whereNull('archived_at')
-            ->whereIn($statusColumn, $reviewableStatuses)
-            ->when($stage === 'Field Study', fn ($q) => $q
-                ->whereRaw("LOWER(TRIM(COALESCE(program_type, ''))) != 'internship'"))
-
-            ->orderBy('last_name')
-            ->orderBy('first_name')
-            ->get();
-
-        $stageDefinitions = RequirementDefinition::active()
-            ->forStage($stage)
-            ->get(['id', 'phase', 'is_required', 'student_id']);
-
-        // Required initial definitions. A blank phase counts as initial.
-        // Extras with a student_id only count for that student (see below).
-        $requiredInitial = $stageDefinitions
-            ->where('is_required', true)
-            ->filter(fn ($d) => in_array($d->phase, [null, '', 'initial'], true))
-            ->values();
-
-        $submissionsByStudent = Requirement::whereIn('student_id', $allStudents->pluck('id'))
-            ->whereIn('requirement_definition_id', $stageDefinitions->pluck('id'))
-            ->get(['student_id', 'requirement_definition_id', 'week_number', 'file_path', 'status', 'submitted_at', 'created_at'])
-            ->groupBy('student_id');
-
-        $isUploaded = fn ($s) => filled($s->file_path) && $s->status !== Requirement::STATUS_REJECTED;
-
-        foreach ($allStudents as $student) {
-            $submissions = $submissionsByStudent->get($student->id, collect());
-
-            $initialSubs = $submissions->whereNull('week_number');
-            $ongoingSubs = $submissions->whereNotNull('week_number');
-
-            // The student's required initial list: everyone's + their own extras.
-            $requiredIds = $requiredInitial
-                ->filter(fn ($d) => $d->student_id === null || (int) $d->student_id === $student->id)
-                ->pluck('id');
-
-            // ── Initial ──
-            $uploadedIds = $initialSubs->filter($isUploaded)->pluck('requirement_definition_id')->unique();
-            $approvedIds = $initialSubs->where('status', Requirement::STATUS_APPROVED)
-                ->pluck('requirement_definition_id')->unique();
-
-            $student->initial_required  = $requiredIds->count();
-            $student->initial_submitted = $uploadedIds->intersect($requiredIds)->count();
-            $student->initial_approved  = $approvedIds->intersect($requiredIds)->count();
-            $student->initial_complete  = $student->initial_approved >= $student->initial_required;
-
-            $student->submission_progress = $this->progressState(
-                $student->initial_required,
-                $student->initial_submitted
-            );
-
-            // ── Ongoing ──
-            $ongoingFiled = $ongoingSubs->filter(fn ($s) => filled($s->file_path));
-
-            $student->ongoing_submitted = $ongoingFiled->count();
-            $student->ongoing_approved  = $ongoingFiled->where('status', Requirement::STATUS_APPROVED)->count();
-
-            // Placeholder rule until the grading rubric exists.
-            $student->ongoing_passed = $student->ongoing_submitted > 0
-                && $student->ongoing_approved === $student->ongoing_submitted;
-
-            // Initial tab: initial documents not all approved (this includes students
-            // sent back after a new requirement was added). Ongoing tab: everyone else.
-            $student->ongoing_active = $student->initial_complete
-                || $student->{$statusColumn} === 'accepted';
-
-            $student->to_review_count   = $submissions->whereIn('status', Requirement::NEEDS_REVIEW)->count();
-            $student->resubmitted_count = $submissions->where('status', Requirement::STATUS_RESUBMITTED)->count();
-
-            // ── Waiting for the coordinator (initial + ongoing + terminal files) ──
-            $waiting = $submissions
-                ->whereIn('status', Requirement::NEEDS_REVIEW)
-                ->filter(fn ($s) => filled($s->file_path));
-
-            $student->waiting_count = $waiting->count();
-            $student->waiting_since = $waiting->isEmpty()
-                ? null
-                : $waiting->map(fn ($s) => optional($s->submitted_at ?? $s->created_at)->timestamp ?? PHP_INT_MAX)->min();
-            $student->waiting_since_label = $student->waiting_since && $student->waiting_since !== PHP_INT_MAX
-                ? Carbon::createFromTimestamp($student->waiting_since)->format('M d, g:i A')
-                : null;
-        }
-
-        $isOngoingTab = $tab === 'ongoing';
-
-        // ── Counts per STUDENT: every program and block ──
-        $countFor = fn (Collection $group, bool $ongoing) => [
-            'to_check'      => $group->where('ongoing_active', $ongoing)->where('waiting_count', '>', 0)->count(),
-            'not_submitted' => $group->where('ongoing_active', $ongoing)->where('waiting_count', 0)->count(),
+        // Distinct-student counts for one group of rows (this tab).
+        $count = fn (Collection $group) => [
+            'total'         => $group->count(),
+            'to_check'      => $group->filter(fn ($r) => $r['phases'][$tab]['state'] === 'to_check')->count(),
+            'not_submitted' => $group->filter(fn ($r) => $r['phases'][$tab]['state'] === 'not_submitted')->count(),
+            'not_passed'    => $group->filter(fn ($r) => $r['phases'][$tab]['state'] === 'not_passed')->count(),
+            'completed'     => $group->filter(fn ($r) => $r['phases'][$tab]['state'] === 'completed')->count(),
         ];
 
-        $tabCounts = [
-            'initial' => $countFor($allStudents, false)['to_check'],
-            'ongoing' => $countFor($allStudents, true)['to_check'],
-        ];
+        $inScope = fn ($r) => (! $selectedProgram || $r['program'] === $selectedProgram)
+            && (! $selectedBlock || $r['block'] === $selectedBlock);
 
-        $programStats = $allStudents
-            ->groupBy('program')
-            ->map(fn ($group) => $countFor($group, $isOngoingTab))
-            ->all();
-
-        $blockStats = $allStudents
-            ->where('program', $selectedProgram)
-            ->groupBy(fn ($s) => (string) $s->block)
-            ->map(fn ($group) => $countFor($group, $isOngoingTab))
-            ->all();
-
-        // ── The list: this tab, program and block. Waiting students first, oldest submission first. ──
-        $list = $allStudents
-            ->where('ongoing_active', $isOngoingTab)
-            ->when($selectedProgram !== null, fn ($c) => $c->where('program', $selectedProgram))
-            ->when($selectedBlock !== null, fn ($c) => $c->filter(fn ($s) => (string) $s->block === $selectedBlock));
-
-        $list = $list->sort(function ($a, $b) {
-            $aWaiting = $a->waiting_count > 0;
-            $bWaiting = $b->waiting_count > 0;
-
-            if ($aWaiting !== $bWaiting) {
-                return $aWaiting ? -1 : 1;
-            }
-
-            if ($aWaiting && $a->waiting_since !== $b->waiting_since) {
-                return $a->waiting_since <=> $b->waiting_since;
-            }
-
-            return [strtolower((string) $a->last_name), strtolower((string) $a->first_name)]
-                <=> [strtolower((string) $b->last_name), strtolower((string) $b->first_name)];
-        });
-
-        if ($tab === 'initial' && $submissionFilter) {
-            $list = $list->filter(fn ($s) => $s->submission_progress === $progressMap[$submissionFilter]);
+        // Number on each tab: students waiting for the coordinator (selected program + block).
+        $tabCounts = [];
+        foreach (self::TABS as $t) {
+            $tabCounts[$t] = $rows
+                ->filter(fn ($r) => $r['phases'][$t] !== null && $inScope($r))
+                ->filter(fn ($r) => $r['phases'][$t]['state'] === 'to_check')
+                ->count();
         }
 
-        $list = $list->values();
+        // Counts shown in the Program and Block dropdowns.
+        $programStats = $tabRows->groupBy('program')->map($count)->all();
 
-        $perPage  = $isOngoingTab ? 60 : 15;
-        $page     = LengthAwarePaginator::resolveCurrentPage();
-        $students = new LengthAwarePaginator(
+        $blockStats = $tabRows
+            ->when($selectedProgram, fn ($c) => $c->where('program', $selectedProgram))
+            ->groupBy('block')
+            ->map($count)
+            ->all();
+
+        // Status buttons: selected program + block, before the status filter and search.
+        $scope      = $tabRows->filter($inScope)->values();
+        $chipCounts = $count($scope);
+
+        // ── The list ──
+        $list = $scope
+            ->when($status, fn ($c) => $c->filter(fn ($r) => $r['phases'][$tab]['state'] === $status))
+            ->when($search !== '', fn ($c) => $c->filter(function ($r) use ($search) {
+                foreach ([$r['name'], $r['studentNumber'], $r['program'], $r['block']] as $field) {
+                    if ($field !== null && stripos((string) $field, $search) !== false) {
+                        return true;
+                    }
+                }
+
+                return false;
+            }));
+
+        // To check first (oldest waiting file first), then not passed, didn't submit, completed last.
+        $rank = ['to_check' => 0, 'not_passed' => 1, 'not_submitted' => 2, 'none' => 3, 'completed' => 4];
+
+        $list = $list->sort(function ($a, $b) use ($tab, $rank) {
+            $pa = $a['phases'][$tab];
+            $pb = $b['phases'][$tab];
+
+            $ra = $rank[$pa['state']] ?? 3;
+            $rb = $rank[$pb['state']] ?? 3;
+
+            if ($ra !== $rb) {
+                return $ra <=> $rb;
+            }
+
+            if ($pa['state'] === 'to_check' && $pa['sinceTs'] !== $pb['sinceTs']) {
+                return ($pa['sinceTs'] ?? PHP_INT_MAX) <=> ($pb['sinceTs'] ?? PHP_INT_MAX);
+            }
+
+            return $a['sortName'] <=> $b['sortName'];
+        })->values();
+
+        // ── Pagination ──
+        $perPage = 25;
+        $page    = LengthAwarePaginator::resolveCurrentPage();
+
+        $paginator = new LengthAwarePaginator(
             $list->forPage($page, $perPage)->values(),
             $list->count(),
             $perPage,
             $page,
             [
                 'path'  => $request->url(),
-                'query' => array_merge($request->query(), [
+                'query' => array_filter([
                     'stage'   => $stage,
                     'tab'     => $tab,
+                    'status'  => $status,
                     'program' => $selectedProgram,
                     'block'   => $selectedBlock,
-                ]),
+                    'q'       => $search !== '' ? $search : null,
+                ], fn ($v) => $v !== null && $v !== ''),
             ]
         );
 
-        return view('coordinator.requirements.review.index', compact(
-            'students',
-            'stage',
-            'tab',
-            'tabCounts',
-            'programs',
-            'programStats',
-            'blocks',
-            'blockStats',
-            'selectedProgram',
-            'selectedBlock',
-            'statusColumn'
-        ));
-    }
-
-    private function progressState(int $requiredCount, int $submittedCount): string
-    {
-        if ($requiredCount === 0) {
-            return 'none';
-        }
-
-        if ($submittedCount === 0) {
-            return 'grey';
-        }
-
-        if ($submittedCount < $requiredCount) {
-            return 'orange';
-        }
-
-        return 'green';
+        return view('coordinator.requirements.review.index', [
+            'students'        => $paginator,
+            'stage'           => $stage,
+            'tab'             => $tab,
+            'status'          => $status,
+            'search'          => $search,
+            'tabCounts'       => $tabCounts,
+            'chipCounts'      => $chipCounts,
+            'programs'        => $programs,
+            'programStats'    => $programStats,
+            'selectedProgram' => $selectedProgram,
+            'blocks'          => $blocks,
+            'blockStats'      => $blockStats,
+            'selectedBlock'   => $selectedBlock,
+        ]);
     }
 
     /*

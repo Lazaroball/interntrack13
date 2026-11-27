@@ -29,13 +29,18 @@
                 @endif
                 &middot; refreshes about every 30 seconds
             </p>
+            <p class="text-xs text-slate-400 mt-1">
+                You collect your block's attendance. When you accept a Time Out it goes to the Cooperating Teacher,
+                and the hours count after the Cooperating Teacher confirms. Your own attendance goes straight to the Cooperating Teacher.
+            </p>
         </div>
-                <div class="flex flex-wrap items-center gap-2">
+        <div class="flex flex-wrap items-center gap-2">
             <a href="{{ route('student.head.reports.index') }}"
                class="px-4 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-600 text-sm font-semibold">Reports</a>
             <a href="{{ route('student.head.record') }}"
                class="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold">Record for a student (camera)</a>
         </div>
+    </div>
 
     @if (session('success'))
         <div class="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800">{{ session('success') }}</div>
@@ -53,6 +58,7 @@
         ['key' => 'waiting_in',  'title' => 'Waiting: Time In',  'kind' => 'in',      'empty' => 'No Time In requests are waiting.'],
         ['key' => 'waiting_out', 'title' => 'Waiting: Time Out', 'kind' => 'out',     'empty' => 'No Time Out requests are waiting.'],
         ['key' => 'running',     'title' => 'Timed in now',      'kind' => 'running', 'empty' => 'Nobody is timed in right now.'],
+        ['key' => 'sent',        'title' => 'Sent to the Cooperating Teacher (waiting for confirmation)', 'kind' => 'sent', 'empty' => 'Nothing is waiting for the Cooperating Teacher.'],
     ] as $section)
         <div class="bg-white rounded-2xl border border-slate-100 shadow-sm shadow-blue-50 overflow-hidden">
             <div class="px-6 py-4 bg-slate-50 border-b border-slate-100 flex items-center justify-between">
@@ -62,7 +68,7 @@
 
             <div class="divide-y divide-slate-50">
                 @forelse ($queue[$section['key']] as $log)
-                    @include('student.head.partials.row', ['log' => $log, 'kind' => $section['kind']])
+                    @include('attendance.partials.review-row', ['log' => $log, 'kind' => $section['kind'], 'prefix' => 'student.head'])
                 @empty
                     <p class="p-6 text-sm text-slate-400 italic">{{ $section['empty'] }}</p>
                 @endforelse

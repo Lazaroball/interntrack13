@@ -10,6 +10,10 @@
             <p class="text-sm text-slate-400 mt-1">
                 {{ $teacher->partnerSchool?->school_name }} &middot; refreshes about every 30 seconds
             </p>
+            <p class="text-xs text-slate-400 mt-1">
+                You can accept any student's Time In and Time Out, even when the Student Head is not around.
+                Time Outs collected by a Student Head wait here for your confirmation. Hours count after you confirm.
+            </p>
         </div>
         <a href="{{ route('teacher.record') }}"
            class="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold">Record for a student (camera)</a>
@@ -32,19 +36,20 @@
                 @foreach ($buckets as $label => $n) {{ $label }}: {{ $n }}@if (! $loop->last) · @endif @endforeach
             </p>
         </div>
+        <div class="bg-white rounded-2xl border {{ $queue['awaiting']->count() ? 'border-emerald-300' : 'border-slate-100' }} p-4">
+            <p class="text-[11px] font-bold uppercase tracking-wider text-slate-400">Ready to confirm</p>
+            <p class="text-2xl font-extrabold {{ $queue['awaiting']->count() ? 'text-emerald-600' : 'text-slate-800' }} mt-1">{{ $queue['awaiting']->count() }}</p>
+            <p class="text-xs text-slate-400 mt-1">Collected by Student Heads.</p>
+        </div>
         <div class="bg-white rounded-2xl border {{ $expiringSoon ? 'border-amber-300' : 'border-slate-100' }} p-4">
             <p class="text-[11px] font-bold uppercase tracking-wider text-slate-400">Expire within 15 days</p>
             <p class="text-2xl font-extrabold {{ $expiringSoon ? 'text-amber-600' : 'text-slate-800' }} mt-1">{{ $expiringSoon }}</p>
-            <p class="text-xs text-slate-400 mt-1">After 15 days they go to the coordinator.</p>
+            <p class="text-xs text-slate-400 mt-1">After 15 days they go to the coordinator. Expired: {{ $expired }}</p>
         </div>
         <div class="bg-white rounded-2xl border border-slate-100 p-4">
-            <p class="text-[11px] font-bold uppercase tracking-wider text-slate-400">Expired (with coordinator)</p>
-            <p class="text-2xl font-extrabold text-slate-800 mt-1">{{ $expired }}</p>
-        </div>
-        <div class="bg-white rounded-2xl border border-slate-100 p-4">
-            <p class="text-[11px] font-bold uppercase tracking-wider text-slate-400">Students you review</p>
+            <p class="text-[11px] font-bold uppercase tracking-wider text-slate-400">Students at your school</p>
             <p class="text-2xl font-extrabold text-slate-800 mt-1">{{ $covered }}</p>
-            <p class="text-xs text-slate-400 mt-1">Student Heads, blocks without a head, and blocks with an open report.</p>
+            <p class="text-xs text-slate-400 mt-1">Student Heads and all other students deployed here.</p>
         </div>
     </div>
 
@@ -55,6 +60,7 @@
     @endif
 
     @foreach ([
+        ['key' => 'awaiting',    'title' => 'Ready to confirm (collected by Student Heads)', 'kind' => 'confirm', 'empty' => 'Nothing is waiting for your confirmation.'],
         ['key' => 'waiting_in',  'title' => 'Waiting: Time In',  'kind' => 'in',      'empty' => 'No Time In requests are waiting.'],
         ['key' => 'waiting_out', 'title' => 'Waiting: Time Out', 'kind' => 'out',     'empty' => 'No Time Out requests are waiting.'],
         ['key' => 'running',     'title' => 'Timed in now',      'kind' => 'running', 'empty' => 'Nobody is timed in right now.'],

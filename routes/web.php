@@ -241,7 +241,7 @@ Route::middleware(['auth', 'role:coordinator'])
         Route::get('/deployments/{deployment}', [CoordinatorDeploymentController::class, 'show'])->name('deployments.show');
         Route::get('/deployments/{deployment}/edit', [CoordinatorDeploymentController::class, 'edit'])->name('deployments.edit');
         Route::put('/deployments/{deployment}', [CoordinatorDeploymentController::class, 'update'])->name('deployments.update');
-        Route::delete('/deployments/{deployment}', [CoordinatorDeploymentController::class, 'destroy'])->name('deployments.destroy');
+
 
         // 4. Individual actions
         Route::patch('/deployments/{deployment}/supervisor', [CoordinatorDeploymentController::class, 'updateSupervisor'])

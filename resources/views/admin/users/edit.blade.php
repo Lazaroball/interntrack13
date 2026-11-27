@@ -194,27 +194,12 @@
                                 @enderror
                             </div>
 
-                            {{-- Course Codes (Program Head only) --}}
-                            <div class="sm:col-span-2" x-show="role === 'program_head'" style="display: none;">
-                                <label for="course_codes" class="block text-sm font-semibold text-slate-700 mb-1.5">
-                                    Course Codes <span class="text-blue-500">*</span>
-                                </label>
-                                <input type="text" id="course_codes" name="course_codes"
-                                       value="{{ old('course_codes', $user->programHead?->courseCodes?->pluck('course_code')->implode(', ')) }}"
-                                       :required="role === 'program_head'"
-                                       :disabled="role !== 'program_head'"
-                                       placeholder="e.g. C234, C235"
-                                       class="w-full rounded-lg border px-4 py-2.5 text-sm text-slate-800 uppercase
-                                              placeholder:text-slate-400 placeholder:normal-case outline-none transition-all duration-150
-                                              focus:ring-2 focus:ring-blue-300 focus:border-blue-400 hover:border-blue-300
-                                              {{ $errors->has('course_codes') ? 'border-red-400 bg-red-50' : 'border-slate-200 bg-white' }}">
-                                <p class="mt-1 text-xs text-slate-400">
-                                    Separate several codes with commas. They must match the Course Code in the student import file. The Program Head only sees students with these codes.
-                                </p>
-                                @error('course_codes')
-                                    <p class="mt-1 text-xs font-medium text-red-500">{{ $message }}</p>
-                                @enderror
-                            </div>
+                           {{-- Program Head: title + programs --}}
+@include('admin.users.partials.program-head-fields', [
+    'catalog'  => $catalog,
+    'selected' => old('programs', $user->programHead?->programList() ?? []),
+    'title'    => old('program_title', $user->programHead?->program_title),
+])
 
                             {{-- Partner School (Cooperating Teacher only) --}}
                             <div class="sm:col-span-2" x-show="role === 'cooperating_teacher'" style="display: none;">

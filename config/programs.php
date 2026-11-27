@@ -4,7 +4,7 @@ return [
     'groups' => [
         'human_kinetics' => [
             'label'    => 'Human Kinetics',
-            'programs' => ['BPE', 'BPED'],
+            'programs' => ['BPED'],
         ],
         'social_studies_languages' => [
             'label'    => 'Social Studies and Languages',

@@ -13,10 +13,10 @@ class ProgramHeadDashboardController extends Controller
         $head = $user->programHead;
 
         if ($head) {
-            $head->load('courseCodes');
+           $head->load('programs');
         }
 
-        $codes      = $head ? $head->courseCodeList() : [];
+        $codes = $head ? $head->programList() : [];
         $hasProgram = ! empty($codes);
 
         // Shown in the page header (the view still reads $courseCode).

@@ -11,6 +11,12 @@ use Illuminate\Validation\Rule;
 
 class ObservationScheduleController extends Controller
 {
+    /** Picker value for "All programs" / "All blocks". */
+    private const ALL = '__all__';
+
+    /** Picker value for a student with no program / no block. */
+    private const NONE = '__none__';
+
     private function supervisor(Request $request): Supervisor
     {
         return Supervisor::where('user_id', $request->user()->id)->firstOrFail();
@@ -40,8 +46,16 @@ class ObservationScheduleController extends Controller
             ->all();
     }
 
+    /** Program / block value as used by the picker. */
+    private function pickerKey($value): string
+    {
+        $value = trim((string) $value);
+
+        return $value === '' ? self::NONE : $value;
+    }
+
     /**
-     * Students for the Stage > Program > Block picker.
+     * Students for the Stage > Partner School > Program > Block picker.
      * stage = deployment program (Field Study | Internship)
      * major = student's course (BEED, BSED-ENG ...)
      */
@@ -53,15 +67,16 @@ class ObservationScheduleController extends Controller
             ->get()
             ->filter(fn ($d) => $d->student)
             ->sortByDesc('id')
-            ->unique('student_id')
+            ->unique(fn ($d) => $d->program . '|' . $d->student_id) // latest per stage
             ->map(fn ($d) => [
                 'id'                => $d->student_id,
                 'name'              => $d->student->full_name,
                 'student_number'    => $d->student->student_number,
                 'stage'             => $d->program,
-                'major'             => (string) $d->student->program,
-                'block'             => (string) ($d->student->block ?? ''),
-                'school'            => $d->partnerSchool?->school_name,
+                'school_id'         => (string) $d->partner_school_id,
+                'school'            => $d->partnerSchool?->school_name ?? 'Cooperating school',
+                'major'             => $this->pickerKey($d->student->program),
+                'block'             => $this->pickerKey($d->student->block),
                 'already_scheduled' => $d->program === ObservationSchedule::PROGRAM_INTERNSHIP
                                         && in_array($d->student_id, $scheduled, true),
             ])
@@ -105,7 +120,7 @@ class ObservationScheduleController extends Controller
             ->fieldStudy()
             ->completed()
             ->latest('completed_at')
-            ->paginate(15);
+            ->get(); // all visits: the page filters them in the browser
 
         return view('supervisor.observations.history', compact('visits'));
     }
@@ -119,53 +134,60 @@ class ObservationScheduleController extends Controller
     }
 
     /**
-     * Schedule per Stage + Program + Block.
-     * One observation row is created for every checked student.
+     * Schedule per Stage + Partner School + Program + Block.
+     * Program and Block can be "all". One observation row is created
+     * for every checked student.
      */
     public function store(Request $request)
     {
         $supervisor = $this->supervisor($request);
 
         $validated = $request->validate([
-            'stage'            => ['required', Rule::in([
+            'stage'             => ['required', Rule::in([
                 ObservationSchedule::PROGRAM_FIELD_STUDY,
                 ObservationSchedule::PROGRAM_INTERNSHIP,
             ])],
-            'major'            => ['required', 'string', 'max:255'],
-            'block'            => ['nullable', 'string', 'max:50'],
-            'student_ids'      => ['required', 'array', 'min:1'],
-            'student_ids.*'    => ['integer'],
-            'observation_date' => ['required', 'date', 'after_or_equal:today'],
-            'observation_time' => [
+            'partner_school_id' => ['required', 'integer'],
+            'major'             => ['required', 'string', 'max:255'],
+            'block'             => ['required', 'string', 'max:50'],
+            'student_ids'       => ['required', 'array', 'min:1'],
+            'student_ids.*'     => ['integer'],
+            'observation_date'  => ['required', 'date', 'after_or_equal:today'],
+            'observation_time'  => [
                 $request->input('stage') === ObservationSchedule::PROGRAM_INTERNSHIP ? 'required' : 'nullable',
                 'date_format:H:i',
             ],
-            'remarks'          => ['nullable', 'string', 'max:2000'],
+            'remarks'           => ['nullable', 'string', 'max:2000'],
         ], [
-            'student_ids.required' => 'Select at least one student.',
-            'student_ids.min'      => 'Select at least one student.',
-            'observation_time.required' => 'Observation time is required for the Internship final observation.',
+            'partner_school_id.required' => 'Select a partner school.',
+            'major.required'             => 'Select a program.',
+            'block.required'             => 'Select a block.',
+            'student_ids.required'       => 'Select at least one student.',
+            'student_ids.min'            => 'Select at least one student.',
+            'observation_time.required'  => 'Observation time is required for the Internship final observation.',
         ]);
 
-        $stage = $validated['stage'];
-        $major = $validated['major'];
-        $block = (string) ($validated['block'] ?? '');
+        $stage    = $validated['stage'];
+        $schoolId = (int) $validated['partner_school_id'];
+        $major    = $validated['major'];
+        $block    = $validated['block'];
 
         // Only this supervisor's open deployments of the chosen stage, and
-        // only students that really belong to the chosen Program + Block.
+        // only students that really belong to the chosen School + Program + Block.
         $deployments = $this->openDeployments($supervisor)
             ->where('program', $stage)
             ->whereIn('student_id', $validated['student_ids'])
             ->get()
-            ->filter(fn ($d) => $d->student
-                && (string) $d->student->program === $major
-                && (string) ($d->student->block ?? '') === $block)
+            ->filter(fn ($d) => $d->student)
             ->sortByDesc('id')
-            ->unique('student_id');
+            ->unique('student_id')
+            ->filter(fn ($d) => (int) $d->partner_school_id === $schoolId
+                && ($major === self::ALL || $this->pickerKey($d->student->program) === $major)
+                && ($block === self::ALL || $this->pickerKey($d->student->block) === $block));
 
         if ($deployments->isEmpty()) {
             return back()->withInput()->withErrors([
-                'student_ids' => 'None of the selected students match this stage, program and block.',
+                'student_ids' => 'None of the selected students match this stage, partner school, program and block.',
             ]);
         }
 

@@ -260,7 +260,7 @@
                                             </span>
                                             @if($user->role === 'program_head' && $user->programHead)
                                                 <span class="ml-1.5 text-xs font-mono font-semibold text-slate-500">
-                                                    {{ $user->programHead->courseCodes->pluck('course_code')->implode(', ') }}
+                                                    {{ $user->programHead->programs->pluck('program')->implode(', ') }}
                                                 </span>
                                             @endif
                                             @if($user->role === 'cooperating_teacher' && $user->cooperatingTeacher)

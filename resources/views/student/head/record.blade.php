@@ -88,7 +88,8 @@
         <h1 class="text-2xl font-extrabold text-slate-800 leading-tight">Record for a student</h1>
         <p class="text-sm text-slate-400 mt-1">
             For a student who lost their phone. Take a photo with the camera, then enter the Time In and Time Out.
-            It counts right away. Dates up to 7 days back are allowed.
+            It is sent to the Cooperating Teacher, and the hours count after the Cooperating Teacher confirms.
+            Dates up to 7 days back are allowed.
         </p>
     </div>
 
@@ -151,11 +152,11 @@
                 <div></div>
                 <div>
                     <label class="block text-xs font-semibold text-slate-500 mb-1">Time In</label>
-                    <input type="time" name="time_in" required min="06:00" max="18:00" value="{{ old('time_in') }}" class="{{ $field }}">
+                    <input type="time" name="time_in" required min="06:00" max="17:00" value="{{ old('time_in') }}" class="{{ $field }}">
                 </div>
                 <div>
                     <label class="block text-xs font-semibold text-slate-500 mb-1">Time Out</label>
-                    <input type="time" name="time_out" required min="06:00" max="18:00" value="{{ old('time_out') }}" class="{{ $field }}">
+                    <input type="time" name="time_out" required min="06:00" max="17:00" value="{{ old('time_out') }}" class="{{ $field }}">
                 </div>
                 <div class="sm:col-span-2">
                     <label class="block text-xs font-semibold text-slate-500 mb-1">Reason</label>

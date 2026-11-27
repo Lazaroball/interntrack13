@@ -150,8 +150,13 @@
                 >
                     <option value="">All schools</option>
                     @foreach ($partnerSchools as $school)
+                        @php
+                            $sc      = $schoolCounts[$school->id] ?? null;
+                            $total   = (int) ($sc->total ?? 0);
+                            $pending = (int) ($sc->pending ?? 0);
+                        @endphp
                         <option value="{{ $school->id }}" @selected(request('partner_school_id') == $school->id)>
-                            {{ $school->school_name }}
+                            {{ $school->school_name }} — {{ $total }} student{{ $total === 1 ? '' : 's' }}{{ $pending > 0 ? ' (' . $pending . ' pending)' : '' }}
                         </option>
                     @endforeach
                 </select>
@@ -351,6 +356,15 @@
                                     <div class="flex items-center justify-end gap-2">
                                         <a href="{{ route('coordinator.deployments.show', $deployment) }}" class="inline-flex items-center justify-center px-3.5 py-2 rounded-xl text-xs font-bold bg-slate-100 hover:bg-slate-200 text-slate-700 transition">View</a>
                                         <a href="{{ route('coordinator.deployments.edit', $deployment) }}" class="inline-flex items-center justify-center px-3.5 py-2 rounded-xl text-xs font-bold bg-slate-100 hover:bg-blue-600 text-slate-700 hover:text-white transition border border-slate-200/50 hover:border-blue-600">Edit</a>
+                                        <form method="POST" action="{{ route('coordinator.deployments.cancel', $deployment) }}"
+                                              onsubmit="return confirm('Cancel this deployment? The student will have to choose a school again.');">
+                                            @csrf
+                                            @method('PATCH')
+                                            <button type="submit"
+                                                    class="inline-flex items-center justify-center px-3.5 py-2 rounded-xl text-xs font-bold bg-rose-50 hover:bg-rose-600 text-rose-600 hover:text-white transition border border-rose-100">
+                                                Cancel
+                                            </button>
+                                        </form>
                                     </div>
                                 </td>
                             </tr>
@@ -496,7 +510,7 @@
                             <th class="px-6 py-4">Partner School</th>
                             <th class="px-6 py-4">Type</th>
                             <th class="px-6 py-4">School Year</th>
-                            <th class="px-6 py-4">Start &ndash; End</th>
+                            <th class="px-6 py-4">Deployed On</th>
                             <th class="px-6 py-4 text-right">Actions</th>
                         </tr>
                     </thead>
@@ -530,10 +544,8 @@
                                     <span class="inline-flex px-2 py-0.5 rounded text-[10px] font-extrabold uppercase bg-slate-100 text-slate-500 border border-slate-200/50">{{ $deployment->program }}</span>
                                 </td>
                                 <td class="px-6 py-4 text-slate-500">{{ $deployment->school_year }}</td>
-                                                               <td class="px-6 py-4 text-slate-400 whitespace-nowrap">
-                                    {{ optional($deployment->start_date)->format('M d, Y') ?? '—' }}
-                                    &ndash;
-                                    {{ optional($deployment->end_date)->format('M d, Y') ?? '—' }}
+                                <td class="px-6 py-4 text-slate-400 whitespace-nowrap">
+                                    {{ optional($deployment->deployment_date)->format('M d, Y') ?? '—' }}
                                 </td>
                                 <td class="px-6 py-4">
                                     <div class="flex items-center justify-end gap-2">

@@ -8,16 +8,11 @@ use App\Models\PartnerSchool;
 use App\Models\Student;
 use App\Models\Supervisor;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+
 
 class DeploymentController extends Controller
 {
-    /**
-     * When a deployment is approved without dates (for example from the
-     * bulk approve modal), it starts today and runs this many weeks.
-     * Keep it in line with MAX_WEEKS in Student\RequirementController.
-     */
-    private const DEFAULT_DURATION_WEEKS = 15;
-
     /**
      * Deployment Dashboard
      */
@@ -70,6 +65,18 @@ class DeploymentController extends Controller
         // Student PROGRAM and BLOCK
         [$studentPrograms, $blocks] = $this->studentFilterOptions();
 
+        // Students per partner school (open deployments only), following the other filters.
+        $countRequest = clone $request;
+        $countRequest->merge(['partner_school_id' => null]);
+
+        $schoolCounts = $this->applyFilters(Deployment::open(), $countRequest)
+            ->selectRaw('partner_school_id,
+                count(distinct student_id) as total,
+                count(distinct case when supervisor_id is null then student_id end) as pending')
+            ->groupBy('partner_school_id')
+            ->get()
+            ->keyBy('partner_school_id');
+
         return view('coordinator.deployments.index', compact(
             'waitingDeployments',
             'currentDeployments',
@@ -80,7 +87,8 @@ class DeploymentController extends Controller
             'schoolYears',
             'programs',
             'studentPrograms',
-            'blocks'
+            'blocks',
+            'schoolCounts'
         ));
     }
 
@@ -162,6 +170,9 @@ class DeploymentController extends Controller
      * A student may have one Field Study AND one Internship deployment.
      * Duplicates of the same program are blocked by eligibilityError().
      * Field Study 1 and 2 share this one deployment.
+     *
+     * If a supervisor is chosen the student is deployed right away
+     * (deployment_date = now). Otherwise the deployment waits for approval.
      */
     public function store(Request $request)
     {
@@ -172,8 +183,6 @@ class DeploymentController extends Controller
             'program'           => ['required', 'in:Field Study,Internship'],
             'school_year'       => ['required', 'string', 'max:20'],
             'semester'          => ['required', 'string', 'in:1st Semester,2nd Semester,Summer'],
-            'start_date'        => ['required', 'date'],
-            'end_date'          => ['required', 'date', 'after_or_equal:start_date'],
             'remarks'           => ['nullable', 'string', 'max:1000'],
         ]);
 
@@ -192,8 +201,6 @@ class DeploymentController extends Controller
             'program'           => $validated['program'],
             'school_year'       => $validated['school_year'],
             'semester'          => $validated['semester'],
-            'start_date'        => $validated['start_date'],
-            'end_date'          => $validated['end_date'],
             'status'            => $supervisorId ? 'deployed' : 'pending',
             'remarks'           => $validated['remarks'] ?? null,
             'coordinator_id'    => optional(auth()->user()->coordinator)->id,
@@ -237,8 +244,6 @@ class DeploymentController extends Controller
             'partner_school_id' => ['required', 'exists:partner_schools,id'],
             'supervisor_id'     => ['nullable', 'exists:supervisors,id'],
             'program'           => ['required', 'in:Field Study,Internship'],
-            'start_date'        => ['required', 'date'],
-            'end_date'          => ['required', 'date', 'after_or_equal:start_date'],
             'remarks'           => ['nullable', 'string', 'max:1000'],
         ]);
 
@@ -254,13 +259,21 @@ class DeploymentController extends Controller
             'A completed or cancelled deployment cannot be edited.'
         );
 
+        // Attendance and evaluations belong to the deployment, so they would move
+        // to the new school with it. Once records exist, changing the school means
+        // cancelling and deploying the student again.
+        if ((int) $validated['partner_school_id'] !== (int) $deployment->partner_school_id
+            && $this->hasRecords($deployment)) {
+            return back()->withInput()->withErrors([
+                'partner_school_id' => 'This deployment already has attendance or evaluation records. Cancel it and deploy the student again to change the school.',
+            ]);
+        }
+
         $supervisorId = $validated['supervisor_id'] ?? null;
 
         $deployment->update([
             'partner_school_id' => $validated['partner_school_id'],
             'supervisor_id'     => $supervisorId,
-            'start_date'        => $validated['start_date'],
-            'end_date'          => $validated['end_date'],
             'remarks'           => $validated['remarks'] ?? null,
             'coordinator_id'    => optional(auth()->user()->coordinator)->id,
             'deployment_date'   => $deployment->deployment_date
@@ -354,10 +367,11 @@ class DeploymentController extends Controller
     }
 
     /**
-     * Cancel a deployment so the student can be deployed again.
+     * Cancel a deployment. The student can choose a school again.
+     * Approved requirements stay approved.
      * (Route: deployments.cancel)
      */
-    public function cancel(Deployment $deployment)
+    public function cancel(Request $request, Deployment $deployment)
     {
         if ($deployment->completed_at) {
             return back()->with('error', 'A completed deployment cannot be cancelled.');
@@ -369,9 +383,19 @@ class DeploymentController extends Controller
 
         $deployment->update(['status' => 'cancelled']);
 
+        // Coming from the student's review page: go back there.
+        if ($request->input('from') === 'review') {
+            return redirect()
+                ->route('coordinator.requirements.review.show', [
+                    'student' => $deployment->student_id,
+                    'stage'   => $deployment->program,
+                ])
+                ->with('success', 'Deployment cancelled. The student can choose a school again.');
+        }
+
         return redirect()
             ->route('coordinator.deployments.index')
-            ->with('success', 'Deployment cancelled.');
+            ->with('success', 'Deployment cancelled. The student can choose a school again.');
     }
 
     public function destroy(Deployment $deployment)
@@ -392,29 +416,38 @@ class DeploymentController extends Controller
     /**
      * Approve deployments with a supervisor.
      *
-     * Dates the coordinator already set are kept. A deployment that has none
-     * (for example a student's own school request) starts today and runs
-     * DEFAULT_DURATION_WEEKS weeks. The coordinator can change both later
-     * from the Edit page.
+     * deployment_date is set the first time a deployment is approved.
      */
     private function approveDeployments($deployments, int $supervisorId): void
     {
         $coordinatorId = optional(auth()->user()->coordinator)->id;
 
         foreach ($deployments as $deployment) {
-            $start = $deployment->start_date ?? now()->startOfDay();
-            $end   = $deployment->end_date
-                ?? $start->copy()->addWeeks(self::DEFAULT_DURATION_WEEKS)->subDay();
-
             $deployment->update([
                 'supervisor_id'   => $supervisorId,
                 'coordinator_id'  => $coordinatorId,
                 'deployment_date' => $deployment->deployment_date ?? now(),
-                'start_date'      => $start,
-                'end_date'        => $end,
                 'status'          => 'deployed',
             ]);
         }
+    }
+
+    /** Does anything (attendance, evaluations, observations, grades) hang on this deployment? */
+    private function hasRecords(Deployment $deployment): bool
+    {
+        foreach ([
+            'daily_logs',
+            'evaluations',
+            'observation_schedules',
+            'field_study_school_grades',
+            'other_evaluator_results',
+        ] as $table) {
+            if (DB::table($table)->where('deployment_id', $deployment->id)->exists()) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /**

@@ -7,10 +7,10 @@
     // Add the Students / Import links here as those pages are built.
     $programHeadNav = [
         [
-            'label'  => 'Dashboard',
-            'url'    => route('program-head.dashboard'),
-            'active' => request()->routeIs('program-head.dashboard'),
-        ],
+    'label'  => 'Import Students',
+    'url'    => route('program-head.students.import'),
+    'active' => request()->routeIs('program-head.students.import*'),
+],
     ];
 @endphp
 

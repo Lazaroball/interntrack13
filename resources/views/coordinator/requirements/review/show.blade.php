@@ -134,7 +134,7 @@
                 @endif
             </div>
 
-            <div class="flex items-center gap-3">
+            <div class="flex items-center gap-3 flex-wrap">
                 {{-- Accept (the only action: use "Request Resubmission" on a document to send work back) --}}
                 @if (! $accepted && ! $stageDone)
                     <form method="POST"
@@ -161,6 +161,20 @@
                         <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" class="w-4 h-4"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>
                         Deployment
                     </a>
+                @endif
+
+                {{-- Cancel the deployment: the student chooses a school again --}}
+                @if ($deployment && ! $stageDone)
+                    <form method="POST" action="{{ route('coordinator.deployments.cancel', $deployment) }}"
+                          onsubmit="return confirm('Cancel this deployment? The student will have to choose a school again. Approved requirements stay approved.');">
+                        @csrf
+                        @method('PATCH')
+                        <input type="hidden" name="from" value="review">
+                        <button type="submit"
+                                class="px-4 py-2 rounded-xl border-2 border-red-200 text-red-600 hover:bg-red-50 text-sm font-semibold transition-colors duration-150">
+                            Cancel Deployment
+                        </button>
+                    </form>
                 @endif
             </div>
         </div>
@@ -204,8 +218,8 @@
                         @if ($deployment->partnerSchool)
                             {{ $deployment->partnerSchool->school_name }}
                         @endif
-                        @if ($deployment->start_date && $deployment->end_date)
-                            &middot; {{ $deployment->start_date->format('M d, Y') }} – {{ $deployment->end_date->format('M d, Y') }}
+                        @if ($deployment->deployment_date)
+                            &middot; Deployed {{ $deployment->deployment_date->format('M d, Y') }}
                         @endif
                         &middot; School year {{ $schoolYear }}
                     </p>
@@ -236,6 +250,8 @@
                     @include('coordinator.requirements.review.partials.submission-row', [
                         'definition' => $definition,
                         'submission' => $submissions->get($definition->id),
+                        'week'       => null,
+                        'day'        => null,
                     ])
                 @empty
                     <p class="p-6 text-sm text-slate-400 italic">No initial {{ $stage }} requirements have been configured yet.</p>
@@ -469,7 +485,7 @@
                     @endunless
                 </div>
             </div>
-              @endforeach
+        @endforeach
 
         {{-- Terminal requirements --}}
         @php $terminalReview = $terminalSubmissions->whereIn('status', \App\Models\Requirement::NEEDS_REVIEW)->count(); @endphp
@@ -496,6 +512,8 @@
                     @include('coordinator.requirements.review.partials.submission-row', [
                         'definition' => $definition,
                         'submission' => $terminalSubmissions->get($definition->id),
+                        'week'       => null,
+                        'day'        => null,
                     ])
                 @empty
                     <p class="p-6 text-sm text-slate-400 italic">No terminal {{ $stage }} requirements have been configured yet.</p>

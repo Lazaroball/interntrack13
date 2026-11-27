@@ -123,8 +123,7 @@
         @csrf
         @method('PUT')
 
-                <fieldset @if ($isLocked) disabled @endif class="space-y-5">
-        
+        <fieldset @if ($isLocked) disabled @endif class="space-y-5">
 
             <div>
                 <label for="partner_school_id" class="mb-1 block text-[10px] font-bold uppercase tracking-wider text-slate-400">Partner School</label>
@@ -185,31 +184,7 @@
                     class="w-full px-3 py-2.5 rounded-xl border border-slate-200 text-sm text-slate-700 placeholder-slate-400 focus:ring-4 focus:ring-blue-100 focus:border-blue-500 outline-none transition-all"
                 >{{ old('remarks', $deployment->remarks) }}</textarea>
             </div>
-               <div class="grid grid-cols-1 sm:grid-cols-2 gap-5">
-                <div>
-                    <label for="start_date" class="mb-1 block text-[10px] font-bold uppercase tracking-wider text-slate-400">Start Date</label>
-                    <input
-                        type="date"
-                        id="start_date"
-                        name="start_date"
-                        value="{{ old('start_date', optional($deployment->start_date)->format('Y-m-d')) }}"
-                        required
-                        class="w-full px-3 py-2.5 rounded-xl border border-slate-200 text-sm text-slate-700 focus:ring-4 focus:ring-blue-100 focus:border-blue-500 outline-none transition-all"
-                    >
-                </div>
 
-                <div>
-                    <label for="end_date" class="mb-1 block text-[10px] font-bold uppercase tracking-wider text-slate-400">End Date</label>
-                    <input
-                        type="date"
-                        id="end_date"
-                        name="end_date"
-                        value="{{ old('end_date', optional($deployment->end_date)->format('Y-m-d')) }}"
-                        required
-                        class="w-full px-3 py-2.5 rounded-xl border border-slate-200 text-sm text-slate-700 focus:ring-4 focus:ring-blue-100 focus:border-blue-500 outline-none transition-all"
-                    >
-                </div>
-            </div>
         </fieldset>
 
         <div class="flex items-center justify-between pt-2 border-t border-slate-100">
@@ -244,25 +219,6 @@
             </form>
         </div>
     @endunless
-
-    {{-- Danger zone --}}
-    <div class="bg-white rounded-2xl border border-rose-100 p-5 shadow-sm flex items-center justify-between gap-4">
-        <div>
-            <p class="text-sm font-bold text-slate-800">Delete this deployment</p>
-            <p class="text-xs text-slate-400">This permanently removes the record. This action cannot be undone.</p>
-        </div>
-        <form
-            method="POST"
-            action="{{ route('coordinator.deployments.destroy', $deployment) }}"
-            onsubmit="return confirm('Are you sure you want to delete this deployment? This action cannot be undone.');"
-        >
-            @csrf
-            @method('DELETE')
-            <button type="submit" class="inline-flex items-center justify-center px-4 py-2.5 rounded-xl text-sm font-bold text-rose-600 bg-rose-50 hover:bg-rose-100 border border-rose-100 transition">
-                Delete
-            </button>
-        </form>
-    </div>
 
 </main>
 </body>

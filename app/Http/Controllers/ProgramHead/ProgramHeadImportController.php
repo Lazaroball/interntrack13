@@ -13,7 +13,7 @@ class ProgramHeadImportController extends Controller
     /** A Program Head can only import students of their own course codes. */
     protected function allowedCourses(): ?array
     {
-        return auth()->user()->programHead?->courseCodeList() ?? [];
+       return auth()->user()->programHead?->programList() ?? [];
     }
 
     /** ...and only sees their own import history. */

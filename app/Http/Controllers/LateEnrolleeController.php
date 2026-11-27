@@ -17,9 +17,9 @@ class LateEnrolleeController extends Controller
         $user = auth()->user();
 
         if ($user->role === 'program_head') {
-            $head = $user->programHead?->load('courseCodes');
+            $head = $user->programHead?->load('programs');
 
-            return ['program-head', $head ? $head->courseCodeList() : []];
+            return ['program-head', $head ? $head->programList() : []];
         }
 
         return ['coordinator', null];
@@ -35,9 +35,10 @@ class LateEnrolleeController extends Controller
             ))
             ->values();
 
-        $recent = Student::where('is_late_enrollee', true)
-            ->when($codes !== null, fn ($q) => $q->whereIn('course_code', $codes))
-            ->latest('id')->limit(15)->get();
+       // index(): the list of recent late enrollees filters by program
+$recent = Student::where('is_late_enrollee', true)
+    ->when($codes !== null, fn ($q) => $q->whereIn('program', $codes))
+    ->latest('id')->limit(15)->get();
 
         $imports = Import::where('imported_by', auth()->id())->latest()->limit(8)->get();
 

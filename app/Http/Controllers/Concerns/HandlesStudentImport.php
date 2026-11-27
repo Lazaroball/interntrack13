@@ -44,7 +44,7 @@ trait HandlesStudentImport
         $allowed = $this->allowedCourses();
 
         if ($allowed !== null && $allowed === []) {
-            return back()->withErrors(['file' => 'No course code is assigned to your account yet.']);
+            return back()->withErrors(['file' => 'No program is assigned to your account yet.']);
         }
 
         $file = $request->file('file');

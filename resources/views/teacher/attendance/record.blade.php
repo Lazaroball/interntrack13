@@ -58,7 +58,7 @@
                         @endforeach
                     </select>
                     @if ($students->isEmpty())
-                        <p class="text-xs text-amber-600 mt-1">No student at your school needs your review right now.</p>
+                        <p class="text-xs text-amber-600 mt-1">No student is deployed at your school right now.</p>
                     @endif
                 </div>
                 <div>
@@ -68,11 +68,11 @@
                 <div></div>
                 <div>
                     <label class="block text-xs font-semibold text-slate-500 mb-1">Time In</label>
-                    <input type="time" name="time_in" required min="06:00" max="18:00" value="{{ old('time_in') }}" class="{{ $field }}">
+                    <input type="time" name="time_in" required min="06:00" max="17:00" value="{{ old('time_in') }}" class="{{ $field }}">
                 </div>
                 <div>
                     <label class="block text-xs font-semibold text-slate-500 mb-1">Time Out</label>
-                    <input type="time" name="time_out" required min="06:00" max="18:00" value="{{ old('time_out') }}" class="{{ $field }}">
+                    <input type="time" name="time_out" required min="06:00" max="17:00" value="{{ old('time_out') }}" class="{{ $field }}">
                 </div>
                 <div class="sm:col-span-2">
                     <label class="block text-xs font-semibold text-slate-500 mb-1">Reason</label>

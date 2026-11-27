@@ -15,21 +15,24 @@
 @php
     $programLabel = $stage;
 
+    // Who the student is waiting for
+    $reviewerWord = $isHead ? 'Cooperating Teacher' : 'Student Head or Cooperating Teacher';
+
     $badge = fn ($log) => match (true) {
         $log->status === 'completed' && $log->paused_at => 'bg-slate-100 text-slate-600 ring-slate-200',
         $log->status === 'completed'                    => 'bg-emerald-50 text-emerald-700 ring-emerald-200',
         $log->status === 'in_progress'                  => 'bg-blue-50 text-blue-700 ring-blue-200',
-        in_array($log->status, ['waiting_head', 'waiting_timeout'], true) => 'bg-amber-50 text-amber-700 ring-amber-200',
+        in_array($log->status, ['waiting_head', 'waiting_timeout', 'awaiting_teacher'], true) => 'bg-amber-50 text-amber-700 ring-amber-200',
         $log->status === 'cancelled'                    => 'bg-red-50 text-red-600 ring-red-200',
         default                                         => 'bg-slate-50 text-slate-500 ring-slate-200',
     };
 
     $fmt = fn ($t) => $t ? \Carbon\Carbon::parse($t)->format('g:i A') : '—';
 
-    $notes = function ($log) {
+    $notes = function ($log) use ($fmt) {
         $out = [];
         if ($log->recorded_by_head) $out[] = 'Recorded by Student Head';
-        if ($log->auto_closed)      $out[] = 'Closed automatically at 6:00 PM';
+        if ($log->auto_closed)      $out[] = 'Closed automatically at ' . $fmt($log->time_out);
         if ($log->paused_at)        $out[] = 'Paused: ' . $log->pause_reason;
         if ($log->edit_reason)      $out[] = 'Edited: ' . $log->edit_reason;
         if ($log->cancel_reason)    $out[] = $log->cancel_reason;
@@ -86,7 +89,14 @@
         <div>
             <p class="text-[11px] font-bold tracking-[0.2em] uppercase text-blue-500 mb-0.5">Student</p>
             <h1 class="text-2xl font-extrabold text-slate-800 leading-tight">Teaching Hours</h1>
-            <p class="text-sm text-slate-400 mt-1">{{ $programLabel }} attendance and rendered-hours tracking. Your Student Head approves each Time In and Time Out.</p>
+            <p class="text-sm text-slate-400 mt-1">
+                {{ $programLabel }} attendance and rendered-hours tracking.
+                @if ($isHead)
+                    Your Cooperating Teacher approves each of your Time Ins and Time Outs.
+                @else
+                    Your Student Head or Cooperating Teacher reviews each Time In and Time Out. Hours count after your Cooperating Teacher confirms.
+                @endif
+            </p>
         </div>
         @if ($isHead)
             <a href="{{ route('student.head.index') }}"
@@ -137,7 +147,7 @@
                     <div class="h-full rounded-full bg-blue-600 transition-all duration-500"
                          style="width: {{ min(100, max(0, (float) $progressPercent)) }}%"></div>
                 </div>
-                <p class="text-xs text-slate-400 mt-3">Only time accepted by your Student Head counts.</p>
+                <p class="text-xs text-slate-400 mt-3">Only time confirmed by your Cooperating Teacher counts.</p>
             </div>
 
             {{-- Time Clock --}}
@@ -164,13 +174,14 @@
                     @elseif ($waitingLog)
                         <div class="rounded-xl border border-amber-200 bg-amber-50 p-4 space-y-1">
                             <p class="text-sm font-bold text-amber-700">
-                                {{ $waitingLog->status === 'waiting_head' ? 'Waiting for your Student Head' : 'Time Out waiting for approval' }}
+                                {{ $waitingLog->status === 'waiting_head' ? 'Waiting for your ' . $reviewerWord : 'Time Out waiting for approval' }}
                             </p>
                             <p class="text-xs text-amber-600">
                                 @if ($waitingLog->status === 'waiting_head')
-                                    You tapped Time In at <strong>{{ $fmt($waitingLog->requested_time_in) }}</strong>. The clock starts when your Student Head accepts it.
+                                    You tapped Time In at <strong>{{ $fmt($waitingLog->requested_time_in) }}</strong>. The clock starts when your {{ $reviewerWord }} accepts it.
                                 @else
-                                    You tapped Time Out at <strong>{{ $fmt($waitingLog->requested_time_out ?: $waitingLog->time_out) }}</strong>. Hours count after your Student Head accepts it.
+                                    You tapped Time Out at <strong>{{ $fmt($waitingLog->requested_time_out ?: $waitingLog->time_out) }}</strong>.
+                                    Hours count after your Cooperating Teacher confirms it.
                                 @endif
                             </p>
                         </div>
@@ -206,7 +217,7 @@
                                 <p class="text-sm font-bold text-blue-700">Ready to start a session?</p>
                                 <p class="text-xs text-blue-600">
                                     Time In works only at your school (within
-                                    {{ $deployment->partnerSchool->radius_meters ?? 100 }} m), from 6:00 AM to 6:00 PM.
+                                    {{ $deployment->partnerSchool->radius_meters ?? 100 }} m), from 6:00 AM to 5:00 PM.
                                 </p>
                             </div>
                             <form method="POST" action="{{ route('student.teaching-hours.time-in') }}"
@@ -312,40 +323,44 @@
             @endif
         </div>
 
-        {{-- Report: Student Head unavailable --}}
-        <div class="bg-white rounded-2xl border border-slate-100 shadow-sm shadow-blue-50 p-6" x-data="{ open: false }">
-            <div class="flex flex-wrap items-center justify-between gap-3">
-                <div>
-                    <h2 class="text-sm font-bold text-slate-800">Student Head unavailable?</h2>
-                    <p class="text-xs text-slate-400 mt-0.5">Report it so your coordinator can assign another Student Head for your block. This is not a chat.</p>
+        {{-- Report: Student Head unavailable (not for the Student Head himself) --}}
+        @if (! $isHead)
+            <div class="bg-white rounded-2xl border border-slate-100 shadow-sm shadow-blue-50 p-6" x-data="{ open: false }">
+                <div class="flex flex-wrap items-center justify-between gap-3">
+                    <div>
+                        <h2 class="text-sm font-bold text-slate-800">Student Head unavailable?</h2>
+                        <p class="text-xs text-slate-400 mt-0.5">
+                            Your Cooperating Teacher can still approve your attendance. Report it so your coordinator can assign another Student Head for your block. This is not a chat.
+                        </p>
+                    </div>
+                    @if (! $reportProblem)
+                        <button type="button" @click="open = !open"
+                                class="px-4 py-2 rounded-xl border-2 border-slate-200 hover:bg-slate-100 text-slate-600 text-sm font-semibold">Make a report</button>
+                    @endif
                 </div>
-                @if (! $reportProblem)
-                    <button type="button" @click="open = !open"
-                            class="px-4 py-2 rounded-xl border-2 border-slate-200 hover:bg-slate-100 text-slate-600 text-sm font-semibold">Make a report</button>
+
+                @if ($reportProblem)
+                    <p class="mt-3 text-xs text-slate-500">{{ $reportProblem }}</p>
+                @else
+                    <form method="POST" action="{{ route('student.teaching-hours.report-head') }}" x-show="open" x-cloak class="mt-4 space-y-3">
+                        @csrf
+                        <div>
+                            <label class="block text-xs font-semibold text-slate-500 mb-1">Reason</label>
+                            <select name="reason" required class="w-full sm:w-64 px-3 py-2 rounded-xl border-2 border-slate-200 text-sm">
+                                @foreach ($reasons as $key => $label)
+                                    <option value="{{ $key }}">{{ $label }}</option>
+                                @endforeach
+                            </select>
+                        </div>
+                        <div>
+                            <label class="block text-xs font-semibold text-slate-500 mb-1">Note (optional, 200 characters)</label>
+                            <input type="text" name="note" maxlength="200" class="w-full px-3 py-2 rounded-xl border-2 border-slate-200 text-sm">
+                        </div>
+                        <button type="submit" class="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold">Send report</button>
+                    </form>
                 @endif
             </div>
-
-            @if ($reportProblem)
-                <p class="mt-3 text-xs text-slate-500">{{ $reportProblem }}</p>
-            @else
-                <form method="POST" action="{{ route('student.teaching-hours.report-head') }}" x-show="open" x-cloak class="mt-4 space-y-3">
-                    @csrf
-                    <div>
-                        <label class="block text-xs font-semibold text-slate-500 mb-1">Reason</label>
-                        <select name="reason" required class="w-full sm:w-64 px-3 py-2 rounded-xl border-2 border-slate-200 text-sm">
-                            @foreach ($reasons as $key => $label)
-                                <option value="{{ $key }}">{{ $label }}</option>
-                            @endforeach
-                        </select>
-                    </div>
-                    <div>
-                        <label class="block text-xs font-semibold text-slate-500 mb-1">Note (optional, 200 characters)</label>
-                        <input type="text" name="note" maxlength="200" class="w-full px-3 py-2 rounded-xl border-2 border-slate-200 text-sm">
-                    </div>
-                    <button type="submit" class="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold">Send report</button>
-                </form>
-            @endif
-        </div>
+        @endif
 
     @endif
 

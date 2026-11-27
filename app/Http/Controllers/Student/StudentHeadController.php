@@ -13,7 +13,8 @@ use Illuminate\Support\Facades\Storage;
 
 /**
  * Student Head pages. Only reachable through the "student.head" middleware.
- * Coordinators and supervisors are not involved in daily attendance.
+ * The head collects the attendance of the block. Accepting a Time Out sends it
+ * to the Cooperating Teacher, who confirms it. Hours count after the CT confirms.
  */
 class StudentHeadController extends Controller
 {
@@ -43,13 +44,17 @@ class StudentHeadController extends Controller
     {
         $head = $this->head($request);
 
+        $message = $log->status === DailyLog::STATUS_WAITING_TIMEOUT
+            ? 'Accepted and sent to the Cooperating Teacher to confirm.'
+            : 'Accepted.';
+
         return $this->run(function () use ($log, $head) {
             match ($log->status) {
                 DailyLog::STATUS_WAITING_HEAD    => $this->attendance->acceptTimeIn($log, $head),
                 DailyLog::STATUS_WAITING_TIMEOUT => $this->attendance->acceptTimeOut($log, $head),
                 default => throw new AttendanceException('This entry is no longer waiting.'),
             };
-        }, 'Accepted.');
+        }, $message);
     }
 
     public function edit(Request $request, DailyLog $log)
@@ -61,13 +66,17 @@ class StudentHeadController extends Controller
 
         $head = $this->head($request);
 
+        $message = $log->status === DailyLog::STATUS_WAITING_TIMEOUT
+            ? 'Time updated and sent to the Cooperating Teacher to confirm.'
+            : 'Time updated and accepted.';
+
         return $this->run(function () use ($log, $head, $data) {
             match ($log->status) {
                 DailyLog::STATUS_WAITING_HEAD    => $this->attendance->editTimeIn($log, $head, $data['time'], $data['reason']),
                 DailyLog::STATUS_WAITING_TIMEOUT => $this->attendance->editTimeOut($log, $head, $data['time'], $data['reason']),
                 default => throw new AttendanceException('This entry is no longer waiting.'),
             };
-        }, 'Time updated and accepted.');
+        }, $message);
     }
 
     public function cancel(Request $request, DailyLog $log)
@@ -93,7 +102,7 @@ class StudentHeadController extends Controller
 
         return $this->run(
             fn () => $this->attendance->pause($log, $head, $data['time'] ?? null, $data['reason']),
-            'Session paused. The student must Time In again for you to accept.'
+            'Session paused and sent to the Cooperating Teacher to confirm. The student must Time In again for you to accept.'
         );
     }
 
@@ -148,7 +157,7 @@ class StudentHeadController extends Controller
 
         return redirect()
             ->route('student.head.index')
-            ->with('success', "Recorded {$log->hours_rendered} hours for {$student->full_name}.");
+            ->with('success', "Recorded {$log->hours_rendered} hours for {$student->full_name}. Sent to the Cooperating Teacher to confirm.");
     }
 
     /* ----------------------------- Private photo ------------------------------ */
