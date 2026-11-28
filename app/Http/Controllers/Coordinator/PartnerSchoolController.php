@@ -335,6 +335,14 @@ class PartnerSchoolController extends Controller
     {
         $needsFile = $school === null || empty($school->moa_file);
 
+        // Clean the division: collapse extra spaces and trim.
+        $division = $request->input('moa_division');
+        $request->merge([
+            'moa_division' => is_string($division)
+                ? trim(preg_replace('/\s+/', ' ', $division))
+                : null,
+        ]);
+
         $validated = $request->validate([
             'school_name'       => ['required', 'string', 'max:255'],
             'school_type'       => ['required', Rule::in(PartnerSchool::TYPES)],
@@ -354,9 +362,10 @@ class PartnerSchoolController extends Controller
 
             'available_slots'   => ['required', 'integer', 'min:0'],
 
-            // MOA: file and both dates are required
+            // MOA: file, both dates and the division are required
             'moa_started_at'    => ['required', 'date'],
             'moa_expires_at'    => ['required', 'date', 'after_or_equal:moa_started_at'],
+            'moa_division'      => ['required', 'string', 'max:255'],
             'moa_file'          => [$needsFile ? 'required' : 'nullable', 'file', 'mimes:pdf', 'max:5120'],
         ], [
             'school_type.in'          => 'Choose Private School, Elementary School or Secondary School.',
@@ -366,6 +375,8 @@ class PartnerSchoolController extends Controller
             'address.required'        => 'The address is required. Search or click the map to fill it in.',
             'moa_started_at.required' => 'The MOA start date is required.',
             'moa_expires_at.required' => 'The MOA expiration date is required.',
+            'moa_division.required'   => 'The Division is required.',
+            'moa_division.max'        => 'The Division may not be longer than 255 characters.',
             'moa_file.required'       => 'Upload the signed MOA as a PDF.',
         ]);
 

@@ -19,6 +19,7 @@ use Illuminate\Database\Eloquent\SoftDeletes;
  * @property string|null $moa_status
  * @property \Illuminate\Support\Carbon|null $moa_started_at
  * @property \Illuminate\Support\Carbon|null $moa_expires_at
+ * @property array|null $moa_divisions
  * @property int|null $available_slots
  * @property string|null $latitude
  * @property string|null $longitude
@@ -30,8 +31,9 @@ use Illuminate\Database\Eloquent\SoftDeletes;
 class PartnerSchool extends Model
 {
     use HasFactory, SoftDeletes;
+
     /** The only school types the coordinator can choose. */
-public const TYPES = ['Private School', 'Elementary School', 'Secondary School'];
+    public const TYPES = ['Private School', 'Elementary School', 'Secondary School'];
 
     protected $fillable = [
         'school_name',
@@ -45,6 +47,7 @@ public const TYPES = ['Private School', 'Elementary School', 'Secondary School']
         'moa_status',
         'moa_started_at',
         'moa_expires_at',
+        'moa_divisions',
         'available_slots',
         'latitude',
         'longitude',
@@ -59,6 +62,7 @@ public const TYPES = ['Private School', 'Elementary School', 'Secondary School']
         'longitude'       => 'decimal:8',
         'moa_started_at'  => 'date',
         'moa_expires_at'  => 'date',
+        'moa_divisions'   => 'array',
     ];
 
     /**
@@ -87,11 +91,13 @@ public const TYPES = ['Private School', 'Elementary School', 'Secondary School']
     {
         return $this->hasOne(CooperatingTeacher::class);
     }
-        /** Reports (CT and head) tied to this school. */
-   public function reports()
-{
-    return $this->hasMany(HeadUnavailabilityReport::class, 'partner_school_id');
-}
+
+    /** Reports (CT and head) tied to this school. */
+    public function reports()
+    {
+        return $this->hasMany(HeadUnavailabilityReport::class, 'partner_school_id');
+    }
+
     /*
     |--------------------------------------------------------------------------
     | Slot Management

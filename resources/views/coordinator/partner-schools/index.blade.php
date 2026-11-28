@@ -15,11 +15,11 @@
 
 <main class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-8">
 
-   @if (session('error'))
-    <div class="rounded-2xl border border-rose-100 bg-rose-50 px-5 py-3.5 text-sm font-semibold text-rose-700">
-        {{ session('error') }}
-    </div>
-@endif
+    @if (session('error'))
+        <div class="rounded-2xl border border-rose-100 bg-rose-50 px-5 py-3.5 text-sm font-semibold text-rose-700">
+            {{ session('error') }}
+        </div>
+    @endif
 
     {{-- Header Actions --}}
     <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 border-b border-slate-100 pb-5">
@@ -43,7 +43,7 @@
             <span class="absolute inset-y-0 left-0 flex items-center pl-3.5 pointer-events-none text-slate-400">
                 <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" class="w-4 h-4"><path stroke-linecap="round" stroke-linejoin="round" d="m21 21-5.197-5.197m0 0A7.5 7.5 0 1 0 5.196 5.196a7.5 7.5 0 0 0 10.602 10.602Z" /></svg>
             </span>
-            <input type="text" x-model="search" placeholder="Search school name, address, or principal..."
+            <input type="text" x-model="search" placeholder="Search school, address, principal, or division..."
                    class="w-full pl-10 pr-4 py-2.5 rounded-xl border border-slate-200 text-sm text-slate-700 placeholder-slate-400 outline-none focus:ring-4 focus:ring-blue-100 focus:border-blue-500 transition-all duration-200">
         </div>
 
@@ -53,6 +53,13 @@
                 @foreach ($schoolTypes as $type)
                     <option value="{{ $type }}">{{ $type }}</option>
                 @endforeach
+            </select>
+
+            <select x-model="filterDivision" class="px-3 py-2.5 rounded-xl border border-slate-200 text-sm text-slate-700 bg-white focus:ring-4 focus:ring-blue-100 focus:border-blue-500 outline-none transition-all max-w-[240px]">
+                <option value="">All Divisions</option>
+                <template x-for="division in allDivisions" :key="division">
+                    <option :value="division" x-text="division"></option>
+                </template>
             </select>
 
             <select x-model="filterMoa" class="px-3 py-2.5 rounded-xl border border-slate-200 text-sm text-slate-700 bg-white focus:ring-4 focus:ring-blue-100 focus:border-blue-500 outline-none transition-all">
@@ -139,56 +146,56 @@
                                               }" x-text="school.remaining_slots <= 0 ? 'Full' : school.remaining_slots"></span>
                                     </div>
                                 </div>
-                           </td>
-<td class="px-6 py-4 text-right">
-    <div class="flex items-center justify-end gap-2">
+                            </td>
+                            <td class="px-6 py-4 text-right">
+                                <div class="flex items-center justify-end gap-2">
 
-        {{-- Transfer Button --}}
-        <a x-show="school.occupied_slots > 0"
-           :href="`/coordinator/partner-schools/${school.id}/transfer`"
-           class="inline-flex items-center justify-center px-3.5 py-2 rounded-xl text-xs font-bold bg-amber-50 hover:bg-amber-500 text-amber-700 hover:text-white transition duration-150 border border-amber-100">
-            Transfer
-        </a>
+                                    {{-- Transfer Button --}}
+                                    <a x-show="school.occupied_slots > 0"
+                                       :href="`/coordinator/partner-schools/${school.id}/transfer`"
+                                       class="inline-flex items-center justify-center px-3.5 py-2 rounded-xl text-xs font-bold bg-amber-50 hover:bg-amber-500 text-amber-700 hover:text-white transition duration-150 border border-amber-100">
+                                        Transfer
+                                    </a>
 
-        {{-- Profile Button --}}
-        <a :href="`/coordinator/partner-schools/${school.id}`"
-           class="inline-flex items-center justify-center px-3.5 py-2 rounded-xl text-xs font-bold bg-blue-50 hover:bg-blue-600 text-blue-700 hover:text-white transition duration-150 border border-blue-100">
-            Profile
-        </a>
+                                    {{-- Profile Button --}}
+                                    <a :href="`/coordinator/partner-schools/${school.id}`"
+                                       class="inline-flex items-center justify-center px-3.5 py-2 rounded-xl text-xs font-bold bg-blue-50 hover:bg-blue-600 text-blue-700 hover:text-white transition duration-150 border border-blue-100">
+                                        Profile
+                                    </a>
 
-        {{-- Manage Button --}}
-        <a :href="`/coordinator/partner-schools/${school.id}/edit`"
-           class="inline-flex items-center justify-center px-3.5 py-2 rounded-xl text-xs font-bold bg-slate-100 hover:bg-blue-600 text-slate-700 hover:text-white transition duration-150 border border-slate-200/50 hover:border-blue-600">
-            Manage
-        </a>
+                                    {{-- Manage Button --}}
+                                    <a :href="`/coordinator/partner-schools/${school.id}/edit`"
+                                       class="inline-flex items-center justify-center px-3.5 py-2 rounded-xl text-xs font-bold bg-slate-100 hover:bg-blue-600 text-slate-700 hover:text-white transition duration-150 border border-slate-200/50 hover:border-blue-600">
+                                        Manage
+                                    </a>
 
-        {{-- Delete Button --}}
-        <form :action="`/coordinator/partner-schools/${school.id}`"
-              method="POST"
-              onsubmit="return confirm('Are you sure you want to delete this partner school? This action cannot be undone.');"
-              class="inline">
-            @csrf
-            @method('DELETE')
+                                    {{-- Delete Button --}}
+                                    <form :action="`/coordinator/partner-schools/${school.id}`"
+                                          method="POST"
+                                          onsubmit="return confirm('Are you sure you want to delete this partner school? This action cannot be undone.');"
+                                          class="inline">
+                                        @csrf
+                                        @method('DELETE')
 
-            <button type="submit"
-                    class="inline-flex items-center justify-center p-2 rounded-xl text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition duration-150">
-                <svg xmlns="http://www.w3.org/2000/svg"
-                     fill="none"
-                     viewBox="0 0 24 24"
-                     stroke-width="2"
-                     stroke="currentColor"
-                     class="w-4 h-4">
-                    <path stroke-linecap="round"
-                          stroke-linejoin="round"
-                          d="m14.74 9-.346 9m-4.788 0L9.26 9m9.968-3.21c.342.052.682.107 1.022.166m-1.022-.165L18.16 19.673a2.25 2.25 0 0 1-2.244 2.077H8.084a2.25 2.25 0 0 1-2.244-2.077L4.772 5.79m14.456 0a48.108 48.108 0 0 0-3.478-.397m-12 .562c.34-.059.68-.114 1.022-.165m0 0a48.11 48.11 0 0 1 3.478-.397m7.5 0v-.916c0-1.18-.91-2.164-2.09-2.201a51.964 51.964 0 0 0-3.32 0c-1.18.037-2.09 1.022-2.09 2.201v.916m7.5 0a48.667 48.667 0 0 0-7.5 0" />
-                </svg>
-            </button>
-        </form>
+                                        <button type="submit"
+                                                class="inline-flex items-center justify-center p-2 rounded-xl text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition duration-150">
+                                            <svg xmlns="http://www.w3.org/2000/svg"
+                                                 fill="none"
+                                                 viewBox="0 0 24 24"
+                                                 stroke-width="2"
+                                                 stroke="currentColor"
+                                                 class="w-4 h-4">
+                                                <path stroke-linecap="round"
+                                                      stroke-linejoin="round"
+                                                      d="m14.74 9-.346 9m-4.788 0L9.26 9m9.968-3.21c.342.052.682.107 1.022.166m-1.022-.165L18.16 19.673a2.25 2.25 0 0 1-2.244 2.077H8.084a2.25 2.25 0 0 1-2.244-2.077L4.772 5.79m14.456 0a48.108 48.108 0 0 0-3.478-.397m-12 .562c.34-.059.68-.114 1.022-.165m0 0a48.11 48.11 0 0 1 3.478-.397m7.5 0v-.916c0-1.18-.91-2.164-2.09-2.201a51.964 51.964 0 0 0-3.32 0c-1.18.037-2.09 1.022-2.09 2.201v.916m7.5 0a48.667 48.667 0 0 0-7.5 0" />
+                                            </svg>
+                                        </button>
+                                    </form>
 
-    </div>
-</td>
-</tr>
-</template>
+                                </div>
+                            </td>
+                        </tr>
+                    </template>
 
                     <tr x-show="filteredSchools.length === 0">
                         <td colspan="6" class="text-center py-16 text-slate-400">
@@ -207,9 +214,23 @@ function schoolFilter() {
     return {
         search: '',
         filterType: '',
+        filterDivision: '',
         filterMoa: '',
         sort: 'newest',
         schools: @json($partnerSchools),
+
+        // Every distinct division across all schools, for the dropdown
+        get allDivisions() {
+            const seen = new Map();
+
+            this.schools.forEach(school => {
+                const d = (school.moa_division || '').trim();
+                const key = d.toLowerCase();
+                if (key && ! seen.has(key)) seen.set(key, d);
+            });
+
+            return Array.from(seen.values()).sort((a, b) => a.localeCompare(b));
+        },
 
         get filteredSchools() {
             const term = (this.search || '').toLowerCase();
@@ -220,13 +241,16 @@ function schoolFilter() {
                     school.address,
                     school.principal_name,
                     school.contact_number,
+                    school.moa_division,
                 ].map(v => (v || '').toLowerCase());
 
-                const matchesSearch = !term || haystack.some(v => v.includes(term));
-                const matchesType   = !this.filterType || school.school_type === this.filterType;
-                const matchesMoa    = !this.filterMoa || school.moa_status_display === this.filterMoa;
+                const matchesSearch   = !term || haystack.some(v => v.includes(term));
+                const matchesType     = !this.filterType || school.school_type === this.filterType;
+                const matchesMoa      = !this.filterMoa || school.moa_status_display === this.filterMoa;
+                const matchesDivision = !this.filterDivision
+                    || (school.moa_division || '').trim().toLowerCase() === this.filterDivision.toLowerCase();
 
-                return matchesSearch && matchesType && matchesMoa;
+                return matchesSearch && matchesType && matchesMoa && matchesDivision;
             });
 
             if (this.sort === 'alphabetical') {

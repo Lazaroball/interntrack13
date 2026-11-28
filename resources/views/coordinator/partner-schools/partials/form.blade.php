@@ -6,6 +6,14 @@
 
     $hasMoaFile = filled($partnerSchool?->moa_file);
 
+    // Divisions already used by other schools, offered as suggestions while typing
+    $divisionSuggestions = \App\Models\PartnerSchool::query()
+        ->whereNotNull('moa_division')
+        ->where('moa_division', '!=', '')
+        ->distinct()
+        ->orderBy('moa_division')
+        ->pluck('moa_division');
+
     $input = 'w-full px-3.5 py-2.5 rounded-xl border-2 bg-white text-sm text-slate-700 outline-none transition-all focus:ring-2 focus:ring-blue-300 focus:border-blue-400';
 @endphp
 
@@ -149,6 +157,27 @@
                    class="{{ $input }} @error('moa_expires_at') border-red-300 @else border-slate-200 @enderror" />
             <p class="text-[11px] text-slate-400 mt-1">Must be on or after the start date.</p>
         </div>
+    </div>
+
+    {{-- Division --}}
+    <div>
+        <label for="moa_division" class="block text-xs font-bold uppercase tracking-wider text-slate-500 mb-1.5">
+            Division <span class="text-red-500">*</span>
+        </label>
+        <input type="text" name="moa_division" id="moa_division" required maxlength="255"
+               list="division-suggestions" autocomplete="off"
+               value="{{ old('moa_division', $partnerSchool?->moa_division) }}"
+               placeholder="e.g. Schools Division of Pangasinan I"
+               class="{{ $input }} @error('moa_division') border-red-300 @else border-slate-200 @enderror" />
+        <datalist id="division-suggestions">
+            @foreach ($divisionSuggestions as $suggestion)
+                <option value="{{ $suggestion }}"></option>
+            @endforeach
+        </datalist>
+        <p class="text-[11px] text-slate-400 mt-1">The Division this school belongs to, as written in the MOA.</p>
+        @error('moa_division')
+            <p class="text-xs font-medium text-red-600 mt-1">{{ $message }}</p>
+        @enderror
     </div>
 
     <div>

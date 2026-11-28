@@ -62,18 +62,52 @@
                 <label for="password" class="text-sm font-semibold text-slate-700 tracking-wide">
                     Password <span class="text-blue-500 font-bold" aria-hidden="true">*</span>
                 </label>
-                <input
-                    id="password"
-                    name="password"
-                    type="password"
-                    placeholder="••••••••"
-                    autocomplete="current-password"
-                    required
-                    class="w-full px-3.5 py-2.5 rounded-xl border-2 text-sm text-slate-800
-                           placeholder-slate-300 outline-none transition-all duration-200
-                           focus:ring-2 focus:ring-blue-300 focus:border-blue-400
-                           @error('password') border-red-400 bg-red-50 @else border-slate-200 bg-white @enderror"
-                />
+
+                <div class="relative">
+                    <input
+                        id="password"
+                        name="password"
+                        type="password"
+                        placeholder="••••••••"
+                        autocomplete="current-password"
+                        required
+                        class="w-full pl-3.5 pr-11 py-2.5 rounded-xl border-2 text-sm text-slate-800
+                               placeholder-slate-300 outline-none transition-all duration-200
+                               focus:ring-2 focus:ring-blue-300 focus:border-blue-400
+                               @error('password') border-red-400 bg-red-50 @else border-slate-200 bg-white @enderror"
+                    />
+
+                    {{-- Show / hide password --}}
+                    <button
+                        type="button"
+                        id="toggle-password"
+                        aria-label="Show password"
+                        aria-controls="password"
+                        aria-pressed="false"
+                        class="absolute inset-y-0 right-0 flex items-center px-3.5 rounded-r-xl
+                               text-slate-400 hover:text-blue-600 transition-colors duration-150
+                               focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-300">
+
+                        {{-- Eye (password hidden, click to show) --}}
+                        <svg id="icon-eye" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none"
+                             stroke="currentColor" stroke-width="2" stroke-linecap="round"
+                             stroke-linejoin="round" class="w-5 h-5" aria-hidden="true">
+                            <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/>
+                            <circle cx="12" cy="12" r="3"/>
+                        </svg>
+
+                        {{-- Eye off (password visible, click to hide) --}}
+                        <svg id="icon-eye-off" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none"
+                             stroke="currentColor" stroke-width="2" stroke-linecap="round"
+                             stroke-linejoin="round" class="w-5 h-5 hidden" aria-hidden="true">
+                            <path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94"/>
+                            <path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19"/>
+                            <path d="M14.12 14.12a3 3 0 1 1-4.24-4.24"/>
+                            <line x1="1" y1="1" x2="23" y2="23"/>
+                        </svg>
+                    </button>
+                </div>
+
                 @error('password')
                     <p role="alert" class="flex items-center gap-1.5 text-xs font-medium text-red-500">
                         <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none"
@@ -124,5 +158,32 @@
 
         </div>
     </form>
+
+    {{-- Show / hide password --}}
+    <script>
+        document.addEventListener('DOMContentLoaded', function () {
+            const input   = document.getElementById('password');
+            const button  = document.getElementById('toggle-password');
+            const iconOn  = document.getElementById('icon-eye');
+            const iconOff = document.getElementById('icon-eye-off');
+
+            if (! input || ! button) return;
+
+            button.addEventListener('click', function () {
+                const show = input.type === 'password';
+
+                input.type = show ? 'text' : 'password';
+
+                iconOn.classList.toggle('hidden', show);
+                iconOff.classList.toggle('hidden', ! show);
+
+                button.setAttribute('aria-pressed', show ? 'true' : 'false');
+                button.setAttribute('aria-label', show ? 'Hide password' : 'Show password');
+
+                // Keep the cursor in the field after toggling
+                input.focus();
+            });
+        });
+    </script>
 
 </x-auth-layout>
