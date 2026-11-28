@@ -89,6 +89,9 @@
                     <span class="text-xs font-semibold text-slate-700">{{ $navFullName }}</span>
                 </div>
 
+                {{-- Notification bell (NEW) --}}
+                @include('student.partials.notification-bell')
+
                 <div class="relative" x-data="{ open: false }">
                     <button @click="open = !open" type="button"
                             class="flex items-center gap-2 pl-1 pr-2.5 py-1 rounded-xl border border-slate-200

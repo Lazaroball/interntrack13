@@ -60,6 +60,7 @@ use App\Http\Controllers\Student\StudentHeadController;
 use App\Http\Controllers\Student\StudentActivityController;
 use App\Http\Controllers\Student\StudentHeadReportController;
 use App\Http\Controllers\Student\StudentProfileSetupController;
+use App\Http\Controllers\Student\StudentNotificationController;
 
 // Cooperating Teacher
 use App\Http\Controllers\Teacher\TeacherAttendanceController;
@@ -553,7 +554,19 @@ Route::middleware(['auth', 'role:student', 'student.profile'])->group(function (
         ->name('student.profile.settings.update');
 
     // ... everything else in the student group stays exactly as it is ...
-
+    // Notifications
+    Route::get('/student/notifications', [StudentNotificationController::class, 'index'])
+        ->name('student.notifications');
+    Route::get('/student/notifications/summary', [StudentNotificationController::class, 'summary'])
+        ->name('student.notifications.summary');
+    Route::get('/student/notifications/{id}/open', [StudentNotificationController::class, 'open'])
+        ->name('student.notifications.open');
+    Route::post('/student/notifications/read-all', [StudentNotificationController::class, 'readAll'])
+        ->name('student.notifications.read-all');
+    Route::post('/student/push/subscribe', [StudentNotificationController::class, 'subscribe'])
+        ->middleware('throttle:20,1')
+        ->name('student.push.subscribe');
+        
     // School selection (Field Study or Internship, decided by the controller)
     Route::get('/student/deployment/select-school', [StudentDeploymentController::class, 'index'])
         ->name('student.deployment.select');
