@@ -371,32 +371,39 @@ class DeploymentController extends Controller
      * Approved requirements stay approved.
      * (Route: deployments.cancel)
      */
-    public function cancel(Request $request, Deployment $deployment)
-    {
-        if ($deployment->completed_at) {
-            return back()->with('error', 'A completed deployment cannot be cancelled.');
-        }
-
-        if ($deployment->status === 'cancelled') {
-            return back()->with('error', 'This deployment is already cancelled.');
-        }
-
-        $deployment->update(['status' => 'cancelled']);
-
-        // Coming from the student's review page: go back there.
-        if ($request->input('from') === 'review') {
-            return redirect()
-                ->route('coordinator.requirements.review.show', [
-                    'student' => $deployment->student_id,
-                    'stage'   => $deployment->program,
-                ])
-                ->with('success', 'Deployment cancelled. The student can choose a school again.');
-        }
-
-        return redirect()
-            ->route('coordinator.deployments.index')
-            ->with('success', 'Deployment cancelled. The student can choose a school again.');
+    /**
+ * Cancel a deployment. The student stays accepted and can choose a school again.
+ * Approved requirements stay approved.
+ * (Route: deployments.cancel)
+ */
+public function cancel(Request $request, Deployment $deployment)
+{
+    if ($deployment->completed_at) {
+        return back()->with('error', 'A completed deployment cannot be cancelled.');
     }
+
+    if ($deployment->status === 'cancelled') {
+        return back()->with('error', 'This deployment is already cancelled.');
+    }
+
+    $deployment->update(['status' => 'cancelled']);
+
+    $message = 'Deployment cancelled. The student can choose a school again.';
+
+    // Coming from the student's review page: go back there.
+    if ($request->input('from') === 'review') {
+        return redirect()
+            ->route('coordinator.requirements.review.show', [
+                'student' => $deployment->student_id,
+                'stage'   => $deployment->program,
+            ])
+            ->with('success', $message);
+    }
+
+    return redirect()
+        ->route('coordinator.deployments.index')
+        ->with('success', $message);
+}
 
     public function destroy(Deployment $deployment)
     {

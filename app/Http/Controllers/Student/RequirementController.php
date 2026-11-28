@@ -402,7 +402,19 @@ if ($phase !== 'ongoing') {
 
         // ── Definitions ──
         $definitions = collect();
+// Initial requirements stay visible after acceptance. A requirement added later
+// (e.g. to a deployed student) must still be submittable.
+$initialDefinitions = collect();
 
+if (in_array($mode, ['select_school', 'awaiting_deployment', 'ongoing'], true)) {
+    $initialDefinitions = RequirementDefinition::active()
+        ->forStage($stage)
+        ->initial()
+        ->appliesTo($student->id)
+        ->orderByDesc('is_required')
+        ->orderBy('name')
+        ->get();
+}
         $terminalDefinitions = collect();
 
 if ($mode === 'ongoing') {
@@ -465,6 +477,7 @@ if ($mode === 'ongoing') {
             'periodMessage'      => $period->submissionBlockReason(),
             'periodClosed'       => $period->state() === 'closed',
             'definitions'        => $definitions,
+            'initialDefinitions' => $initialDefinitions,
             'submissions'        => $submissions,
             'ongoingSubmissions' => $ongoingSubmissions,
             'weeks'              => $weeks,

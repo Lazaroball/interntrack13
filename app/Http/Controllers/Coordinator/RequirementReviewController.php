@@ -37,7 +37,20 @@ class RequirementReviewController extends Controller
     {
         return $stage === 'Internship' ? 'internship_status' : 'field_study_status';
     }
+/** review | selecting_school | school_selected | deployed */
+private function resolveFlow(bool $accepted, bool $stageClosed, ?Deployment $deployment): string
+{
+    $isDeployed = $deployment
+        && $deployment->is_approved
+        && $deployment->deployment_date !== null;
 
+    return match (true) {
+        $stageClosed, $isDeployed => 'deployed',
+        ! $accepted               => 'review',
+        $deployment === null      => 'selecting_school',
+        default                   => 'school_selected',
+    };
+}
     /**
      * Required initial documents of this stage that are not approved yet
      * for the student (everyone's + the student's own extras).
@@ -759,65 +772,89 @@ class RequirementReviewController extends Controller
     */
 
     public function storeExtraRequirement(Request $request, Student $student)
-    {
-        $validated = $request->validate([
-            'stage'       => ['required', 'in:Field Study,Internship'],
-            'name'        => ['required', 'string', 'max:255'],
-            'description' => ['nullable', 'string', 'max:2000'],
-            'scope'       => ['required', 'in:student,everyone'],
-        ]);
+{
+    $validated = $request->validate([
+        'stage'       => ['required', 'in:Field Study,Internship'],
+        'name'        => ['required', 'string', 'max:255'],
+        'description' => ['nullable', 'string', 'max:2000'],
+        'scope'       => ['required', 'in:student,everyone'],
+    ]);
 
-        $stage = $validated['stage'];
+    $stage = $validated['stage'];
 
-        abort_if(
-            $stage === 'Internship' && $student->internship_status === 'locked',
-            422,
-            'Internship requirements are locked for this student.'
-        );
+    abort_if(
+        $stage === 'Internship' && $student->internship_status === 'locked',
+        422,
+        'Internship requirements are locked for this student.'
+    );
 
-        $definition = RequirementDefinition::create([
-            'name'        => trim($validated['name']),
-            'description' => $validated['description'] ?? null,
-            'stage'       => $stage,
-            'phase'       => 'initial',
-            'level'       => null,
-            'semester'    => '1st Semester',
-            'is_required' => true, // an added requirement always blocks acceptance
-            'is_active'   => true,
-            'created_by'  => optional(auth()->user()->coordinator)->id,
-            'student_id'  => $validated['scope'] === 'student' ? $student->id : null,
-        ]);
+    $statusColumn = $this->statusColumn($stage);
+    $completedCol = $stage === 'Internship' ? 'internship_completed_at' : 'field_study_completed_at';
 
-        // Accepted students who have not been placed yet go back to review,
-        // so Accept is locked again until the new document is approved.
-        $statusColumn = $this->statusColumn($stage);
-        $completedCol = $stage === 'Internship' ? 'internship_completed_at' : 'field_study_completed_at';
+    // Same rule as the button: only before acceptance, or once deployed.
+    $deployment = $student->deployments()
+        ->where('program', $stage)
+        ->where('status', '!=', 'cancelled')
+        ->latest('id')
+        ->first();
 
-        $reopened = Student::query()
-            ->whereNull('archived_at')
-            ->where($statusColumn, 'accepted')
-            ->whereNull($completedCol)
-            ->whereDoesntHave('deployments', fn ($d) => $d
-                ->where('program', $stage)
-                ->where('status', '!=', 'cancelled'))
-            ->when($validated['scope'] === 'student', fn ($q) => $q->whereKey($student->id))
-            ->update([$statusColumn => 'pending_review']);
+    $closed = $student->{$completedCol} !== null;
+    $flow   = $this->resolveFlow($student->{$statusColumn} === 'accepted', $closed, $deployment);
 
-        $message = $validated['scope'] === 'student'
-            ? "\"{$definition->name}\" was added for {$student->full_name}."
-            : "\"{$definition->name}\" was added for every student.";
-
-        $message .= ' Accept stays locked until it is submitted and approved.';
-
-        if ($reopened > 0) {
-            $message .= " {$reopened} accepted student" . ($reopened === 1 ? '' : 's')
-                . ' not yet placed ' . ($reopened === 1 ? 'was' : 'were') . ' sent back to Pending Review.';
-        }
-
-        return redirect()
-            ->route('coordinator.requirements.review.show', ['student' => $student, 'stage' => $stage])
-            ->with('success', $message);
+    if ($closed) {
+        return back()->with('error', "This student's {$stage} is already completed.");
     }
+
+    if (in_array($flow, ['selecting_school', 'school_selected'], true)) {
+        return back()->with(
+            'error',
+            'You cannot add a requirement while the student is choosing a school or waiting for deployment.'
+        );
+    }
+
+    $definition = RequirementDefinition::create([
+        'name'        => trim($validated['name']),
+        'description' => $validated['description'] ?? null,
+        'stage'       => $stage,
+        'phase'       => 'initial',
+        'level'       => null,
+        'semester'    => '1st Semester',
+        'is_required' => true,
+        'is_active'   => true,
+        'created_by'  => optional(auth()->user()->coordinator)->id,
+        'student_id'  => $validated['scope'] === 'student' ? $student->id : null,
+    ]);
+
+    // Read the ids first, then update by id. One UPDATE with a subquery on
+    // `students` is what caused error 1093.
+    $ids = Student::query()
+        ->whereNull('archived_at')
+        ->where($statusColumn, 'accepted')
+        ->whereNull($completedCol)
+        ->whereDoesntHave('deployments', fn ($d) => $d
+            ->where('program', $stage)
+            ->where('status', '!=', 'cancelled'))
+        ->when($validated['scope'] === 'student', fn ($q) => $q->whereKey($student->id))
+        ->pluck('id');
+
+    $reopened = $ids->isEmpty()
+        ? 0
+        : Student::whereIn('id', $ids)->update([$statusColumn => 'pending_review']);
+
+    $message = $validated['scope'] === 'student'
+        ? "\"{$definition->name}\" was added for {$student->full_name}."
+        : "\"{$definition->name}\" was added for every student.";
+
+    if ($reopened > 0) {
+        $message .= " {$reopened} accepted student" . ($reopened === 1 ? '' : 's')
+            . ' not yet placed ' . ($reopened === 1 ? 'was' : 'were')
+            . ' sent back to Pending Review. Accept again after the new document is approved.';
+    }
+
+    return redirect()
+        ->route('coordinator.requirements.review.show', ['student' => $student, 'stage' => $stage])
+        ->with('success', $message);
+}
 
     /*
     |--------------------------------------------------------------------------

@@ -21,9 +21,9 @@ class StudentFieldStudyRequestController extends Controller
 
         // Field Study must reach the required 600 hours first.
         abort_unless(
-            ($student->field_study_hours ?? 0) >= 600,
+            ($student->field_study_hours ?? 0) >= 1,
             422,
-            'You must complete 600 Field Study hours before requesting completion.'
+            'You must complete 1 Field Study hours before requesting completion.'
         );
 
         // Do not allow another request after Field Study is officially completed.

@@ -52,7 +52,12 @@
     $latestOpen      = collect($sections)->filter(fn ($s) => in_array($s['state'], ['open', 'reopened'], true))->last();
     $sectionOpenKey  = $openSection ?: ($firstWithReview['key'] ?? ($latestOpen['key'] ?? null));
 
-    $initialOpen = $flow === 'review';
+    // Open while reviewing, or when a required document is still not approved (e.g. one added after deployment).
+    $initialOpen = $flow === 'review' || ! $initialRequiredApproved;
+
+    // Add requirement: only before acceptance, or once the student is deployed.
+    $canAddRequirement = in_array($flow, ['review', 'deployed'], true) && ! $stageDone;
+    $addPaused         = in_array($flow, ['selecting_school', 'school_selected'], true);
 
     $chevron = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" class="w-4 h-4 text-slate-400 transition-transform flex-shrink-0" :class="open ? \'rotate-180\' : \'\'"><polyline points="6 9 12 15 18 9"/></svg>';
 @endphp
@@ -163,10 +168,10 @@
                     </a>
                 @endif
 
-                {{-- Cancel the deployment: the student chooses a school again --}}
+                {{-- Cancel the deployment: the student goes back to the requirements and must be accepted again --}}
                 @if ($deployment && ! $stageDone)
                     <form method="POST" action="{{ route('coordinator.deployments.cancel', $deployment) }}"
-                          onsubmit="return confirm('Cancel this deployment? The student will have to choose a school again. Approved requirements stay approved.');">
+                         onsubmit="return confirm('Cancel this deployment? The student will go back to choosing a school. Approved requirements stay approved.');">
                         @csrf
                         @method('PATCH')
                         <input type="hidden" name="from" value="review">
@@ -258,8 +263,8 @@
                 @endforelse
             </div>
 
-            {{-- Add a requirement --}}
-            @unless ($stageDone)
+            {{-- Add a requirement: only before acceptance, or after the student is deployed --}}
+            @if ($canAddRequirement)
                 <div class="px-6 py-4 bg-slate-50/60 border-t border-slate-100">
                     <button type="button" x-show="!adding" @click="adding = true"
                             class="text-xs font-semibold text-blue-600 hover:underline">
@@ -303,7 +308,7 @@
                         </div>
 
                         <p x-show="scope === 'everyone'" x-cloak class="text-xs font-semibold text-amber-600">
-                            Every student will see this requirement. Students who are already complete will show it as still to do.
+                            Every student will see this requirement. Accepted students who have not been placed yet go back to Pending Review. Students who are already complete will show it as still to do.
                         </p>
 
                         <div class="flex items-center gap-2">
@@ -318,7 +323,13 @@
                         </div>
                     </form>
                 </div>
-            @endunless
+            @elseif ($addPaused)
+                <div class="px-6 py-3 bg-slate-50/60 border-t border-slate-100">
+                    <p class="text-xs text-slate-400">
+                        Adding requirements is paused while the student is choosing a school or waiting for deployment.
+                    </p>
+                </div>
+            @endif
         </div>
     </div>
 

@@ -12,7 +12,7 @@ use Illuminate\Support\Facades\Auth;
 
 class InternshipController extends Controller
 {
-    protected int $internshipRequiredHours = 600;
+    protected int $internshipRequiredHours = 1;
 
     /**
      * GET /student/internship

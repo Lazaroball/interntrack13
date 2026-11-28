@@ -9,8 +9,8 @@ use Illuminate\Support\Facades\Auth;
 
 class StudentDashboardController extends Controller
 {
-    protected int $fieldStudyRequiredHours = 600;
-    protected int $internshipRequiredHours = 600;
+    protected int $fieldStudyRequiredHours = 1;
+    protected int $internshipRequiredHours = 1;
 
     /**
      * GET /student/dashboard

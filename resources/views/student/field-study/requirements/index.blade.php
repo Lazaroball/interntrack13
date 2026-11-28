@@ -62,6 +62,9 @@
 
     $anyDay = \App\Models\RequirementSchedule::ANY_DAY;
 
+    // Initial requirements shown after acceptance (requirements added later).
+    $initialDefinitions = $initialDefinitions ?? collect();
+
     $chevron = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" class="w-4 h-4 text-slate-400 transition-transform" :class="open ? \'rotate-180\' : \'\'"><polyline points="6 9 12 15 18 9"/></svg>';
 @endphp
 
@@ -78,8 +81,6 @@
             <h1 class="text-2xl font-extrabold text-slate-800 leading-tight">{{ $pageTitle }}</h1>
             <p class="text-sm text-slate-400 mt-1">Submit and monitor your {{ $stage }} requirements here.</p>
         </div>
-
-       
     </div>
 
     {{-- ── Session Messages ── --}}
@@ -365,7 +366,43 @@
 
         @endif
 
-       @endif
+    @endif
+
+    {{-- ═══════════════ INITIAL REQUIREMENTS (after acceptance) ═══════════════ --}}
+    {{-- A requirement added after the student was accepted or deployed must still be submittable. --}}
+    @if (! in_array($mode, ['initial', 'completed'], true) && $initialDefinitions->isNotEmpty())
+        @php
+            $initialPending = $initialDefinitions->filter(
+                fn ($d) => optional($submissions->get($d->id))->status !== 'approved'
+            )->count();
+        @endphp
+
+        <div class="bg-white rounded-2xl border border-slate-100 shadow-sm shadow-blue-50 overflow-hidden"
+             x-data="{ open: {{ $initialPending > 0 ? 'true' : 'false' }} }">
+            <button type="button" @click="open = !open"
+                    class="w-full flex items-center justify-between gap-3 px-6 py-4 bg-slate-50 hover:bg-slate-100 transition-colors text-left">
+                <div>
+                    <h2 class="text-sm font-bold text-slate-800">Initial Requirements</h2>
+                    <p class="text-xs text-slate-400 mt-0.5">
+                        {{ $initialPending > 0
+                            ? $initialPending . ' still to submit or be approved'
+                            : 'All approved' }}
+                    </p>
+                </div>
+                {!! $chevron !!}
+            </button>
+
+            <div x-show="open" x-cloak class="divide-y divide-slate-50 border-t border-slate-100">
+                @foreach ($initialDefinitions as $definition)
+                    @include('student.field-study.requirements.partials.row', $rowShared + [
+                        'definition' => $definition,
+                        'submission' => $submissions->get($definition->id),
+                        'readOnly'   => $stageClosed,
+                    ])
+                @endforeach
+            </div>
+        </div>
+    @endif
 
     {{-- ═══════════════ TERMINAL REQUIREMENTS ═══════════════ --}}
     @if ($mode === 'ongoing' && $terminalDefinitions->isNotEmpty())

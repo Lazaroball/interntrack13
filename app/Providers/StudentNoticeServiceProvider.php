@@ -137,11 +137,16 @@ class StudentNoticeServiceProvider extends ServiceProvider
                 $deployed($d);
             }
 
-            if ($d->wasChanged('status') && $d->status === 'cancelled') {
-                $d->loadMissing('student');
+           if ($d->wasChanged('status') && $d->status === 'cancelled') {
+    $d->loadMissing('student');
 
-                $this->say($d->student, 'deployment.cancelled', ['program' => $d->program], route('student.deployment.select'));
-            }
+    $this->say(
+        $d->student,
+        'deployment.cancelled',
+        ['program' => $d->program],
+        route('student.deployment.select')
+    );
+}
         });
 
         /* ------------------- Final evaluation released ------------------ */
