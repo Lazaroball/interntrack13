@@ -3,43 +3,35 @@
 namespace App\Http\Controllers\Coordinator;
 
 use App\Http\Controllers\Controller;
+use App\Models\CooperatingTeacher;
+use App\Models\Deployment;
 use App\Models\HeadUnavailabilityReport;
+use App\Models\PartnerSchool;
+use App\Models\SurpriseVisitRequest;
+use App\Notifications\ReportReplied;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
-use App\Models\CooperatingTeacher;
-use App\Models\PartnerSchool;
-use App\Notifications\ReportReplied;
 
 /**
  * The coordinator reviews CT and head reports. Acknowledging, replying or
  * resolving locks the report: the Cooperating Teacher can no longer edit or delete it.
  * "Student Head unavailable" reports are handled on the Student Heads page.
+ * The "Surprise Visits" tab shows the requests sent to supervisors.
  */
 class SchoolReportController extends Controller
 {
-    /** Runs $apply on the locked row. Resolved reports are final. */    /**
-     * ?source=teacher|head  &status=review|reviewed|resolved|all  &category=...  &school=ID
+    /**
+     * ?source=teacher|head|visits  &status=review|reviewed|resolved|all  &category=...  &school=ID
      * Teacher reports are grouped by partner school + teacher.
      * Head reports are grouped by partner school + program + block.
      */
     public function index(Request $request)
     {
         $source = $request->query('source', 'teacher');
-        $source = in_array($source, ['teacher', 'head'], true) ? $source : 'teacher';
-        $type   = $source === 'head'
-            ? HeadUnavailabilityReport::REPORTER_HEAD
-            : HeadUnavailabilityReport::REPORTER_TEACHER;
+        $source = in_array($source, ['teacher', 'head', 'visits'], true) ? $source : 'teacher';
 
-        $status = $request->query('status', 'review');
-        $status = in_array($status, ['review', 'reviewed', 'resolved', 'all'], true) ? $status : 'review';
-
-        $category = (string) $request->query('category', '');
-        $category = array_key_exists($category, HeadUnavailabilityReport::REPORT_CATEGORIES) ? $category : '';
-
-        $schoolId = (int) $request->query('school', 0);
-
-        // Open reports per source (for the two tabs)
+        // Open reports per source (for the tabs)
         $openBySource = HeadUnavailabilityReport::open()
             ->whereIn('reporter_type', [HeadUnavailabilityReport::REPORTER_TEACHER, HeadUnavailabilityReport::REPORTER_HEAD])
             ->selectRaw('reporter_type, count(*) as c')
@@ -50,6 +42,25 @@ class SchoolReportController extends Controller
             'teacher' => (int) ($openBySource[HeadUnavailabilityReport::REPORTER_TEACHER] ?? 0),
             'head'    => (int) ($openBySource[HeadUnavailabilityReport::REPORTER_HEAD] ?? 0),
         ];
+
+        // Surprise visit requests still waiting for the supervisor
+        $visitsPending = SurpriseVisitRequest::pending()->count();
+
+        if ($source === 'visits') {
+            return $this->visitsTab($request, $sourceOpen, $visitsPending);
+        }
+
+        $type = $source === 'head'
+            ? HeadUnavailabilityReport::REPORTER_HEAD
+            : HeadUnavailabilityReport::REPORTER_TEACHER;
+
+        $status = $request->query('status', 'review');
+        $status = in_array($status, ['review', 'reviewed', 'resolved', 'all'], true) ? $status : 'review';
+
+        $category = (string) $request->query('category', '');
+        $category = array_key_exists($category, HeadUnavailabilityReport::REPORT_CATEGORIES) ? $category : '';
+
+        $schoolId = (int) $request->query('school', 0);
 
         $base = fn () => HeadUnavailabilityReport::query()
             ->where('reporter_type', $type)
@@ -97,20 +108,103 @@ class SchoolReportController extends Controller
             ->orderBy('school_name')
             ->pluck('school_name', 'id');
 
+        // Surprise visit: supervisors with students at each school, and requests already sent per report
+        $schoolSupervisors = Deployment::open()
+            ->whereIn('partner_school_id', $reports->pluck('partner_school_id')->filter()->unique()->values())
+            ->whereNotNull('supervisor_id')
+            ->with('supervisor')
+            ->get()
+            ->filter(fn ($d) => $d->supervisor)
+            ->groupBy('partner_school_id')
+            ->map(fn ($g) => $g->unique('supervisor_id')
+                ->map(fn ($d) => ['id' => $d->supervisor_id, 'name' => $d->supervisor->full_name])
+                ->sortBy('name')
+                ->values()
+                ->all())
+            ->all();
+
+        $visitRequests = SurpriseVisitRequest::with('supervisor')
+            ->whereIn('report_id', $reports->pluck('id'))
+            ->latest()
+            ->get()
+            ->groupBy('report_id');
+
         return view('coordinator.reports.index', [
-            'source'        => $source,
-            'status'        => $status,
-            'category'      => $category,
-            'schoolId'      => $schoolId,
-            'sourceOpen'    => $sourceOpen,
-            'reportCounts'  => $reportCounts,
-            'groups'        => $groups,
-            'schoolNames'   => $schoolNames,
-            'teachers'      => $teachers,
-            'schoolOptions' => $schoolOptions,
-            'categories'    => HeadUnavailabilityReport::REPORT_CATEGORIES,
+            'source'            => $source,
+            'status'            => $status,
+            'category'          => $category,
+            'schoolId'          => $schoolId,
+            'sourceOpen'        => $sourceOpen,
+            'visitsPending'     => $visitsPending,
+            'reportCounts'      => $reportCounts,
+            'groups'            => $groups,
+            'schoolNames'       => $schoolNames,
+            'teachers'          => $teachers,
+            'schoolOptions'     => $schoolOptions,
+            'categories'        => HeadUnavailabilityReport::REPORT_CATEGORIES,
+            'schoolSupervisors' => $schoolSupervisors,
+            'visitRequests'     => $visitRequests,
         ]);
     }
+
+    /** The "Surprise Visits" tab: new request form + the requests sent so far. */
+    private function visitsTab(Request $request, array $sourceOpen, int $visitsPending)
+    {
+        $requests = SurpriseVisitRequest::with(['partnerSchool', 'supervisor', 'report', 'observations'])
+            ->latest()
+            ->limit(100)
+            ->get();
+
+        // Only schools that have an assigned supervisor can receive a request.
+        $supervisorsBySchool = Deployment::open()
+            ->whereNotNull('supervisor_id')
+            ->with('supervisor')
+            ->get()
+            ->filter(fn ($d) => $d->supervisor)
+            ->groupBy('partner_school_id');
+
+        $schools = PartnerSchool::orderBy('school_name')
+            ->whereIn('id', $supervisorsBySchool->keys())
+            ->get(['id', 'school_name'])
+            ->map(fn ($s) => [
+                'id'          => (string) $s->id,
+                'name'        => $s->school_name,
+                'supervisors' => $supervisorsBySchool[$s->id]
+                    ->unique('supervisor_id')
+                    ->map(fn ($d) => ['id' => (string) $d->supervisor_id, 'name' => $d->supervisor->full_name])
+                    ->sortBy('name')
+                    ->values()
+                    ->all(),
+            ])
+            ->values();
+
+        $selectedSchool = (string) $request->query('school', '');
+        if (! $schools->contains('id', $selectedSchool)) {
+            $selectedSchool = '';
+        }
+
+        return view('coordinator.reports.index', [
+            'source'            => 'visits',
+            'status'            => 'review',
+            'category'          => '',
+            'schoolId'          => 0,
+            'sourceOpen'        => $sourceOpen,
+            'visitsPending'     => $visitsPending,
+            'reportCounts'      => ['review' => 0, 'reviewed' => 0, 'resolved' => 0, 'all' => 0],
+            'groups'            => collect(),
+            'schoolNames'       => collect(),
+            'teachers'          => collect(),
+            'schoolOptions'     => collect(),
+            'categories'        => HeadUnavailabilityReport::REPORT_CATEGORIES,
+            'schoolSupervisors' => [],
+            'visitRequests'     => collect(),
+            'requests'          => $requests,
+            'schools'           => $schools,
+            'selectedSchool'    => $selectedSchool,
+        ]);
+    }
+
+    /** Runs $apply on the locked row. Resolved reports are final. */
     private function change(HeadUnavailabilityReport $report, \Closure $apply, string $ok)
     {
         if ($report->category === HeadUnavailabilityReport::CATEGORY_HEAD_UNAVAILABLE) {
@@ -154,7 +248,7 @@ class SchoolReportController extends Controller
         }, 'Report marked as reviewed.');
     }
 
-       public function reply(Request $request, HeadUnavailabilityReport $report)
+    public function reply(Request $request, HeadUnavailabilityReport $report)
     {
         $data = $request->validate([
             'note' => ['required', 'string', 'min:2', 'max:500'],

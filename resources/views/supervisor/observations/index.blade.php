@@ -13,9 +13,10 @@
 
 @php
     $tabs = [
-        ['label' => 'All',                'value' => null],
-        ['label' => 'Field Study Visits', 'value' => 'Field Study'],
-        ['label' => 'Internship Final',   'value' => 'Internship'],
+        ['label' => 'All',                          'value' => null],
+        ['label' => 'Field Study Visits',           'value' => 'Field Study'],
+        ['label' => 'Internship Final',             'value' => 'Internship'],
+        ['label' => 'Internship Surprise Visits',   'value' => 'surprise'],
     ];
 @endphp
 
@@ -29,7 +30,7 @@
         <div>
             <p class="text-[11px] font-bold tracking-[0.2em] uppercase text-blue-500 mb-0.5">Supervisor</p>
             <h1 class="text-2xl font-extrabold text-slate-800 leading-tight">Observation Schedules</h1>
-            <p class="text-sm text-slate-400 mt-0.5">Field Study visits (not graded) and the Internship final observation</p>
+            <p class="text-sm text-slate-400 mt-0.5">Surprise visits (not graded) and the Internship final observation</p>
         </div>
 
         <div class="flex items-center gap-2.5">
@@ -94,7 +95,8 @@
                         @foreach ($observations as $observation)
                             @php
                                 $canModify    = $observation->status === 'scheduled';
-                                $isInternship = $observation->program === 'Internship';
+                                // true only for the graded final observation
+                                $isInternship = $observation->is_internship;
                             @endphp
                             <tr class="hover:bg-blue-50/40 transition-colors duration-100">
 
@@ -113,6 +115,8 @@
                                 <td class="px-4 py-4 whitespace-nowrap">
                                     @if ($isInternship)
                                         <span class="px-2.5 py-1 rounded-full bg-indigo-50 text-indigo-700 text-[11px] font-semibold">Final observation</span>
+                                    @elseif ($observation->program === 'Internship')
+                                        <span class="px-2.5 py-1 rounded-full bg-violet-50 text-violet-700 text-[11px] font-semibold">Surprise visit · Internship</span>
                                     @else
                                         <span class="px-2.5 py-1 rounded-full bg-blue-50 text-blue-700 text-[11px] font-semibold">Visit</span>
                                     @endif
@@ -152,7 +156,7 @@
                                                 Edit
                                             </a>
 
-                                            {{-- Complete: Field Study asks for an optional note --}}
+                                            {{-- Complete: visits ask for an optional note --}}
                                             <form action="{{ route('supervisor.observations.complete', $observation) }}" method="POST"
                                                   @if ($isInternship)
                                                       onsubmit="return confirm('Mark this final observation as completed?');"

@@ -12,7 +12,8 @@
 </head>
 
 @php
-    $isHead = $source === 'head';
+    $isHead   = $source === 'head';
+    $isVisits = $source === 'visits';
 
     $statusTabs = ['review' => 'Needs review', 'reviewed' => 'Reviewed', 'resolved' => 'Resolved', 'all' => 'All'];
 
@@ -29,6 +30,12 @@
     $chip = fn ($on) => $on
         ? 'bg-blue-600 text-white'
         : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-50';
+
+    $sourceTabs = [
+        'teacher' => ['label' => 'Cooperating Teachers', 'badge' => $sourceOpen['teacher']],
+        'head'    => ['label' => 'Student Heads',        'badge' => $sourceOpen['head']],
+        'visits'  => ['label' => 'Surprise Visits',      'badge' => $visitsPending],
+    ];
 @endphp
 
 <body class="min-h-screen bg-slate-50 text-slate-900 antialiased">
@@ -41,7 +48,11 @@
         <p class="text-[11px] font-bold tracking-[0.2em] uppercase text-blue-500 mb-0.5">Coordinator</p>
         <h1 class="text-2xl font-extrabold text-slate-800 leading-tight">Reports</h1>
         <p class="text-sm text-slate-400 mt-0.5">
-            Reports from Cooperating Teachers and Student Heads. Reviewing, replying or resolving a report locks it for the sender.
+            @if ($isVisits)
+                Ask a supervisor to make a surprise visit (Field Study or Internship, not graded). The supervisor schedules it and picks the students.
+            @else
+                Reports from Cooperating Teachers and Student Heads. Reviewing, replying or resolving a report locks it for the sender.
+            @endif
         </p>
     </div>
 
@@ -59,16 +70,22 @@
 
     {{-- Source tabs --}}
     <div class="flex flex-wrap gap-2">
-        @foreach (['teacher' => 'Cooperating Teachers', 'head' => 'Student Heads'] as $key => $label)
+        @foreach ($sourceTabs as $key => $tab)
             <a href="{{ route('coordinator.reports.index', ['source' => $key]) }}"
                class="inline-flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-semibold {{ $chip($source === $key) }}">
-                {{ $label }}
-                @if ($sourceOpen[$key] > 0)
-                    <span class="inline-flex items-center justify-center min-w-[1.1rem] px-1 rounded-full bg-amber-500 text-white text-[10px] font-bold">{{ $sourceOpen[$key] }}</span>
+                {{ $tab['label'] }}
+                @if ($tab['badge'] > 0)
+                    <span class="inline-flex items-center justify-center min-w-[1.1rem] px-1 rounded-full bg-amber-500 text-white text-[10px] font-bold">{{ $tab['badge'] }}</span>
                 @endif
             </a>
         @endforeach
     </div>
+
+    @if ($isVisits)
+
+        @include('coordinator.reports._surprise-visits')
+
+    @else
 
     <div class="bg-white rounded-2xl border border-slate-100 shadow-sm shadow-blue-50 overflow-hidden">
 
@@ -138,6 +155,8 @@
             <p class="p-6 text-sm text-slate-400 italic">No reports for this filter.</p>
         @endforelse
     </div>
+
+    @endif
 
 </main>
 

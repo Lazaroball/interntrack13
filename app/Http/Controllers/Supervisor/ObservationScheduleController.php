@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Supervisor;
 use App\Http\Controllers\Controller;
 use App\Models\ObservationSchedule;
 use App\Models\Supervisor;
+use App\Models\SurpriseVisitRequest;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
@@ -16,6 +17,9 @@ class ObservationScheduleController extends Controller
 
     /** Picker value for a student with no program / no block. */
     private const NONE = '__none__';
+
+    /** Filter value for Internship surprise visits on the list page. */
+    private const FILTER_SURPRISE = 'surprise';
 
     private function supervisor(Request $request): Supervisor
     {
@@ -36,7 +40,7 @@ class ObservationScheduleController extends Controller
             ->where('status', '!=', 'cancelled');
     }
 
-    /** Student ids that already have an active Internship final observation. */
+    /** Student ids that already have an active Internship FINAL observation. */
     private function internshipScheduledIds(Supervisor $supervisor): array
     {
         return $supervisor->observationSchedules()
@@ -58,10 +62,11 @@ class ObservationScheduleController extends Controller
      * Students for the Stage > Partner School > Program > Block picker.
      * stage = deployment program (Field Study | Internship)
      * major = student's course (BEED, BSED-ENG ...)
+     * $surprise = scheduling from a coordinator request: the "one final observation" limit does not apply.
      */
-    private function studentOptions(Supervisor $supervisor)
+    private function studentOptions(Supervisor $supervisor, bool $surprise = false)
     {
-        $scheduled = $this->internshipScheduledIds($supervisor);
+        $scheduled = $surprise ? [] : $this->internshipScheduledIds($supervisor);
 
         return $this->openDeployments($supervisor)
             ->get()
@@ -85,20 +90,27 @@ class ObservationScheduleController extends Controller
     }
 
     /**
-     * List observations. Optional filter: ?program=Field Study|Internship
+     * List observations. Optional filter: ?program=Field Study|Internship|surprise
+     * "Internship" = final observations. "surprise" = Internship surprise visits.
      */
     public function index(Request $request)
     {
         $supervisor = $this->supervisor($request);
 
         $program = $request->query('program');
-        if (! in_array($program, [ObservationSchedule::PROGRAM_FIELD_STUDY, ObservationSchedule::PROGRAM_INTERNSHIP], true)) {
+        if (! in_array($program, [
+            ObservationSchedule::PROGRAM_FIELD_STUDY,
+            ObservationSchedule::PROGRAM_INTERNSHIP,
+            self::FILTER_SURPRISE,
+        ], true)) {
             $program = null;
         }
 
         $observations = $supervisor->observationSchedules()
             ->with(['student', 'deployment.partnerSchool'])
-            ->when($program, fn ($q) => $q->where('program', $program))
+            ->when($program === ObservationSchedule::PROGRAM_FIELD_STUDY, fn ($q) => $q->fieldStudy())
+            ->when($program === ObservationSchedule::PROGRAM_INTERNSHIP, fn ($q) => $q->internship())
+            ->when($program === self::FILTER_SURPRISE, fn ($q) => $q->internshipSurprise())
             ->latest('observation_date')
             ->latest('observation_time')
             ->paginate(10)
@@ -108,7 +120,8 @@ class ObservationScheduleController extends Controller
     }
 
     /**
-     * Surprise visit history: completed Field Study visits with their notes.
+     * Surprise visit history: completed Field Study visits and Internship
+     * surprise visits, with their notes.
      * Route must be declared BEFORE /observations/{observation}.
      */
     public function history(Request $request)
@@ -117,7 +130,8 @@ class ObservationScheduleController extends Controller
 
         $visits = $supervisor->observationSchedules()
             ->with(['student', 'deployment.partnerSchool'])
-            ->fieldStudy()
+            ->where(fn ($q) => $q->where('program', ObservationSchedule::PROGRAM_FIELD_STUDY)
+                                  ->orWhere('is_surprise', true))
             ->completed()
             ->latest('completed_at')
             ->get(); // all visits: the page filters them in the browser
@@ -125,39 +139,60 @@ class ObservationScheduleController extends Controller
         return view('supervisor.observations.history', compact('visits'));
     }
 
+    /** ?surprise=ID opens the form for a coordinator's surprise visit request. */
     public function create(Request $request)
     {
         $supervisor = $this->supervisor($request);
-        $students   = $this->studentOptions($supervisor);
 
-        return view('supervisor.observations.create', compact('students'));
+        $surpriseRequest = null;
+
+        if ($request->filled('surprise')) {
+            $surpriseRequest = SurpriseVisitRequest::with('partnerSchool')
+                ->where('supervisor_id', $supervisor->id)
+                ->open()
+                ->find($request->query('surprise'));
+
+            if (! $surpriseRequest) {
+                return redirect()
+                    ->route('supervisor.surprise-visits.index')
+                    ->with('error', 'That surprise visit request is no longer open.');
+            }
+        }
+
+        $students = $this->studentOptions($supervisor, $surpriseRequest !== null);
+
+        return view('supervisor.observations.create', compact('students', 'surpriseRequest'));
     }
 
     /**
      * Schedule per Stage + Partner School + Program + Block.
      * Program and Block can be "all". One observation row is created
      * for every checked student.
+     * With surprise_visit_request_id the rows are surprise visits (not graded).
      */
     public function store(Request $request)
     {
         $supervisor = $this->supervisor($request);
 
+        $fromRequest = $request->filled('surprise_visit_request_id');
+
         $validated = $request->validate([
-            'stage'             => ['required', Rule::in([
+            'stage'                     => ['required', Rule::in([
                 ObservationSchedule::PROGRAM_FIELD_STUDY,
                 ObservationSchedule::PROGRAM_INTERNSHIP,
             ])],
-            'partner_school_id' => ['required', 'integer'],
-            'major'             => ['required', 'string', 'max:255'],
-            'block'             => ['required', 'string', 'max:50'],
-            'student_ids'       => ['required', 'array', 'min:1'],
-            'student_ids.*'     => ['integer'],
-            'observation_date'  => ['required', 'date', 'after_or_equal:today'],
-            'observation_time'  => [
-                $request->input('stage') === ObservationSchedule::PROGRAM_INTERNSHIP ? 'required' : 'nullable',
+            'partner_school_id'         => ['required', 'integer'],
+            'major'                     => ['required', 'string', 'max:255'],
+            'block'                     => ['required', 'string', 'max:50'],
+            'student_ids'               => ['required', 'array', 'min:1'],
+            'student_ids.*'             => ['integer'],
+            'surprise_visit_request_id' => ['nullable', 'integer'],
+            'observation_date'          => ['required', 'date', 'after_or_equal:today'],
+            'observation_time'          => [
+                ($request->input('stage') === ObservationSchedule::PROGRAM_INTERNSHIP && ! $fromRequest) ? 'required' : 'nullable',
                 'date_format:H:i',
             ],
-            'remarks'           => ['nullable', 'string', 'max:2000'],
+            'remarks'                   => ['nullable', 'string', 'max:2000'],
         ], [
             'partner_school_id.required' => 'Select a partner school.',
             'major.required'             => 'Select a program.',
@@ -171,6 +206,29 @@ class ObservationScheduleController extends Controller
         $schoolId = (int) $validated['partner_school_id'];
         $major    = $validated['major'];
         $block    = $validated['block'];
+
+        // A surprise visit request must belong to this supervisor, be open, and match the school.
+        $surpriseRequest = null;
+
+        if ($fromRequest) {
+            $surpriseRequest = SurpriseVisitRequest::where('supervisor_id', $supervisor->id)
+                ->open()
+                ->find($validated['surprise_visit_request_id']);
+
+            if (! $surpriseRequest) {
+                return back()->withInput()->withErrors([
+                    'student_ids' => 'This surprise visit request is no longer open.',
+                ]);
+            }
+
+            if ((int) $surpriseRequest->partner_school_id !== $schoolId) {
+                return back()->withInput()->withErrors([
+                    'partner_school_id' => 'This request is for a different partner school.',
+                ]);
+            }
+        }
+
+        $isSurprise = $surpriseRequest !== null;
 
         // Only this supervisor's open deployments of the chosen stage, and
         // only students that really belong to the chosen School + Program + Block.
@@ -191,34 +249,36 @@ class ObservationScheduleController extends Controller
             ]);
         }
 
-        $alreadyScheduled = $stage === ObservationSchedule::PROGRAM_INTERNSHIP
+        // Only a graded final observation is limited to one per student.
+        $alreadyScheduled = ($stage === ObservationSchedule::PROGRAM_INTERNSHIP && ! $isSurprise)
             ? $this->internshipScheduledIds($supervisor)
             : [];
 
         $created = 0;
         $skipped = 0;
 
-        DB::transaction(function () use ($deployments, $supervisor, $stage, $validated, $alreadyScheduled, &$created, &$skipped) {
+        DB::transaction(function () use ($deployments, $supervisor, $stage, $validated, $alreadyScheduled, $isSurprise, $surpriseRequest, &$created, &$skipped) {
             foreach ($deployments as $deployment) {
                 $student = $deployment->student;
 
-                // Internship = ONE final observation per student.
                 if (in_array($student->id, $alreadyScheduled, true)) {
                     $skipped++;
                     continue;
                 }
 
                 ObservationSchedule::create([
-                    'student_id'       => $student->id,
-                    'supervisor_id'    => $supervisor->id,
-                    'deployment_id'    => $deployment->id,
-                    'program'          => $stage,
-                    'block'            => $student->block,
-                    'observation_date' => $validated['observation_date'],
-                    'observation_time' => $validated['observation_time'] ?? null,
-                    'venue'            => $deployment->partnerSchool?->school_name ?? 'Cooperating school',
-                    'remarks'          => $validated['remarks'] ?? null,
-                    'status'           => ObservationSchedule::STATUS_SCHEDULED,
+                    'student_id'                => $student->id,
+                    'supervisor_id'             => $supervisor->id,
+                    'deployment_id'             => $deployment->id,
+                    'program'                   => $stage,
+                    'is_surprise'               => $isSurprise,
+                    'surprise_visit_request_id' => $surpriseRequest?->id,
+                    'block'                     => $student->block,
+                    'observation_date'          => $validated['observation_date'],
+                    'observation_time'          => $validated['observation_time'] ?? null,
+                    'venue'                     => $deployment->partnerSchool?->school_name ?? 'Cooperating school',
+                    'remarks'                   => $validated['remarks'] ?? null,
+                    'status'                    => ObservationSchedule::STATUS_SCHEDULED,
                 ]);
 
                 $created++;
@@ -231,7 +291,9 @@ class ObservationScheduleController extends Controller
             ]);
         }
 
-        $label   = $stage === ObservationSchedule::PROGRAM_INTERNSHIP ? 'final observation' : 'visit';
+        $surpriseRequest?->syncStatus();
+
+        $label   = ($stage === ObservationSchedule::PROGRAM_INTERNSHIP && ! $isSurprise) ? 'final observation' : 'visit';
         $message = $created . ' ' . $label . ($created === 1 ? '' : 's') . ' scheduled successfully.';
         if ($skipped > 0) {
             $message .= " {$skipped} skipped (already scheduled).";
@@ -290,7 +352,7 @@ class ObservationScheduleController extends Controller
         $validated = $request->validate([
             'observation_date' => ['required', 'date'],
             'observation_time' => [
-                $observation->program === ObservationSchedule::PROGRAM_INTERNSHIP ? 'required' : 'nullable',
+                $observation->is_internship ? 'required' : 'nullable',
                 'date_format:H:i',
             ],
             'remarks'          => ['nullable', 'string', 'max:2000'],
@@ -305,8 +367,8 @@ class ObservationScheduleController extends Controller
     }
 
     /**
-     * Mark as completed. For Field Study visits an optional note is
-     * recorded; completed visits appear in the surprise visit history.
+     * Mark as completed. For visits (Field Study and surprise visits) an optional
+     * note is recorded; completed visits appear in the surprise visit history.
      */
     public function complete(Request $request, ObservationSchedule $observation)
     {
@@ -327,11 +389,13 @@ class ObservationScheduleController extends Controller
             'note'         => $validated['note'] ?? null,
         ]);
 
+        $observation->surpriseVisitRequest?->syncStatus();
+
         return back()->with(
             'success',
-            $observation->program === ObservationSchedule::PROGRAM_FIELD_STUDY
-                ? 'Visit completed and added to your surprise visit history.'
-                : 'Observation marked as completed.'
+            $observation->is_internship
+                ? 'Observation marked as completed.'
+                : 'Visit completed and added to your surprise visit history.'
         );
     }
 
@@ -345,6 +409,8 @@ class ObservationScheduleController extends Controller
         }
 
         $observation->update(['status' => ObservationSchedule::STATUS_CANCELLED]);
+
+        $observation->surpriseVisitRequest?->syncStatus();
 
         return back()->with('success', 'Observation cancelled successfully.');
     }

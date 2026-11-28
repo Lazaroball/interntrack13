@@ -14,6 +14,9 @@
 @php
     $inputClass = 'w-full px-3.5 py-2.5 rounded-xl border-2 border-slate-200 bg-white text-sm text-slate-700 outline-none transition-all duration-200 focus:ring-2 focus:ring-blue-300 focus:border-blue-400 disabled:bg-slate-50 disabled:text-slate-400';
     $labelClass = 'block text-xs font-bold uppercase tracking-widest text-slate-400 mb-1.5';
+
+    $isSurpriseRequest = isset($surpriseRequest) && $surpriseRequest;
+    $lockedSchool      = $isSurpriseRequest ? (string) $surpriseRequest->partner_school_id : '';
 @endphp
 
 <body class="min-h-screen bg-slate-50 text-slate-900 antialiased">
@@ -23,26 +26,33 @@
 <main class="max-w-screen-xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-6"
       x-data="{
           students: {{ \Illuminate\Support\Js::from($students) }},
+          surprise: {{ $isSurpriseRequest ? 'true' : 'false' }},
+          lockedSchool: {{ \Illuminate\Support\Js::from($lockedSchool) }},
           stage: {{ \Illuminate\Support\Js::from((string) old('stage', '')) }},
-          school: {{ \Illuminate\Support\Js::from((string) old('partner_school_id', '')) }},
+          school: {{ \Illuminate\Support\Js::from((string) old('partner_school_id', $lockedSchool)) }},
           major: {{ \Illuminate\Support\Js::from((string) old('major', '')) }},
           block: {{ \Illuminate\Support\Js::from((string) old('block', '')) }},
           selected: {{ \Illuminate\Support\Js::from(array_map('strval', (array) old('student_ids', []))) }},
 
           init() {
-              this.$watch('stage', () => { this.school = ''; this.major = ''; this.block = ''; this.selected = []; });
+              this.$watch('stage', () => { this.school = this.lockedSchool; this.major = ''; this.block = ''; this.selected = []; });
               this.$watch('school', () => { this.major = ''; this.block = ''; this.selected = []; });
               this.$watch('major', () => { this.block = ''; this.selected = []; });
               this.$watch('block', () => { this.selected = []; });
           },
 
-          get isInternship() { return this.stage === 'Internship'; },
+          // Only the graded final observation. A surprise visit is never graded.
+          get isInternship() { return this.stage === 'Internship' && !this.surprise; },
 
           get stageStudents() {
               return this.students.filter(s => s.stage === this.stage);
           },
           get schools() {
-              const found = new Map(this.stageStudents.map(s => [s.school_id, s.school]));
+              const found = new Map(
+                  this.stageStudents
+                      .filter(s => !this.lockedSchool || s.school_id === this.lockedSchool)
+                      .map(s => [s.school_id, s.school])
+              );
               return [...found]
                   .map(([id, name]) => ({ id, name }))
                   .sort((a, b) => a.name.localeCompare(b.name));
@@ -74,7 +84,9 @@
 
     <div>
         <p class="text-[11px] font-bold tracking-[0.2em] uppercase text-blue-500 mb-0.5">Supervisor</p>
-        <h1 class="text-2xl font-extrabold text-slate-800 leading-tight">Schedule Observation</h1>
+        <h1 class="text-2xl font-extrabold text-slate-800 leading-tight">
+            {{ $isSurpriseRequest ? 'Schedule Surprise Visit' : 'Schedule Observation' }}
+        </h1>
         <p class="text-sm text-slate-400 mt-0.5">Schedule a whole block at once: pick the stage, partner school, program and block, then check the students</p>
     </div>
 
@@ -89,6 +101,15 @@
         </div>
     @endif
 
+    @if ($isSurpriseRequest)
+        <div class="max-w-3xl px-5 py-4 rounded-2xl bg-indigo-50 border border-indigo-200 text-sm text-indigo-800">
+            <p class="font-bold">Surprise visit requested by the coordinator</p>
+            <p class="mt-0.5">{{ $surpriseRequest->partnerSchool?->school_name }}</p>
+            <p class="mt-2 whitespace-pre-line text-indigo-700">{{ $surpriseRequest->note }}</p>
+            <p class="mt-2 text-[11px] font-semibold text-indigo-500">Surprise visits are not graded, for Field Study and Internship.</p>
+        </div>
+    @endif
+
     <div class="bg-white rounded-2xl border border-slate-100 shadow-sm shadow-blue-50 px-6 py-6 max-w-3xl">
 
         @if ($students->isEmpty())
@@ -99,14 +120,23 @@
         <form method="POST" action="{{ route('supervisor.observations.store') }}" class="space-y-5">
             @csrf
 
+            @if ($isSurpriseRequest)
+                <input type="hidden" name="surprise_visit_request_id" value="{{ $surpriseRequest->id }}">
+            @endif
+
             {{-- Stage / Partner School / Program / Block --}}
             <div class="grid grid-cols-1 sm:grid-cols-2 gap-5">
                 <div>
                     <label for="stage" class="{{ $labelClass }}">Stage</label>
                     <select name="stage" id="stage" required x-model="stage" class="{{ $inputClass }}">
                         <option value="" disabled>Select stage…</option>
-                        <option value="Field Study">Field Study (Visit)</option>
-                        <option value="Internship">Internship (Final observation)</option>
+                        @if ($isSurpriseRequest)
+                            <option value="Field Study">Field Study (Surprise visit)</option>
+                            <option value="Internship">Internship (Surprise visit)</option>
+                        @else
+                            <option value="Field Study">Field Study (Visit)</option>
+                            <option value="Internship">Internship (Final observation)</option>
+                        @endif
                     </select>
                 </div>
 
@@ -237,7 +267,7 @@
                     <span x-text="selected.length > 1 ? 'Schedule ' + selected.length + ' students' : 'Schedule'"></span>
                 </button>
 
-                <a href="{{ route('supervisor.observations.index') }}"
+                <a href="{{ $isSurpriseRequest ? route('supervisor.surprise-visits.index') : route('supervisor.observations.index') }}"
                    class="px-5 py-2.5 rounded-xl border-2 border-slate-200 hover:bg-slate-100 text-slate-600 text-sm font-semibold transition-all duration-150">
                     Cancel
                 </a>

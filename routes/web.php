@@ -26,6 +26,7 @@ use App\Http\Controllers\Coordinator\FieldStudyFormReviewController;
 use App\Http\Controllers\Coordinator\ActivityController;
 use App\Http\Controllers\Coordinator\InternshipEvaluationController;
 use App\Http\Controllers\Coordinator\InternshipPassingController as CoordinatorInternshipPassingController;
+use App\Http\Controllers\Coordinator\SurpriseVisitRequestController;
 
 // Supervisor
 use App\Http\Controllers\SupervisorDashboardController;
@@ -36,6 +37,8 @@ use App\Http\Controllers\Supervisor\OtherEvaluatorResultController;
 use App\Http\Controllers\Supervisor\InternshipPassingRequestController;
 use App\Http\Controllers\Supervisor\EvaluatorAccessCodeController;
 use App\Http\Controllers\Supervisor\FieldStudySchoolGradeController;
+use App\Http\Controllers\Supervisor\SupervisorReportController;
+use App\Http\Controllers\Supervisor\SupervisorSurpriseVisitController;
 
 // Evaluator (code login)
 use App\Http\Controllers\Evaluator\EvaluatorAuthController;
@@ -310,6 +313,14 @@ Route::middleware(['auth', 'role:coordinator'])
                 Route::patch('/{report}/resolve', [SchoolReportController::class, 'resolve'])->name('resolve');
                 Route::get('/{report}/attachment', [SchoolReportController::class, 'attachment'])->name('attachment');
             });
+                    // ── Surprise Visit requests (to a supervisor, Field Study or Internship, not graded) ──
+        Route::prefix('surprise-visits')
+            ->name('surprise-visits.')
+            ->group(function () {
+                Route::get('/', [SurpriseVisitRequestController::class, 'index'])->name('index');
+                Route::post('/', [SurpriseVisitRequestController::class, 'store'])->name('store');
+                Route::patch('/{surpriseVisit}/cancel', [SurpriseVisitRequestController::class, 'cancel'])->name('cancel');
+            });
 
         // ── Expired attendance (waited 15 days) ──
         Route::prefix('expired-attendance')
@@ -388,6 +399,12 @@ Route::middleware(['auth', 'role:supervisor'])
                 Route::patch('/{observation}/complete', [ObservationScheduleController::class, 'complete'])->name('complete');
                 Route::patch('/{observation}/cancel', [ObservationScheduleController::class, 'cancel'])->name('cancel');
             });
+                    // ── Cooperating Teacher reports (view only) ──
+        Route::get('reports', [SupervisorReportController::class, 'index'])->name('reports.index');
+        Route::get('reports/{report}/attachment', [SupervisorReportController::class, 'attachment'])->name('reports.attachment');
+
+        // ── Surprise visit requests from the coordinator ──
+        Route::get('surprise-visits', [SupervisorSurpriseVisitController::class, 'index'])->name('surprise-visits.index');
 
         // ── Evaluations (Internship only) ──
         Route::get(

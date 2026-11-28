@@ -6,6 +6,7 @@ use App\Models\Evaluation;
 use App\Models\Student;
 use App\Models\ObservationSchedule;
 use App\Models\Supervisor;
+use App\Models\SurpriseVisitRequest;
 use Illuminate\Http\Request;
 
 class SupervisorDashboardController extends Controller
@@ -46,6 +47,7 @@ class SupervisorDashboardController extends Controller
             ->count();
 
         // Completed Internship final observations that have no evaluation yet.
+        // (internship() excludes surprise visits, which are not graded.)
         $evaluationsToStart = ObservationSchedule::where('supervisor_id', $supervisor->id)
             ->internship()
             ->completed()
@@ -64,8 +66,13 @@ class SupervisorDashboardController extends Controller
             ->filter(fn ($d) => ! $d->student->fieldStudySchoolGrade?->submitted_at)
             ->count();
 
-       // Internship Passing Requests: the coordinator passed, waiting for this supervisor's final pass.
+        // Internship Passing Requests: the coordinator passed, waiting for this supervisor's final pass.
         $pendingInternshipPasses = Student::awaitingSupervisorPass($supervisor->id)->count();
+
+        // Surprise visits the coordinator asked for and the supervisor has not scheduled yet.
+        $pendingSurpriseVisits = SurpriseVisitRequest::where('supervisor_id', $supervisor->id)
+            ->pending()
+            ->count();
 
         /*
         |--------------------------------------------------------------------------
@@ -103,23 +110,25 @@ class SupervisorDashboardController extends Controller
 
         /*
         |--------------------------------------------------------------------------
-        | Surprise visit history (completed Field Study visits)
+        | Surprise visit history (completed Field Study visits and Internship surprise visits)
         |--------------------------------------------------------------------------
         */
 
         $recentVisits = ObservationSchedule::with('student')
             ->where('supervisor_id', $supervisor->id)
-            ->fieldStudy()
+            ->where(fn ($q) => $q->where('program', ObservationSchedule::PROGRAM_FIELD_STUDY)
+                                  ->orWhere('is_surprise', true))
             ->completed()
             ->latest('completed_at')
             ->limit(5)
             ->get();
 
-            $needsActionTotal = $overdueObservations
+        $needsActionTotal = $overdueObservations
             + $evaluationsToStart
             + $draftEvaluations
             + $fieldStudyFormsToSubmit
-            + $pendingInternshipPasses;
+            + $pendingInternshipPasses
+            + $pendingSurpriseVisits;
 
         return view('supervisor.dashboard', compact(
             'supervisor',
@@ -131,6 +140,7 @@ class SupervisorDashboardController extends Controller
             'draftEvaluations',
             'fieldStudyFormsToSubmit',
             'pendingInternshipPasses',
+            'pendingSurpriseVisits',
             'needsActionTotal',
             'upcomingObservations',
             'passedCount',

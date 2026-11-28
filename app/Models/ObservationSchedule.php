@@ -21,6 +21,8 @@ class ObservationSchedule extends Model
         'supervisor_id',
         'deployment_id',
         'program',
+        'is_surprise',
+        'surprise_visit_request_id',
         'block',
         'observation_date',
         'observation_time',
@@ -34,6 +36,7 @@ class ObservationSchedule extends Model
     protected $casts = [
         'observation_date' => 'date',
         'completed_at'     => 'datetime',
+        'is_surprise'      => 'boolean',
     ];
 
     /*
@@ -60,6 +63,11 @@ class ObservationSchedule extends Model
     public function evaluation()
     {
         return $this->hasOne(Evaluation::class, 'observation_schedule_id');
+    }
+
+    public function surpriseVisitRequest()
+    {
+        return $this->belongsTo(SurpriseVisitRequest::class, 'surprise_visit_request_id');
     }
 
     /*
@@ -93,9 +101,18 @@ class ObservationSchedule extends Model
         return $query->where('program', self::PROGRAM_FIELD_STUDY);
     }
 
+    /** Internship FINAL observations only (graded). Internship surprise visits are excluded. */
     public function scopeInternship($query)
     {
-        return $query->where('program', self::PROGRAM_INTERNSHIP);
+        return $query->where('program', self::PROGRAM_INTERNSHIP)
+                     ->where('is_surprise', false);
+    }
+
+    /** Internship surprise visits (not graded). */
+    public function scopeInternshipSurprise($query)
+    {
+        return $query->where('program', self::PROGRAM_INTERNSHIP)
+                     ->where('is_surprise', true);
     }
 
     /*
@@ -104,9 +121,10 @@ class ObservationSchedule extends Model
     |--------------------------------------------------------------------------
     */
 
+    /** True only for the graded Internship final observation. */
     public function getIsInternshipAttribute(): bool
     {
-        return $this->program === self::PROGRAM_INTERNSHIP;
+        return $this->program === self::PROGRAM_INTERNSHIP && ! $this->is_surprise;
     }
 
     public function getIsFieldStudyAttribute(): bool

@@ -20,6 +20,13 @@
             'url'   => route('supervisor.observations.index'),
             'color' => 'rose',
         ],
+                [
+            'count' => $pendingSurpriseVisits,
+            'label' => 'Surprise visit requests',
+            'hint'  => 'The coordinator asked you to visit a partner school.',
+            'url'   => route('supervisor.surprise-visits.index'),
+            'color' => 'indigo',
+        ],
         [
             'count' => $evaluationsToStart,
             'label' => 'Evaluations to start',

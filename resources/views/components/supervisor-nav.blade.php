@@ -8,15 +8,21 @@
         ? \App\Models\Student::awaitingSupervisorPass($supervisorRecord->id)->count()
         : 0;
 
-   $links = [
-    ['label' => 'Dashboard',            'route' => 'supervisor.dashboard',                         'active' => 'supervisor.dashboard'],
-    ['label' => 'Students',             'route' => 'supervisor.students.index',                    'active' => 'supervisor.students.*'],
-    ['label' => 'Observation',          'route' => 'supervisor.observations.index',                'active' => 'supervisor.observations.*', 'except' => 'supervisor.observations.history'],
-    ['label' => 'Visit History',        'route' => 'supervisor.observations.history',              'active' => 'supervisor.observations.history'],
-    ['label' => 'Evaluation',           'route' => 'supervisor.evaluations.index',                 'active' => 'supervisor.evaluations.*'],
-    ['label' => 'Field Study Forms',    'route' => 'supervisor.field-study-forms.index',           'active' => 'supervisor.field-study-forms.*'],
-    ['label' => 'Internship Passing',   'route' => 'supervisor.internship-passing-requests.index', 'active' => 'supervisor.internship-passing-requests.*', 'badge' => $waitingForPass],
-];
+    // Surprise visit requests waiting for this supervisor to schedule (shown on Reports)
+    $pendingSurprise = $supervisorRecord
+        ? \App\Models\SurpriseVisitRequest::where('supervisor_id', $supervisorRecord->id)->pending()->count()
+        : 0;
+
+    $links = [
+        ['label' => 'Dashboard',            'route' => 'supervisor.dashboard',                         'active' => 'supervisor.dashboard'],
+        ['label' => 'Students',             'route' => 'supervisor.students.index',                    'active' => 'supervisor.students.*'],
+        ['label' => 'Observation',          'route' => 'supervisor.observations.index',                'active' => 'supervisor.observations.*', 'except' => 'supervisor.observations.history'],
+       
+        ['label' => 'Reports',              'route' => 'supervisor.reports.index',                     'active' => 'supervisor.reports.*', 'badge' => $pendingSurprise],
+        ['label' => 'Evaluation',           'route' => 'supervisor.evaluations.index',                 'active' => 'supervisor.evaluations.*'],
+        ['label' => 'Field Study Forms',    'route' => 'supervisor.field-study-forms.index',           'active' => 'supervisor.field-study-forms.*'],
+        ['label' => 'Internship Passing',   'route' => 'supervisor.internship-passing-requests.index', 'active' => 'supervisor.internship-passing-requests.*', 'badge' => $waitingForPass],
+    ];
 
     $isActive = fn ($link) => request()->routeIs($link['active'])
         && ! (isset($link['except']) && request()->routeIs($link['except']));
