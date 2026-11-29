@@ -1174,11 +1174,11 @@ class AttendanceService
     |--------------------------------------------------------------------------
     | Hours
     |--------------------------------------------------------------------------
-    | students.field_study_hours / internship_hours = floor of the total of
+    | students.field_study_hours / internship_hours = exact total in minutesof
     | COMPLETED (confirmed) logs for that program. awaiting_teacher counts nothing.
     */
 
-    public function syncStudentHours(Student $student, ?string $program): void
+       public function syncStudentHours(Student $student, ?string $program): void
     {
         if (! in_array($program, self::STAGES, true)) {
             return;
@@ -1195,7 +1195,10 @@ class AttendanceService
 
         $column = $program === 'Internship' ? 'internship_hours' : 'field_study_hours';
 
-        $student->forceFill([$column => (int) floor((float) $total)])->save();
+        // Keep exact minutes (rounded down). 59 min = 0.9833 hr, not 1.
+        $minutes = (int) floor(((float) $total) * 60 + 0.0001);
+
+        $student->forceFill([$column => round($minutes / 60, 4)])->save();
     }
 
     /*

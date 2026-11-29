@@ -72,17 +72,12 @@ class SupervisorStudentController extends Controller
 
         $student = $deployment->student;
 
-        // TODO: placeholders. Keep in sync with the coordinator controller.
-        $fieldStudyTarget = 600;
-        $internshipTarget = 600;
+        
+               $fieldStudyTarget = (int) config('ojt.required_hours.field_study');
+        $internshipTarget = (int) config('ojt.required_hours.internship');
 
-        $fieldStudyPercent = $fieldStudyTarget > 0
-            ? min(100, round((($student->field_study_hours ?? 0) / $fieldStudyTarget) * 100))
-            : 0;
-
-        $internshipPercent = $internshipTarget > 0
-            ? min(100, round((($student->internship_hours ?? 0) / $internshipTarget) * 100))
-            : 0;
+        $fieldStudyPercent = Student::percent($student->field_study_hours, $fieldStudyTarget);
+        $internshipPercent = Student::percent($student->internship_hours, $internshipTarget);
 
         // ── Internship documents (READ-ONLY for the supervisor) ──
         $internshipDefinitions = RequirementDefinition::active()

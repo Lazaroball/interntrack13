@@ -14,7 +14,7 @@ use Illuminate\Validation\Rule;
 
 class DailyLogController extends Controller
 {
-    const REQUIRED_HOURS = 600;
+   
 
     const STAGES = ['Field Study', 'Internship'];
 
@@ -112,7 +112,8 @@ class DailyLogController extends Controller
             ->paginate(15)
             ->withQueryString();
 
-        $progressPercent = min(100, round(($totalHours / self::REQUIRED_HOURS) * 100, 1));
+                $requiredHours   = (int) config('ojt.required_hours.' . ($stage === 'Internship' ? 'internship' : 'field_study'));
+        $progressPercent = \App\Models\Student::percent($totalHours, $requiredHours);
 
         return view('student.teaching-hours.index', [
             'student'          => $student,
@@ -127,7 +128,7 @@ class DailyLogController extends Controller
             'waitingLog'       => $waitingLog,
             'todayTotalHours'  => $todayTotalHours,
             'totalHours'       => $totalHours,
-            'requiredHours'    => self::REQUIRED_HOURS,
+            'requiredHours' => $requiredHours,
             'progressPercent'  => $progressPercent,
             'history'          => $history,
             'reviewerProblem'  => $canLogHours ? $this->attendance->reviewerProblem($student) : null,

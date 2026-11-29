@@ -53,8 +53,8 @@ class Student extends Model
 
     protected $casts = [
         'year_level'                       => 'integer',
-        'field_study_hours'                => 'integer',
-        'internship_hours'                 => 'integer',
+        'field_study_hours'                => 'decimal:4',
+        'internship_hours'                 => 'decimal:4',
         'is_eligible'                      => 'boolean',
         'is_imported'                      => 'boolean',
         'is_late_enrollee'                 => 'boolean',
@@ -230,6 +230,33 @@ class Student extends Model
     public function getIsArchivedAttribute(): bool
     {
         return $this->archived_at !== null;
+    }
+        /** 1.9833 -> "1h 59m" */
+    public static function hm($hours): string
+    {
+        $m = (int) round(((float) $hours) * 60);
+
+        return intdiv($m, 60) . 'h ' . ($m % 60) . 'm';
+    }
+
+    /** True only when the FULL required hours are done (59 min of 1 hr = false). */
+    public static function reached($hours, $required): bool
+    {
+        return (int) round(((float) $hours) * 60) >= ((int) $required) * 60;
+    }
+
+    /** Whole percent, rounded DOWN so it never shows 100% before the requirement is met. */
+    public static function percent($hours, $required): int
+    {
+        $required = (int) $required;
+
+        if ($required <= 0) {
+            return 0;
+        }
+
+        $minutes = (int) round(((float) $hours) * 60);
+
+        return (int) min(100, floor($minutes * 100 / ($required * 60)));
     }
     /** Partner school of the student's approved, open deployment (null if none). */
 public function getCurrentSchoolIdAttribute(): ?int

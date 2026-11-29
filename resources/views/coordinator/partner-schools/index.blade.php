@@ -7,7 +7,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Partner Schools – InternTrack</title>
     @vite(['resources/css/app.css', 'resources/js/app.js'])
-    <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.x.x/dist/cdn.min.js"></script>
+    
 </head>
 <body class="min-h-screen bg-slate-50/50 text-slate-900 antialiased selection:bg-blue-500 selection:text-white" x-data="schoolFilter()">
 
@@ -56,10 +56,10 @@
             </select>
 
             <select x-model="filterDivision" class="px-3 py-2.5 rounded-xl border border-slate-200 text-sm text-slate-700 bg-white focus:ring-4 focus:ring-blue-100 focus:border-blue-500 outline-none transition-all max-w-[240px]">
-                <option value="">All Divisions</option>
-                <template x-for="division in allDivisions" :key="division">
-                    <option :value="division" x-text="division"></option>
-                </template>
+                               <option value="">All Divisions</option>
+                @foreach ($partnerSchools->pluck('moa_division')->map(fn ($d) => trim((string) $d))->filter()->unique(fn ($d) => mb_strtolower($d))->sort()->values() as $division)
+                    <option value="{{ $division }}">{{ $division }}</option>
+                @endforeach
             </select>
 
             <select x-model="filterMoa" class="px-3 py-2.5 rounded-xl border border-slate-200 text-sm text-slate-700 bg-white focus:ring-4 focus:ring-blue-100 focus:border-blue-500 outline-none transition-all">

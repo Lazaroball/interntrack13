@@ -14,16 +14,15 @@ class StudentFieldStudyRequestController extends Controller
      */
     public function store(Request $request)
     {
-        $student = Student::where(
-            'user_id',
-            $request->user()->id
-        )->firstOrFail();
+        $student = Student::where('user_id', $request->user()->id)->firstOrFail();
 
-        // Field Study must reach the required 600 hours first.
+        $required = (int) config('ojt.required_hours.field_study');
+
+        // Full hours only: 59 minutes of a 1 hour requirement does not count.
         abort_unless(
-            ($student->field_study_hours ?? 0) >= 1,
+            Student::reached($student->field_study_hours, $required),
             422,
-            'You must complete 1 Field Study hours before requesting completion.'
+            "You must complete {$required} Field Study hour(s) before requesting completion."
         );
 
         // Do not allow another request after Field Study is officially completed.
@@ -34,10 +33,7 @@ class StudentFieldStudyRequestController extends Controller
         );
 
         // Prevent duplicate pending requests.
-        $pendingRequestExists = FieldStudyRequest::where(
-            'student_id',
-            $student->id
-        )
+        $pendingRequestExists = FieldStudyRequest::where('student_id', $student->id)
             ->where('status', 'pending')
             ->exists();
 
@@ -47,12 +43,11 @@ class StudentFieldStudyRequestController extends Controller
             'You already have a pending Field Study completion request.'
         );
 
-        // Create a new request.
         FieldStudyRequest::create([
-            'student_id' => $student->id,
-            'requested_hours' => 600,
-            'status' => 'pending',
-            'supervisor_approval' => false,
+            'student_id'           => $student->id,
+            'requested_hours'      => $required,
+            'status'               => 'pending',
+            'supervisor_approval'  => false,
             'coordinator_approval' => false,
         ]);
 

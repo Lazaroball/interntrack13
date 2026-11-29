@@ -12,12 +12,6 @@ use Illuminate\Http\Request;
 class StudentManagementController extends Controller
 {
     /**
-     * Hour targets (single place to change them).
-     */
-    private const FIELD_STUDY_TARGET = 600;
-    private const INTERNSHIP_TARGET  = 600;
-
-    /**
      * Display student management page.
      */
     public function index(Request $request)
@@ -144,8 +138,9 @@ class StudentManagementController extends Controller
             'completed',
         ];
 
-        $fieldStudyTarget = self::FIELD_STUDY_TARGET;
-        $internshipTarget = self::INTERNSHIP_TARGET;
+        // Hour targets (single place to change them: config/ojt.php)
+        $fieldStudyTarget = (int) config('ojt.required_hours.field_study');
+        $internshipTarget = (int) config('ojt.required_hours.internship');
 
         $counts = [
             'total'
@@ -207,16 +202,11 @@ class StudentManagementController extends Controller
 
         $isInternship = $student->is_internship_track;
 
-        $fieldStudyTarget = self::FIELD_STUDY_TARGET;
-        $internshipTarget = self::INTERNSHIP_TARGET;
+        $fieldStudyTarget = (int) config('ojt.required_hours.field_study');
+        $internshipTarget = (int) config('ojt.required_hours.internship');
 
-        $fieldStudyPercent = $fieldStudyTarget > 0
-            ? min(round((($student->field_study_hours ?? 0) / $fieldStudyTarget) * 100), 100)
-            : 0;
-
-        $internshipPercent = $internshipTarget > 0
-            ? min(round((($student->internship_hours ?? 0) / $internshipTarget) * 100), 100)
-            : 0;
+        $fieldStudyPercent = Student::percent($student->field_study_hours, $fieldStudyTarget);
+        $internshipPercent = Student::percent($student->internship_hours, $internshipTarget);
 
         // Requirement definitions: only for the current stage.
         $definitions = $isInternship
@@ -302,9 +292,8 @@ class StudentManagementController extends Controller
     /**
      * Mark Field Study 1 as done. This unlocks Field Study 2 for the student.
      * Field Study 1 and 2 share ONE deployment, so nothing is closed here.
-     * Needs an FS1 grade that passes (coordinator grade alone).
      */
-   public function completeFieldStudy1(Request $request, Student $student)
+    public function completeFieldStudy1(Request $request, Student $student)
     {
         if ($student->field_study_completed_at) {
             return back()->with('error', 'Field Study is already completed.');
@@ -355,11 +344,6 @@ class StudentManagementController extends Controller
     }
 
     /**
-     * Coordinator "Pass" for the Internship. Allowed only when the supervisor
-     * confirmed the evaluation and the final grade passed. This alone
-     * completes the Internship.
-     */
-        /**
      * Coordinator "Pass" for the Internship. Allowed only when both the supervisor and
      * the coordinator confirmed the evaluation and the final grade passed.
      * This does NOT complete the Internship. It sends the Internship Passing Request

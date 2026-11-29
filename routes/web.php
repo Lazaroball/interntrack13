@@ -27,6 +27,7 @@ use App\Http\Controllers\Coordinator\ActivityController;
 use App\Http\Controllers\Coordinator\InternshipEvaluationController;
 use App\Http\Controllers\Coordinator\InternshipPassingController as CoordinatorInternshipPassingController;
 use App\Http\Controllers\Coordinator\SurpriseVisitRequestController;
+use App\Http\Controllers\StaffNotificationController;
 
 // Supervisor
 use App\Http\Controllers\SupervisorDashboardController;
@@ -130,6 +131,15 @@ Route::middleware(['auth', 'role:coordinator'])
     ->name('coordinator.')
     ->group(function () {
 
+            // ── Notifications (bell) ──
+        Route::get('/notifications', [StaffNotificationController::class, 'index'])->name('notifications');
+        Route::get('/notifications/summary', [StaffNotificationController::class, 'summary'])->name('notifications.summary');
+        Route::get('/notifications/{id}/open', [StaffNotificationController::class, 'open'])->name('notifications.open');
+        Route::post('/notifications/read-all', [StaffNotificationController::class, 'readAll'])->name('notifications.read-all');
+        Route::post('/push/subscribe', [StaffNotificationController::class, 'subscribe'])
+            ->middleware('throttle:20,1')
+            ->name('push.subscribe');
+            
         // ── Stage dates (one per stage per school year) ──
         Route::put('/requirements/periods', [RequirementDefinitionController::class, 'updatePeriods'])->name('requirements.periods.update');
         Route::patch('/requirements/periods/reopen', [RequirementDefinitionController::class, 'reopenPeriod'])->name('requirements.periods.reopen');
@@ -167,6 +177,8 @@ Route::middleware(['auth', 'role:coordinator'])
                 Route::get('/internship', [CoordinatorGradeController::class, 'internship'])->name('internship');
                 Route::get('/internship/{student}', [CoordinatorGradeController::class, 'internshipShow'])->name('internship.show');
             });
+
+            
 
         // ── Internship final evaluation: confirm, reopen, correct an evaluator grade ──
         Route::prefix('internship-evaluations')

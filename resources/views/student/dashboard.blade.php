@@ -153,69 +153,32 @@
         </div>
     </div>
 
-    {{-- ── Progress Card (one module only) ── --}}
+      {{-- ── Progress Card (one module only) ── --}}
+    @php
+        $prog      = $isIntern ? $internship : $fieldStudy;
+        $progTitle = $isIntern ? 'Internship Hours' : 'Field Study Hours';
+    @endphp
     <div class="grid grid-cols-1 gap-6">
-
-        @if (! $isIntern)
-            {{-- Field Study Progress --}}
-            <div class="bg-white rounded-2xl border border-slate-100 shadow-sm shadow-blue-50 p-6">
-                <div class="flex items-center justify-between mb-4">
-                    <h2 class="text-sm font-bold text-slate-700 uppercase tracking-wide">Field Study Hours</h2>
-                    <span class="inline-flex items-center px-2.5 py-1 rounded-full text-xs font-semibold bg-blue-50 text-blue-600 ring-1 ring-blue-200">
-                        {{ $fieldStudy['progress_percent'] }}%
-                    </span>
-                </div>
-
-                <div class="flex items-end justify-between mb-2">
-                    <span class="text-2xl font-extrabold text-slate-800">{{ $fieldStudy['hours_completed'] ?? 0 }}</span>
-                    <span class="text-sm text-slate-400">of {{ $fieldStudy['hours_required'] }} hrs</span>
-                </div>
-
-                <div class="w-full h-2.5 rounded-full bg-slate-100 overflow-hidden">
-                    <div class="h-full rounded-full bg-blue-600 transition-all duration-500"
-                         style="width: {{ min(100, max(0, (int) $fieldStudy['progress_percent'])) }}%"></div>
-                </div>
+        <div class="bg-white rounded-2xl border border-slate-100 shadow-sm shadow-blue-50 p-6">
+            <div class="flex items-center justify-between mb-4">
+                <h2 class="text-sm font-bold text-slate-700 uppercase tracking-wide">{{ $progTitle }}</h2>
+                <span class="inline-flex items-center px-2.5 py-1 rounded-full text-xs font-semibold bg-blue-50 text-blue-600 ring-1 ring-blue-200">
+                    {{ $prog['progress_percent'] }}%
+                </span>
             </div>
-        @else
-            {{-- Internship Progress --}}
-            <div class="bg-white rounded-2xl border border-slate-100 shadow-sm shadow-blue-50 p-6">
-                <div class="flex items-center justify-between mb-4">
-                    <h2 class="text-sm font-bold text-slate-700 uppercase tracking-wide">Internship Hours</h2>
-                    @if (is_null($internship['hours_required']))
-                        <span class="inline-flex items-center px-2.5 py-1 rounded-full text-xs font-semibold bg-slate-100 text-slate-500 ring-1 ring-slate-200">
-                            Not configured
-                        </span>
-                    @else
-                        <span class="inline-flex items-center px-2.5 py-1 rounded-full text-xs font-semibold bg-blue-50 text-blue-600 ring-1 ring-blue-200">
-                            {{ $internship['progress_percent'] }}%
-                        </span>
-                    @endif
-                </div>
 
-                <div class="flex items-end justify-between mb-2">
-                    <span class="text-2xl font-extrabold text-slate-800">{{ $internship['hours_completed'] ?? 0 }}</span>
-                    <span class="text-sm text-slate-400">
-                        @if (is_null($internship['hours_required']))
-                            hrs logged
-                        @else
-                            of {{ $internship['hours_required'] }} hrs
-                        @endif
-                    </span>
-                </div>
-
-                @if (is_null($internship['hours_required']))
-                    <p class="text-xs text-slate-400 italic mt-1">
-                        Internship hour requirement has not been configured yet. Your logged hours are shown above.
-                    </p>
-                @else
-                    <div class="w-full h-2.5 rounded-full bg-slate-100 overflow-hidden">
-                        <div class="h-full rounded-full bg-blue-600 transition-all duration-500"
-                             style="width: {{ min(100, max(0, (int) $internship['progress_percent'])) }}%"></div>
-                    </div>
-                @endif
+            <div class="flex items-end justify-between mb-2">
+                <span class="text-2xl font-extrabold text-slate-800">{{ \App\Models\Student::hm($prog['hours_completed']) }}</span>
+                <span class="text-sm text-slate-400">of {{ $prog['hours_required'] }} hrs</span>
             </div>
-        @endif
+
+            <div class="w-full h-2.5 rounded-full bg-slate-100 overflow-hidden">
+                <div class="h-full rounded-full bg-blue-600 transition-all duration-500"
+                     style="width: {{ min(100, max(0, (int) $prog['progress_percent'])) }}%"></div>
+            </div>
+        </div>
     </div>
+       
 
     {{-- ── Internship Status (Internship students only) ── --}}
     @if ($isIntern)

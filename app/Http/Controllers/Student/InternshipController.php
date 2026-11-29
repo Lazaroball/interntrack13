@@ -12,7 +12,7 @@ use Illuminate\Support\Facades\Auth;
 
 class InternshipController extends Controller
 {
-    protected int $internshipRequiredHours = 1;
+   
 
     /**
      * GET /student/internship
@@ -30,13 +30,11 @@ class InternshipController extends Controller
                 ->with('error', 'Internship is not open for your account yet. Your coordinator opens it by adding you to the Internship list.');
         }
 
-        // ── Hour progress ──
-        $completedHours  = $student->internship_hours ?? 0;
-        $requiredHours   = $this->internshipRequiredHours;
+               // ── Hour progress ──
+        $completedHours  = (float) ($student->internship_hours ?? 0);
+        $requiredHours   = (int) config('ojt.required_hours.internship');
         $remainingHours  = max(0, $requiredHours - $completedHours);
-        $progressPercent = $requiredHours > 0
-            ? min(100, (int) round(($completedHours / $requiredHours) * 100))
-            : 0;
+        $progressPercent = Student::percent($completedHours, $requiredHours);
 
         // ── Latest Internship deployment (open or completed, not cancelled) ──
         $deployment = $student->deployments()

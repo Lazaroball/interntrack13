@@ -9,9 +9,6 @@ use Illuminate\Support\Facades\Auth;
 
 class StudentDashboardController extends Controller
 {
-    protected int $fieldStudyRequiredHours = 1;
-    protected int $internshipRequiredHours = 1;
-
     /**
      * GET /student/dashboard
      */
@@ -24,24 +21,12 @@ class StudentDashboardController extends Controller
 
         abort_unless($student !== null, 403, 'No student profile found for this account.');
 
-        $fieldStudyProgress = $this->calculateProgressPercentage(
-            $student->field_study_hours,
-            $this->fieldStudyRequiredHours
-        );
+        $fieldStudyRequired = (int) config('ojt.required_hours.field_study');
+        $internshipRequired = (int) config('ojt.required_hours.internship');
 
-        $internshipProgress = $this->calculateProgressPercentage(
-            $student->internship_hours,
-            $this->internshipRequiredHours
-        );
+        $fieldStudyProgress = Student::percent($student->field_study_hours, $fieldStudyRequired);
+        $internshipProgress = Student::percent($student->internship_hours, $internshipRequired);
 
-        /*
-        |----------------------------------------------------------------------
-        | Deployment (this student's stage only)
-        |----------------------------------------------------------------------
-        | A school the student only selected is PENDING.
-        | It becomes DEPLOYED only after the coordinator approves it and sets
-        | the deployment date (same rule as the Requirements page).
-        */
         $deployment = $student->deployments()
             ->with(['partnerSchool', 'supervisor'])
             ->where('program', $student->active_stage)
@@ -70,28 +55,25 @@ class StudentDashboardController extends Controller
             'supervisor_name' => $deployment->supervisor->full_name ?? null,
         ] : null;
 
-        // The school the student picked (pending or approved) comes first.
         $preferredPartnerSchool = $deployment?->partnerSchool ?? $student->preferredPartnerSchool;
 
-        // Field Study eligibility follows the coordinator acceptance workflow.
         $isFieldStudyEligible = $student->field_study_status === 'accepted';
 
         return view('student.dashboard', [
             'student' => $student,
 
             'fieldStudy' => [
-                'hours_completed'  => $student->field_study_hours,
-                'hours_required'   => $this->fieldStudyRequiredHours,
+                'hours_completed'  => (float) $student->field_study_hours,
+                'hours_required'   => $fieldStudyRequired,
                 'progress_percent' => $fieldStudyProgress,
             ],
 
             'internship' => [
-                'hours_completed'  => $student->internship_hours,
-                'hours_required'   => $this->internshipRequiredHours,
+                'hours_completed'  => (float) $student->internship_hours,
+                'hours_required'   => $internshipRequired,
                 'progress_percent' => $internshipProgress,
             ],
 
-            // Internship stage state
             'internshipStatus'          => $student->internship_status,
             'internshipStatusLabel'     => $student->internship_status_label,
             'canSelectInternshipSchool' => $student->can_select_internship_school,
@@ -106,16 +88,5 @@ class StudentDashboardController extends Controller
             'currentDeployment'      => $isDeployed ? $deploymentInfo : null,
             'preferredPartnerSchool' => $preferredPartnerSchool,
         ]);
-    }
-
-    protected function calculateProgressPercentage(?int $completed, int $required): int
-    {
-        if ($required <= 0) {
-            return 0;
-        }
-
-        $percentage = (int) round((($completed ?? 0) / $required) * 100);
-
-        return min($percentage, 100);
     }
 }

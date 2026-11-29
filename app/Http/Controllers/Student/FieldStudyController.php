@@ -11,7 +11,7 @@ use Illuminate\Support\Facades\Auth;
 
 class FieldStudyController extends Controller
 {
-    protected int $fieldStudyRequiredHours = 600;
+    
 
     /**
      * GET /student/field-study
@@ -29,13 +29,11 @@ class FieldStudyController extends Controller
             return redirect()->route('student.internship');
         }
 
-        // ── Hour progress ──
-        $completedHours  = $student->field_study_hours ?? 0;
-        $requiredHours   = $this->fieldStudyRequiredHours;
+               // ── Hour progress ──
+        $completedHours  = (float) ($student->field_study_hours ?? 0);
+        $requiredHours   = (int) config('ojt.required_hours.field_study');
         $remainingHours  = max(0, $requiredHours - $completedHours);
-        $progressPercent = $requiredHours > 0
-            ? min(100, (int) round(($completedHours / $requiredHours) * 100))
-            : 0;
+        $progressPercent = Student::percent($completedHours, $requiredHours);
 
         // ── Latest Field Study deployment (open or completed, not cancelled) ──
         $currentDeployment = $student->deployments()
@@ -87,7 +85,7 @@ class FieldStudyController extends Controller
             ->get();
 
         $dailyLogSummary = [
-            'total_logged_hours' => $dailyLogs->sum('hours_rendered'),
+            'total_logged_hours' => $dailyLogs->where('status', 'completed')->sum('hours_rendered'),
             'total_logs'         => $dailyLogs->count(),
             'latest_log_date'    => $dailyLogs->first()->date ?? null,
         ];

@@ -140,10 +140,10 @@
 
         <div class="flex items-end justify-between mb-2">
             <span class="text-2xl font-extrabold text-slate-800">
-                {{ $fieldStudyProgress['completed_hours'] }} / {{ $fieldStudyProgress['required_hours'] }} hrs
+               {{ \App\Models\Student::hm($fieldStudyProgress['completed_hours']) }} / {{ $fieldStudyProgress['required_hours'] }} hrs
             </span>
             <span class="text-sm text-slate-400">
-                {{ $fieldStudyProgress['remaining_hours'] }} hrs remaining
+                {{ \App\Models\Student::hm($fieldStudyProgress['remaining_hours']) }} remaining
             </span>
         </div>
 
@@ -274,7 +274,7 @@
         <div class="p-6">
             <div class="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-5">
                 <div class="bg-slate-50 rounded-xl p-4">
-                    <p class="text-xl font-extrabold text-slate-700">{{ number_format($dailyLogSummary['total_logged_hours'], 2) }}</p>
+                    <p class="text-xl font-extrabold text-slate-700">{{ \App\Models\Student::hm($dailyLogSummary['total_logged_hours']) }}</p>
                     <p class="text-xs font-semibold text-slate-500 mt-1">Total Logged Hours</p>
                 </div>
                 <div class="bg-slate-50 rounded-xl p-4">
@@ -316,7 +316,7 @@
                                         {{ $log->time_out ? \Illuminate\Support\Carbon::parse($log->time_out)->format('h:i A') : '—' }}
                                     </td>
                                     <td class="px-3 py-2 text-slate-600 whitespace-nowrap">
-                                        {{ number_format($log->hours_rendered, 2) }}
+                                        {{ \App\Models\Student::hm($log->hours_rendered) }}
                                     </td>
                                     <td class="px-3 py-2 text-slate-600 whitespace-nowrap capitalize">
                                         {{ $log->status }}

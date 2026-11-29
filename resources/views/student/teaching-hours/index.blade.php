@@ -140,7 +140,7 @@
                     <span class="inline-flex px-2.5 py-1 rounded-full text-xs font-semibold bg-blue-50 text-blue-600 ring-1 ring-blue-200">{{ $progressPercent }}%</span>
                 </div>
                 <div class="flex items-end justify-between mb-2">
-                    <span class="text-2xl font-extrabold text-slate-800">{{ $totalHours }}</span>
+                    <span class="text-2xl font-extrabold text-slate-800">{{ \App\Models\Student::hm($totalHours) }}</span>
                     <span class="text-sm text-slate-400">of {{ $requiredHours }} hrs</span>
                 </div>
                 <div class="w-full h-2.5 rounded-full bg-slate-100 overflow-hidden">
@@ -154,7 +154,7 @@
             <div class="bg-white rounded-2xl border border-slate-100 shadow-sm shadow-blue-50 p-6 flex flex-col">
                 <div class="flex items-center justify-between mb-4">
                     <h2 class="text-sm font-bold text-slate-700 uppercase tracking-wide">Time Clock</h2>
-                    <span class="text-xs font-semibold text-slate-500">Today's Total: <span class="text-slate-800 font-bold">{{ $todayTotalHours }} hrs</span></span>
+                    <span class="text-xs font-semibold text-slate-500">Today's Total: <span class="text-slate-800 font-bold">{{ \App\Models\Student::hm($todayTotalHours) }}</span></span>
                 </div>
 
                 <div class="flex-1 flex flex-col justify-center">
@@ -272,7 +272,7 @@
                             @endforeach
                         </div>
                         <div class="flex items-center gap-3 flex-shrink-0">
-                            <span class="text-sm font-semibold text-slate-600 hidden sm:inline">{{ $session->status === 'completed' ? $session->hours_rendered . ' hrs' : '—' }}</span>
+                            <span class="text-sm font-semibold text-slate-600 hidden sm:inline">{{ $session->status === 'completed' ? \App\Models\Student::hm($session->hours_rendered) : '—' }}</span>
                             <span class="inline-flex px-2 py-0.5 rounded-full text-[11px] font-semibold ring-1 {{ $badge($session) }}">{{ $session->status_label }}</span>
                         </div>
                     </div>
@@ -309,7 +309,7 @@
                                     <td class="py-3 px-6 font-medium text-slate-700 whitespace-nowrap">{{ $log->date->format('M j, Y') }}</td>
                                     <td class="py-3 px-4 text-slate-600 whitespace-nowrap">{{ $fmt($log->time_in) }}</td>
                                     <td class="py-3 px-4 text-slate-600 whitespace-nowrap">{{ $fmt($log->time_out) }}</td>
-                                    <td class="py-3 px-4 font-semibold text-slate-700 whitespace-nowrap">{{ $log->status === 'completed' ? $log->hours_rendered : '—' }}</td>
+                                    <td class="py-3 px-4 font-semibold text-slate-700 whitespace-nowrap">{{ $log->status === 'completed' ? \App\Models\Student::hm($log->hours_rendered) : '—' }}</td>
                                     <td class="py-3 px-4">
                                         <span class="inline-flex px-2 py-0.5 rounded-full text-[11px] font-semibold ring-1 {{ $badge($log) }}">{{ $log->status_label }}</span>
                                     </td>

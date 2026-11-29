@@ -4,19 +4,9 @@
 @php
     $user = $user ?? auth()->user();
 
-    // Badge counts (each query runs once)
-    $headReports    = \App\Models\HeadUnavailabilityReport::headUnavailable()->open()->count();
-    $expiredPending = \App\Models\DailyLog::expiredPending()->count();
-    $formsWaiting   = \App\Models\FieldStudySchoolGrade::awaitingConfirmation()->count();
-    $internshipWait = \App\Models\Evaluation::whereNotNull('confirmed_at')->whereNull('coordinator_confirmed_at')->count();
-    $openReports = \App\Models\HeadUnavailabilityReport::open()
-        ->whereIn('reporter_type', [
-            \App\Models\HeadUnavailabilityReport::REPORTER_TEACHER,
-            \App\Models\HeadUnavailabilityReport::REPORTER_HEAD,
-        ])->count();
     /*
     | Items with 'children' become a dropdown. The dropdown button is highlighted
-    | when any child is active, and its badge is the sum of the children's badges.
+    | when any child is active. Alerts now come from the notification bell.
     */
     $coordinatorNav = [
         [
@@ -56,13 +46,11 @@
                     'label'  => 'Field Study Forms',
                     'url'    => route('coordinator.field-study-forms.index'),
                     'active' => request()->routeIs('coordinator.field-study-forms.*'),
-                    'badge'  => $formsWaiting,
                 ],
                 [
                     'label'  => 'Internship Results',
                     'url'    => route('coordinator.grades.internship'),
                     'active' => request()->routeIs('coordinator.grades.internship*'),
-                    'badge'  => $internshipWait,
                 ],
             ],
         ],
@@ -88,29 +76,25 @@
                     'label'  => 'Student Heads',
                     'url'    => route('coordinator.student-heads.index'),
                     'active' => request()->routeIs('coordinator.student-heads.*'),
-                    'badge'  => $headReports,
                 ],
                 [
                     'label'  => 'Expired Attendance',
                     'url'    => route('coordinator.expired.index'),
                     'active' => request()->routeIs('coordinator.expired.*'),
-                    'badge'  => $expiredPending,
                 ],
-                                [
+                [
                     'label'  => 'Reports',
                     'url'    => route('coordinator.reports.index'),
                     'active' => request()->routeIs('coordinator.reports.*'),
-                    'badge'  => $openReports,
                 ],
             ],
         ],
     ];
 
-    // Work out active state and badge total for every dropdown
+    // Work out the active state of every dropdown
     $coordinatorNav = collect($coordinatorNav)->map(function ($item) {
         if (isset($item['children'])) {
             $item['active'] = collect($item['children'])->contains(fn ($c) => $c['active']);
-            $item['badge']  = collect($item['children'])->sum(fn ($c) => $c['badge'] ?? 0);
         }
 
         return $item;
@@ -145,9 +129,6 @@
                                                 ? 'bg-blue-600 text-white font-semibold shadow-sm'
                                                 : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100' }}">
                                 {{ $item['label'] }}
-                                @if (! empty($item['badge']))
-                                    <span class="inline-flex items-center justify-center min-w-[1.1rem] px-1 rounded-full bg-amber-500 text-white text-[10px] font-bold">{{ $item['badge'] }}</span>
-                                @endif
                                 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"
                                      class="w-3.5 h-3.5 transition-transform duration-150" :class="open ? 'rotate-180' : ''"><polyline points="6 9 12 15 18 9"/></svg>
                             </button>
@@ -168,9 +149,6 @@
                                                     ? 'bg-blue-50 text-blue-700 font-semibold'
                                                     : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900' }}">
                                         <span>{{ $child['label'] }}</span>
-                                        @if (! empty($child['badge']))
-                                            <span class="inline-flex items-center justify-center min-w-[1.1rem] px-1 rounded-full bg-amber-500 text-white text-[10px] font-bold">{{ $child['badge'] }}</span>
-                                        @endif
                                     </a>
                                 @endforeach
                             </div>
@@ -199,6 +177,9 @@
                             : now()->format('M d, Y · g:i A') }}
                     </span>
                 </div>
+
+                {{-- Notification bell --}}
+                @include('partials.staff-notification-bell')
 
                 {{-- Mobile Menu Trigger --}}
                 <button type="button"
@@ -287,9 +268,6 @@
                                         ? 'font-semibold text-white bg-blue-600'
                                         : 'font-medium text-slate-600 hover:text-slate-900 hover:bg-slate-100' }}">
                             {{ $child['label'] }}
-                            @if (! empty($child['badge']))
-                                <span class="ml-1 inline-flex items-center justify-center min-w-[1.1rem] px-1 rounded-full bg-amber-500 text-white text-[10px] font-bold">{{ $child['badge'] }}</span>
-                            @endif
                         </a>
                     @endforeach
                 @else

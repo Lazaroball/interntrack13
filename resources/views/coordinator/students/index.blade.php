@@ -226,11 +226,11 @@
                                 {{-- Hours Progress --}}
                                 <td class="px-4 py-4 whitespace-nowrap leading-snug">
                                     @if (strtolower($student->program_type) === 'field study' || strtolower($student->program_type) === 'field_study')
-                                        <span class="text-sm font-bold text-slate-800">{{ $student->field_study_hours ?? 0 }}</span>
+                                        <span class="text-sm font-bold text-slate-800">{{ \App\Models\Student::hm($student->field_study_hours) }}</span>
                                         <span class="text-xs text-slate-400 font-semibold">/ {{ $fieldStudyTarget }} hrs</span>
                                         <span class="block text-[10px] text-slate-400 font-medium">Field Study Target</span>
                                     @else
-                                        <span class="text-sm font-bold text-slate-800">{{ $student->internship_hours ?? 0 }}</span>
+                                        <span class="text-sm font-bold text-slate-800">{{ \App\Models\Student::hm($student->internship_hours) }}</span>
                                         <span class="text-xs text-slate-400 font-semibold">/ {{ $internshipTarget }} hrs</span>
                                         <span class="block text-[10px] text-slate-400 font-medium">Internship Target</span>
                                     @endif

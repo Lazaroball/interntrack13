@@ -156,7 +156,7 @@
         {{-- RIGHT --}}
         <div class="lg:col-span-2 flex flex-col gap-6">
 
-            {{-- Hours Progress --}}
+                     {{-- Hours Progress --}}
             <div id="hours" class="bg-white rounded-2xl border border-slate-100 shadow-sm shadow-blue-50 p-6">
                 <h2 class="text-xs font-bold uppercase tracking-widest text-blue-500 mb-5">Hours Progress</h2>
 
@@ -168,7 +168,7 @@
                                 <p class="text-xs text-slate-400 mt-0.5">Target: {{ $fieldStudyTarget }} hours</p>
                             </div>
                             <div class="text-right">
-                                <p class="text-lg font-extrabold text-slate-800">{{ $student->field_study_hours ?? 0 }}</p>
+                                <p class="text-lg font-extrabold text-slate-800">{{ \App\Models\Student::hm($student->field_study_hours) }}</p>
                                 <p class="text-xs text-slate-400">of {{ $fieldStudyTarget }} hrs</p>
                             </div>
                         </div>
@@ -181,7 +181,7 @@
                             @if ($fieldStudyPercent >= 100)
                                 <span class="text-[11px] font-bold text-emerald-600">Complete</span>
                             @else
-                                <span class="text-[11px] text-slate-400">{{ $fieldStudyTarget - ($student->field_study_hours ?? 0) }} hrs remaining</span>
+                                <span class="text-[11px] text-slate-400">{{ \App\Models\Student::hm(max(0, $fieldStudyTarget - (float) $student->field_study_hours)) }} remaining</span>
                             @endif
                         </div>
                     </div>
@@ -193,7 +193,7 @@
                                 <p class="text-xs text-slate-400 mt-0.5">Target: {{ $internshipTarget }} hours</p>
                             </div>
                             <div class="text-right">
-                                <p class="text-lg font-extrabold text-slate-800">{{ $student->internship_hours ?? 0 }}</p>
+                                <p class="text-lg font-extrabold text-slate-800">{{ \App\Models\Student::hm($student->internship_hours) }}</p>
                                 <p class="text-xs text-slate-400">of {{ $internshipTarget }} hrs</p>
                             </div>
                         </div>
@@ -206,7 +206,7 @@
                             @if ($internshipPercent >= 100)
                                 <span class="text-[11px] font-bold text-emerald-600">Complete</span>
                             @else
-                                <span class="text-[11px] text-slate-400">{{ $internshipTarget - ($student->internship_hours ?? 0) }} hrs remaining</span>
+                                <span class="text-[11px] text-slate-400">{{ \App\Models\Student::hm(max(0, $internshipTarget - (float) $student->internship_hours)) }} remaining</span>
                             @endif
                         </div>
                     </div>

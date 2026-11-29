@@ -53,7 +53,7 @@
     */
     $fieldStudyPassed = (bool) $student->field_study_completed_at;
     $activeFieldStudy = ! $isInternship && $stageDep && $stageDep->supervisor_id && ! $stageDep->completed_at;
-    $hoursMet         = $fieldStudyPercent >= 100;
+       $hoursMet         = \App\Models\Student::reached($student->field_study_hours, $fieldStudyTarget);
 
     $fsInitial  = $definitions->filter($isInitialPhase)->values();
     $fsOngoing  = $definitions->where('phase', 'ongoing')->values();
@@ -326,9 +326,9 @@
         {{-- RIGHT --}}
         <div class="lg:col-span-2 flex flex-col gap-6">
 
-            {{-- ── Hours Progress (current stage only) ── --}}
+                       {{-- ── Hours Progress (current stage only) ── --}}
             @php
-                $hours   = $isInternship ? ($student->internship_hours ?? 0) : ($student->field_study_hours ?? 0);
+                $hours   = (float) ($isInternship ? $student->internship_hours : $student->field_study_hours);
                 $target  = $isInternship ? $internshipTarget : $fieldStudyTarget;
                 $percent = $isInternship ? $internshipPercent : $fieldStudyPercent;
             @endphp
@@ -341,7 +341,7 @@
                         <p class="text-xs text-slate-400 mt-0.5">Target: {{ $target }} hours</p>
                     </div>
                     <div class="text-right">
-                        <p class="text-lg font-extrabold text-slate-800">{{ $hours }}</p>
+                        <p class="text-lg font-extrabold text-slate-800">{{ \App\Models\Student::hm($hours) }}</p>
                         <p class="text-xs text-slate-400">of {{ $target }} hrs</p>
                     </div>
                 </div>
@@ -354,7 +354,7 @@
                     @if ($percent >= 100)
                         <span class="text-[11px] font-bold text-emerald-600">Complete</span>
                     @else
-                        <span class="text-[11px] text-slate-400">{{ $target - $hours }} hrs remaining</span>
+                        <span class="text-[11px] text-slate-400">{{ \App\Models\Student::hm(max(0, $target - $hours)) }} remaining</span>
                     @endif
                 </div>
             </div>
@@ -500,7 +500,7 @@
                                 [
                                     'ok'    => $hoursMet,
                                     'label' => 'Field Study hours',
-                                    'note'  => ($student->field_study_hours ?? 0) . ' of ' . $fieldStudyTarget . ' hrs',
+                                    'note'  => \App\Models\Student::hm($student->field_study_hours) . ' of ' . $fieldStudyTarget . ' hrs',
                                 ],
                                 [
                                     'ok'    => $requirementsMet,
@@ -626,9 +626,9 @@
                                 ],
                                 [
                                     // Informational only
-                                    'ok'    => $internshipPercent >= 100,
+                                    'ok'    => \App\Models\Student::reached($student->internship_hours, $internshipTarget),
                                     'label' => 'Internship hours',
-                                    'note'  => ($student->internship_hours ?? 0) . ' of ' . $internshipTarget . ' hrs',
+                                    'note'  => \App\Models\Student::hm($student->internship_hours) . ' of ' . $internshipTarget . ' hrs',
                                 ],
                             ];
                         @endphp

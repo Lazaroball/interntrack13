@@ -19,7 +19,7 @@ use Illuminate\Database\Eloquent\SoftDeletes;
  * @property string|null $moa_status
  * @property \Illuminate\Support\Carbon|null $moa_started_at
  * @property \Illuminate\Support\Carbon|null $moa_expires_at
- * @property array|null $moa_divisions
+ * @property string|null $moa_division
  * @property int|null $available_slots
  * @property string|null $latitude
  * @property string|null $longitude
@@ -47,7 +47,7 @@ class PartnerSchool extends Model
         'moa_status',
         'moa_started_at',
         'moa_expires_at',
-        'moa_divisions',
+        'moa_division',
         'available_slots',
         'latitude',
         'longitude',
@@ -62,7 +62,6 @@ class PartnerSchool extends Model
         'longitude'       => 'decimal:8',
         'moa_started_at'  => 'date',
         'moa_expires_at'  => 'date',
-        'moa_divisions'   => 'array',
     ];
 
     /**

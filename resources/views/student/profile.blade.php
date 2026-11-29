@@ -123,11 +123,11 @@
         <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 p-6">
             <div>
                 <p class="text-xs font-semibold text-slate-500 mb-1">Field Study Hours</p>
-                <p class="text-lg font-extrabold text-slate-800">{{ $student->field_study_hours ?? 0 }} hrs</p>
+               <p class="text-lg font-extrabold text-slate-800">{{ \App\Models\Student::hm($student->field_study_hours) }}</p>
             </div>
             <div>
                 <p class="text-xs font-semibold text-slate-500 mb-1">Internship Hours</p>
-                <p class="text-lg font-extrabold text-slate-800">{{ $student->internship_hours ?? 0 }} hrs</p>
+               <p class="text-lg font-extrabold text-slate-800">{{ \App\Models\Student::hm($student->internship_hours) }}</p>
             </div>
             <div>
                 <p class="text-xs font-semibold text-slate-500 mb-1">Eligibility</p>
