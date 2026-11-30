@@ -156,21 +156,14 @@ class StudentActivityController extends Controller
             return 'This activity is not scheduled for that week and day.';
         }
 
-        $today = Carbon::today();
+      $late = ActivitySubmission::where([
+    'activity_id' => $a->id, 'student_id' => $student->id,
+    'week_number' => $week, 'day_of_week' => $day,
+])->where('status', ActivitySubmission::STATUS_REJECTED)->exists();
 
-        if ($a->is_per_week) {
-            $start = $period->weekStart($week);
-
-            return (! $period->containsWeek($week) || $start === null || $start->gt($today))
-                ? 'That week is not open yet.'
-                : null;
-        }
-
-        $date = $period->slotDate($week, $day);
-
-        return (! $date || ! $period->containsDate($date) || $date->gt($today))
-            ? 'That week or day is not open yet.'
-            : null;
+return $a->is_per_week
+    ? $period->weekSubmissionReason($week, $late)
+    : $period->daySubmissionReason($period->slotDate($week, $day), $late);
     }
 
     public function store(Request $request)

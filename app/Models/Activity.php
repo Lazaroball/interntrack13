@@ -214,7 +214,7 @@ class Activity extends Model
      * Scheduled slots come first; scores or files that no longer match the schedule are
      * added too, so nothing disappears.
      */
-    public static function buildWeeks(StagePeriod $period, Collection $activities, Collection $scores, Collection $submissions): array
+       public static function buildWeeks(StagePeriod $period, Collection $activities, Collection $scores, Collection $submissions): array
     {
         $today  = Carbon::today();
         $any    = RequirementSchedule::ANY_DAY;
@@ -226,7 +226,7 @@ class Activity extends Model
         $scoreIdx = $scores->keyBy(fn ($s) => $key($s->activity_id, $s->week_number, $s->day_of_week));
         $subIdx   = $submissions->keyBy(fn ($s) => $key($s->activity_id, $s->week_number, $s->day_of_week));
 
-        $add = function (Activity $a, int $week, string $day, ?Carbon $date) use (&$weeks, &$placed, $key, $scoreIdx, $subIdx, $period, $today) {
+        $add = function (Activity $a, int $week, string $day, ?Carbon $date) use (&$weeks, &$placed, $key, $scoreIdx, $subIdx, $period, $today, $any) {
             $k = $key($a->id, $week, $day);
 
             if (isset($placed[$k])) {
@@ -244,14 +244,23 @@ class Activity extends Model
                 'rows'   => [],
             ];
 
+            // A file the coordinator sent back may be resubmitted even after its day has passed.
+            $sub    = $subIdx->get($k);
+            $late   = $sub?->status === ActivitySubmission::STATUS_REJECTED;
+            $reason = $day === $any
+                ? $period->weekSubmissionReason($week, $late)
+                : $period->daySubmissionReason($date, $late);
+
             $weeks[$week]['rows'][] = [
-                'activity'   => $a,
-                'week'       => $week,
-                'day'        => $day,
-                'date'       => $date,
-                'opened'     => $date === null || $date->lte($today),
-                'score'      => $scoreIdx->get($k),
-                'submission' => $subIdx->get($k),
+                'activity'      => $a,
+                'week'          => $week,
+                'day'           => $day,
+                'date'          => $date,
+                'opened'        => $date === null || $date->lte($today),   // coordinator grading
+                'can_submit'    => $reason === null,                       // student upload
+                'submit_reason' => $reason,
+                'score'         => $scoreIdx->get($k),
+                'submission'    => $sub,
             ];
         };
 

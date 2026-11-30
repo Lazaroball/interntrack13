@@ -183,7 +183,7 @@
                 <p class="mt-3 text-xs text-slate-400">
                     <span class="font-semibold text-blue-600">Waiting</span> means your file is waiting for the coordinator.
                     <span class="font-semibold text-emerald-600">Graded</span> means the coordinator gave you points, and the file is locked.
-                    Future weeks and days stay locked until their date. Past days stay open for late submissions until the end date.
+                    A day or week is open only while it is happening. Future days stay locked until their date, and past days are locked too unless your coordinator reopens them or sends your file back.
                 </p>
             </div>
 
@@ -206,7 +206,7 @@
                                     class="w-full flex items-center justify-between gap-3 px-6 py-4 bg-slate-50 hover:bg-slate-100 transition-colors text-left">
                                 <div>
                                     <p class="text-sm font-bold text-slate-800">Whole week</p>
-                                    <p class="text-xs text-slate-400">{{ $w['start']->format('M d') }} – {{ $w['end']->format('M d, Y') }} &middot; submit once, on any day</p>
+                                    <p class="text-xs text-slate-400">{{ $w['start']->format('M d') }} – {{ $w['end']->format('M d, Y') }} &middot; submit once, during this week</p>
                                 </div>
                                 <div class="flex items-center gap-3">
                                     @include('student.activities.partials.counter', ['c' => $c])

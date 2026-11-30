@@ -11,7 +11,8 @@
 </head>
 
 @php
-    $areas     = config('evaluation_form.areas');
+       $areas     = config('evaluation_form.areas');
+    $w         = config('grading.weights.internship', ['evaluators' => 0.6, 'activities' => 0.4]);
     $completed = (bool) $student->internship_completed_at;
     $final     = (bool) $evaluation?->isFinal();
     $supConf   = (bool) $evaluation?->isConfirmed();
@@ -168,8 +169,8 @@
                                 @foreach ($results as $result)
                                     <div class="flex justify-between gap-3"><span class="truncate">{{ $result->evaluator_name }}</span><span class="font-semibold">{{ number_format((float) $result->final_grade, 2) }}</span></div>
                                 @endforeach
-                                <div class="flex justify-between pt-1 border-t border-black/5"><span>Demo grade (average of {{ $results->count() + 1 }}) · 50%</span><span class="font-semibold">{{ number_format($shown['demo_average'], 2) }}</span></div>
-                                <div class="flex justify-between"><span>Activities · 50%</span><span class="font-semibold">{{ $shown['activities_grade'] !== null ? number_format($shown['activities_grade'], 2) : '—' }}</span></div>
+                                <div class="flex justify-between pt-1 border-t border-black/5"><span>Evaluation grade (average of {{ $results->count() + 1 }}) · {{ (int) round($w['evaluators'] * 100) }}%</span><span class="font-semibold">{{ number_format($shown['demo_average'], 2) }}</span></div>
+                                <div class="flex justify-between"><span><span>Activities · {{ (int) round($w['activities'] * 100) }}%</span></span><span class="font-semibold">{{ $shown['activities_grade'] !== null ? number_format($shown['activities_grade'], 2) : '—' }}</span></div>
                             </div>
                             @if ($final)<p class="text-[11px] text-slate-500 pt-2">Confirmed by the coordinator on {{ $evaluation->coordinator_confirmed_at->format('M d, Y · h:i A') }}</p>@endif
                         </div>
@@ -223,7 +224,7 @@
                     $passPending = $student->is_internship_pass_pending;
                 @endphp
                 <div class="bg-white rounded-2xl border border-slate-100 shadow-sm p-6 space-y-4">
-                    <h3 class="text-xs font-bold uppercase tracking-widest text-blue-500">Pass Student</h3>
+                    <h3 class="text-xs font-bold uppercase tracking-widest text-blue-500">Completion</h3>
 
                     @if ($completed)
                         <div class="p-4 rounded-xl bg-emerald-50 border border-emerald-200">
@@ -242,20 +243,14 @@
                             </p>
                         </div>
                     @else
-                        <form method="POST" action="{{ route('coordinator.students.pass-internship', $student) }}"
-                              onsubmit="return confirm('Pass this student and send the completion request to the supervisor? The Internship is completed when the supervisor passes the student.');">
-                            @csrf @method('PATCH')
-                            <button type="submit" @disabled(! $canPass)
-                                    class="w-full px-5 py-2.5 rounded-xl text-sm font-semibold {{ $canPass ? 'bg-emerald-600 hover:bg-emerald-700 text-white' : 'bg-slate-200 text-slate-400 cursor-not-allowed' }}">Pass Student</button>
-                        </form>
-                        @if ($canPass)
-                            <p class="text-xs text-slate-500">This sends the completion request to the supervisor.</p>
-                        @else
+                                               @if ($blocker)
                             <p class="text-xs font-semibold text-amber-700">{{ $blocker }}</p>
+                        @else
+                            <p class="text-xs text-slate-500">Ready. Open the student profile to send the completion request to the supervisor.</p>
                         @endif
                     @endif
 
-                    <a href="{{ route('coordinator.students.show', $student) }}" class="w-full inline-flex items-center justify-center px-4 py-2.5 rounded-xl text-sm font-semibold text-slate-500 border border-slate-200 hover:bg-slate-50">Student Profile</a>
+                    <a href="{{ route('coordinator.students.show', $student) }}" class="w-full inline-flex items-center justify-center px-4 py-2.5 rounded-xl text-sm font-semibold text-slate-500 border border-slate-200 hover:bg-slate-50">View Student Profile</a>
                 </div>
             </div>
         </div>

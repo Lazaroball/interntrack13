@@ -40,7 +40,7 @@
             <p class="text-sm text-slate-400 mt-1">Track your Internship requirements, deployment, attendance and final decision.</p>
         </div>
 
-        @include('student.partials.stage-tabs', ['section' => 'overview', 'activeStage' => 'Internship'])
+       
     </div>
 
     @if (session('success'))
@@ -115,6 +115,13 @@
                         <div class="flex items-center justify-between">
                             <span class="font-semibold text-slate-500">Partner School</span>
                             <span class="font-semibold text-slate-800">{{ $deploymentInfo['partner_school'] ?? '—' }}</span>
+                        </div>
+                                                <div class="flex items-center justify-between">
+                            <span class="font-semibold text-slate-500">Year Level</span>
+                            <span class="text-slate-700">
+                                @php $yr = (int) $student->year_level; @endphp
+                                {{ $yr === 3 ? 'Year 3 · Field Study' : ($yr === 4 ? 'Year 4 · Internship' : ($yr ? 'Year ' . $yr : '—')) }}
+                            </span>
                         </div>
                         <div class="flex items-center justify-between">
                             <span class="font-semibold text-slate-500">School Year</span>

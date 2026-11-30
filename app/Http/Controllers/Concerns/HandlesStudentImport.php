@@ -105,8 +105,8 @@ trait HandlesStudentImport
         $parts = [];
 
         if ($result['success'] > 0)  { $parts[] = "{$result['success']} new student account(s) created."; }
-        if ($result['moved'] > 0)    { $parts[] = "{$result['moved']} existing student(s) moved to Internship."; }
-        if ($result['restored'] > 0) { $parts[] = "{$result['restored']} finished Field Study account(s) reactivated for Internship."; }
+        if ($result['moved'] > 0)    { $parts[] = "{$result['moved']} existing student(s) moved to Internship. Their password was reset to the default and they must change it at the next login."; }
+        if ($result['restored'] > 0) { $parts[] = "{$result['restored']} finished Field Study account(s) reactivated for Internship. Their password was reset to the default and they must change it at the next login."; }
         if ($result['held'] > 0)     { $parts[] = "{$result['held']} still in Field Study (not moved)."; }
         if ($result['archived'] > 0) { $parts[] = "{$result['archived']} archived record(s) skipped."; }
 

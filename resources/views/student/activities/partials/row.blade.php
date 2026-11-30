@@ -6,8 +6,8 @@
     $sub = $row['submission'];
     $max = (float) $a->max_points;
 
-    $graded    = $sc !== null;
-    $canUpload = ! $readOnly && ! $graded && ! ($sub?->is_locked) && $row['opened'];
+        $graded    = $sc !== null;
+    $canUpload = ! $readOnly && ! $graded && ! ($sub?->is_locked) && $row['opened'] && ($row['can_submit'] ?? true);
 
     $meta = match (true) {
         $graded                                => ['Graded',        'bg-emerald-50 text-emerald-700 ring-emerald-200'],
@@ -95,7 +95,7 @@
     @endif
 
     {{-- Upload --}}
-    @if ($canUpload)
+      @if ($canUpload)
         <form method="POST" action="{{ route('student.activities.store') }}" enctype="multipart/form-data"
               class="mt-4 flex flex-wrap items-center gap-3">
             @csrf
@@ -109,8 +109,12 @@
             </button>
         </form>
         <p class="mt-1 text-[11px] text-slate-400">JPG, PNG, Word or Excel. Up to 5 MB.</p>
-    @elseif (! $sub && ! $readOnly && ! $row['opened'])
-        <p class="mt-3 text-xs text-slate-400 italic">Opens {{ $row['date']?->format('D, M d') }}.</p>
+    @elseif (! $graded && ! $readOnly && ! ($sub?->is_locked))
+        {{-- Locked by date: past day/week (not reopened) or not open yet --}}
+        <p class="mt-3 text-xs font-semibold text-amber-600">
+            {{ $row['submit_reason'] ?? 'Opens ' . $row['date']?->format('D, M d') . '.' }}
+            @if (! $sub) No file was submitted. @endif
+        </p>
     @elseif (! $sub && $readOnly)
         <p class="mt-3 text-xs text-slate-400 italic">No file was submitted.</p>
     @endif

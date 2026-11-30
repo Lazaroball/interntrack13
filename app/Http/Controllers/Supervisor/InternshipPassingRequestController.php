@@ -118,6 +118,6 @@ class InternshipPassingRequestController extends Controller
             return back()->with('error', $e->getMessage());
         }
 
-        return back()->with('success', "{$student->full_name} passed. The Internship is complete and the student is now VALID.");
+        return back()->with('success', "{$student->full_name} passed. The Internship is complete and the student is now completed.");
     }
 }

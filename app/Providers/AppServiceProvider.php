@@ -5,7 +5,6 @@ namespace App\Providers;
 use App\Models\DailyLog;
 use App\Models\Deployment;
 use App\Models\Evaluation;
-use App\Models\FieldStudyRequest;
 use App\Models\Requirement;
 use App\Models\Scopes\ArchivedStudentScope;
 use App\Models\Scopes\HideArchivedStudentRows;
@@ -37,7 +36,6 @@ class AppServiceProvider extends ServiceProvider
             Evaluation::class,
             Requirement::class,
             DailyLog::class,
-            FieldStudyRequest::class,
             \App\Models\ObservationSchedule::class,
             \App\Models\LessonPlan::class,
         ];

@@ -26,7 +26,7 @@ class RequirementController extends Controller
     /** Weeks listed per level. Shared with the coordinator's week picker. */
     private const MAX_WEEKS = RequirementSchedule::MAX_WEEKS;
 
-    private const INTERNSHIP_LOCKED_MESSAGE = 'Internship unlocks after the coordinator clears your Field Study.';
+    private const INTERNSHIP_LOCKED_MESSAGE = 'Internship is not open for your account. Ask your coordinator.';
 
     /*
     |--------------------------------------------------------------------------
@@ -92,6 +92,17 @@ class RequirementController extends Controller
     private function schoolYearFor(?Deployment $deployment): string
     {
         return $deployment?->school_year ?: StagePeriod::currentSchoolYear();
+    }
+
+    /** Was this slot's file sent back by the coordinator? Then a late resubmit is allowed. */
+    private function wasSentBack(Student $student, RequirementDefinition $definition, int $week, string $day): bool
+    {
+        return Requirement::where([
+            'student_id'                => $student->id,
+            'requirement_definition_id' => $definition->id,
+            'week_number'               => $week,
+            'day_of_week'               => $day,
+        ])->where('status', Requirement::STATUS_REJECTED)->exists();
     }
 
     private function resolveMode(Student $student, string $stage, ?Deployment $deployment): string
@@ -185,6 +196,9 @@ class RequirementController extends Controller
      * Weeks -> whole-week requirements + days -> requirements for the view.
      * Only days inside the period appear, and only when something is scheduled for them.
      * per_week requirements sit in 'whole' (stored with day "any").
+     *
+     * `submittable` = a student may upload right now (today's day / this week, or reopened).
+     * Rejected files are handled per row in the view, so they can still be resubmitted.
      */
     private function buildWeeks(StagePeriod $period, $definitions, $submissions): array
     {
@@ -219,6 +233,7 @@ class RequirementController extends Controller
                     'label'       => ucfirst($day),
                     'date'        => $date,
                     'unlocked'    => $date->lte($today),
+                    'submittable' => $period->daySubmissionReason($date) === null,
                     'definitions' => $dayDefinitions,
                     'counts'      => $this->counts($dayDefinitions, $submissions, $n, $day),
                 ];
@@ -234,6 +249,7 @@ class RequirementController extends Controller
                 if ($wholeDefinitions->isNotEmpty()) {
                     $whole = [
                         'definitions' => $wholeDefinitions,
+                        'submittable' => $period->weekSubmissionReason($n) === null,
                         'counts'      => $this->counts($wholeDefinitions, $submissions, $n, $any),
                     ];
                 }
@@ -287,19 +303,19 @@ class RequirementController extends Controller
                 : 'Your Field Study is already completed.';
         }
 
-       if ($phase === 'terminal') {
-    $deployment = $this->stageDeployment($student, $stage);
+        if ($phase === 'terminal') {
+            $deployment = $this->stageDeployment($student, $stage);
 
-    if (! $this->isAcceptedFor($student, $stage) || ! $this->isDeployed($deployment)) {
-        return 'You can submit terminal requirements after your deployment is approved.';
-    }
+            if (! $this->isAcceptedFor($student, $stage) || ! $this->isDeployed($deployment)) {
+                return 'You can submit terminal requirements after your deployment is approved.';
+            }
 
-    return $definition->terminalBlockReason();
-}
+            return $definition->terminalBlockReason();
+        }
 
-if ($phase !== 'ongoing') {
-    return null;
-}
+        if ($phase !== 'ongoing') {
+            return null;
+        }
 
         // ── Ongoing rules ──
         $deployment = $this->stageDeployment($student, $stage);
@@ -331,13 +347,10 @@ if ($phase !== 'ongoing') {
                 return 'This requirement is not scheduled for that week.';
             }
 
-            $weekStart = $period->weekStart($week);
-
-            if (! $period->containsWeek($week) || $weekStart === null || $weekStart->gt(Carbon::today())) {
-                return 'That week is not open yet.';
-            }
-
-            return null;
+            return $period->weekSubmissionReason(
+                $week,
+                $this->wasSentBack($student, $definition, $week, $day)
+            );
         }
 
         // ── Per-day requirement ──
@@ -349,13 +362,10 @@ if ($phase !== 'ongoing') {
             return 'This requirement is not scheduled for that week and day.';
         }
 
-        $date = $period->slotDate($week, $day);
-
-        if (! $date || ! $period->containsDate($date) || $date->gt(Carbon::today())) {
-            return 'That week or day is not open yet.';
-        }
-
-        return null;
+        return $period->daySubmissionReason(
+            $period->slotDate($week, $day),
+            $this->wasSentBack($student, $definition, $week, $day)
+        );
     }
 
     /*
@@ -402,30 +412,32 @@ if ($phase !== 'ongoing') {
 
         // ── Definitions ──
         $definitions = collect();
-// Initial requirements stay visible after acceptance. A requirement added later
-// (e.g. to a deployed student) must still be submittable.
-$initialDefinitions = collect();
 
-if (in_array($mode, ['select_school', 'awaiting_deployment', 'ongoing'], true)) {
-    $initialDefinitions = RequirementDefinition::active()
-        ->forStage($stage)
-        ->initial()
-        ->appliesTo($student->id)
-        ->orderByDesc('is_required')
-        ->orderBy('name')
-        ->get();
-}
+        // Initial requirements stay visible after acceptance. A requirement added later
+        // (e.g. to a deployed student) must still be submittable.
+        $initialDefinitions = collect();
+
+        if (in_array($mode, ['select_school', 'awaiting_deployment', 'ongoing'], true)) {
+            $initialDefinitions = RequirementDefinition::active()
+                ->forStage($stage)
+                ->initial()
+                ->appliesTo($student->id)
+                ->orderByDesc('is_required')
+                ->orderBy('name')
+                ->get();
+        }
+
         $terminalDefinitions = collect();
 
-if ($mode === 'ongoing') {
-    $terminalDefinitions = RequirementDefinition::active()
-        ->forStage($stage)
-        ->terminal()
-        ->appliesTo($student->id)
-        ->orderByDesc('is_required')
-        ->orderBy('name')
-        ->get();
-}
+        if ($mode === 'ongoing') {
+            $terminalDefinitions = RequirementDefinition::active()
+                ->forStage($stage)
+                ->terminal()
+                ->appliesTo($student->id)
+                ->orderByDesc('is_required')
+                ->orderBy('name')
+                ->get();
+        }
 
         if ($mode === 'initial') {
             $definitions = RequirementDefinition::active()
@@ -467,22 +479,22 @@ if ($mode === 'ongoing') {
         }
 
         return view('student.field-study.requirements.index', [
-            'student'            => $student,
-            'stage'              => $stage,
-            'mode'               => $mode,
-            'deployment'         => $deployment,
-            'level'              => $level,
-            'levels'             => $levels,
-            'period'             => $period,
-            'periodMessage'      => $period->submissionBlockReason(),
-            'periodClosed'       => $period->state() === 'closed',
-            'definitions'        => $definitions,
-            'initialDefinitions' => $initialDefinitions,
-            'submissions'        => $submissions,
-            'ongoingSubmissions' => $ongoingSubmissions,
-            'weeks'              => $weeks,
-            'openWeek'           => (int) $request->query('week', 0),
-            'stageClosed'        => $this->stageClosed($student, $stage),
+            'student'             => $student,
+            'stage'               => $stage,
+            'mode'                => $mode,
+            'deployment'          => $deployment,
+            'level'               => $level,
+            'levels'              => $levels,
+            'period'              => $period,
+            'periodMessage'       => $period->submissionBlockReason(),
+            'periodClosed'        => $period->state() === 'closed',
+            'definitions'         => $definitions,
+            'initialDefinitions'  => $initialDefinitions,
+            'submissions'         => $submissions,
+            'ongoingSubmissions'  => $ongoingSubmissions,
+            'weeks'               => $weeks,
+            'openWeek'            => (int) $request->query('week', 0),
+            'stageClosed'         => $this->stageClosed($student, $stage),
             'terminalDefinitions' => $terminalDefinitions,
         ]);
     }

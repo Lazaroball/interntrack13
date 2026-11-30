@@ -12,7 +12,6 @@ use App\Notifications\StudentNotice;
 use Illuminate\Support\ServiceProvider;
 use App\Models\ActivityScore;
 use App\Models\ActivitySubmission;
-use App\Models\FieldStudyRequest;
 use App\Models\FieldStudySchoolGrade;
 
 class StudentNoticeServiceProvider extends ServiceProvider
@@ -268,12 +267,6 @@ class StudentNoticeServiceProvider extends ServiceProvider
             }
         });
 
-        FieldStudyRequest::updated(function (FieldStudyRequest $request) {
-            if ($request->wasChanged('status') && $request->status === 'rejected') {
-                $request->loadMissing('student');
-
-                $this->say($request->student, 'fsrequest.rejected', [], route('student.field-study'));
-            }
-        });
+      
     }
 }

@@ -196,6 +196,63 @@ class StagePeriod extends Model
 
     /*
     |--------------------------------------------------------------------------
+    | Slot rules: a day (or a whole week) is open only while it is happening.
+    | Past slots stay locked unless the coordinator reopened the period, or
+    | the file was sent back ($allowLate = true).
+    |--------------------------------------------------------------------------
+    */
+
+    /** Null when a student may submit for this day. */
+    public function daySubmissionReason(?Carbon $date, bool $allowLate = false): ?string
+    {
+        if (! $date || ! $this->containsDate($date)) {
+            return 'That week or day is not open yet.';
+        }
+
+        $today = Carbon::today();
+
+        if ($date->gt($today)) {
+            return 'That day is not open yet.';
+        }
+
+        if ($date->lt($today) && ! $allowLate && ! $this->isReopened()) {
+            return 'That day has passed, so it is locked. Ask your coordinator to reopen it.';
+        }
+
+        return null;
+    }
+
+    /** Same for a whole-week slot: open only during that week. */
+    public function weekSubmissionReason(int $week, bool $allowLate = false): ?string
+    {
+        $start = $this->weekStart($week);
+        $end   = $this->endDate();
+
+        if (! $start || ! $end || ! $this->containsWeek($week)) {
+            return 'That week is not open yet.';
+        }
+
+        $today = Carbon::today();
+
+        if ($start->gt($today)) {
+            return 'That week is not open yet.';
+        }
+
+        $last = $start->copy()->addDays(6);
+
+        if ($last->gt($end)) {
+            $last = $end->copy()->startOfDay();
+        }
+
+        if ($last->lt($today) && ! $allowLate && ! $this->isReopened()) {
+            return 'That week has passed, so it is locked. Ask your coordinator to reopen it.';
+        }
+
+        return null;
+    }
+
+    /*
+    |--------------------------------------------------------------------------
     | Calendar math: Week 1 starts ON the stage start date, every week is 7 days.
     |--------------------------------------------------------------------------
     */

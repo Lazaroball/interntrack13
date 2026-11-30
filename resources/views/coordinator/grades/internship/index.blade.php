@@ -116,7 +116,7 @@
                                 </td>
                                 <td class="px-4 py-4 whitespace-nowrap">
                                     @if ($completed)
-                                        <span class="inline-flex px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-700 text-[11px] font-bold">Completed · Valid</span>
+                                        <span class="inline-flex px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-700 text-[11px] font-bold">Completed </span>
                                     @elseif (! $confirmed)
                                         <span class="inline-flex px-2.5 py-1 rounded-full bg-amber-50 text-amber-700 text-[11px] font-semibold">
                                             {{ $evaluation ? 'Draft · not confirmed' : 'No evaluation yet' }}
@@ -124,7 +124,7 @@
                                          @elseif ($student->is_internship_pass_pending)
                                         <span class="inline-flex px-2.5 py-1 rounded-full bg-amber-50 text-amber-700 text-[11px] font-bold">Waiting for supervisor</span>
                                     @elseif ($b['result'] === 'passed')
-                                        <span class="inline-flex px-2.5 py-1 rounded-fu ll bg-emerald-50 text-emerald-700 text-[11px] font-bold">Passed · ready</span>
+                                        <span class="inline-flex px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-700 text-[11px] font-bold">Passed · ready</span>
                                     @else
                                         <span class="inline-flex px-2.5 py-1 rounded-full bg-rose-50 text-rose-700 text-[11px] font-bold">Failed</span>
                                     @endif

@@ -17,7 +17,7 @@ use App\Http\Controllers\Coordinator\StudentImportController;
 use App\Http\Controllers\StudentDeploymentController;
 use App\Http\Controllers\Coordinator\RequirementDefinitionController;
 use App\Http\Controllers\Coordinator\RequirementReviewController;
-use App\Http\Controllers\Coordinator\CoordinatorFieldStudyRequestController;
+
 use App\Http\Controllers\Coordinator\StudentHeadController as CoordinatorStudentHeadController;
 use App\Http\Controllers\Coordinator\GradeController as CoordinatorGradeController;
 use App\Http\Controllers\Coordinator\ExpiredAttendanceController;
@@ -55,7 +55,6 @@ use App\Http\Controllers\Student\StudentProfileController;
 use App\Http\Controllers\Student\FieldStudyController;
 use App\Http\Controllers\Student\InternshipController;
 use App\Http\Controllers\Student\RequirementController;
-use App\Http\Controllers\Student\StudentFieldStudyRequestController;
 use App\Http\Controllers\Student\DailyLogController;
 use App\Http\Controllers\Student\StudentHeadController;
 use App\Http\Controllers\Student\StudentActivityController;
@@ -305,15 +304,6 @@ Route::middleware(['auth', 'role:coordinator'])
 
                 Route::post('/{student}/requirements', [RequirementReviewController::class, 'storeExtraRequirement'])->name('store-requirement');
                 Route::post('/{student}/ongoing-requirements', [RequirementReviewController::class, 'storeOngoingRequirement'])->name('store-ongoing-requirement');
-            });
-
-        // ── Field Study Completion Requests (the coordinator decides alone) ──
-        Route::prefix('field-study-requests')
-            ->name('field-study-requests.')
-            ->group(function () {
-                Route::get('/', [CoordinatorFieldStudyRequestController::class, 'index'])->name('index');
-                Route::patch('/{fieldStudyRequest}/approve', [CoordinatorFieldStudyRequestController::class, 'approve'])->name('approve');
-                Route::patch('/{fieldStudyRequest}/reject', [CoordinatorFieldStudyRequestController::class, 'reject'])->name('reject');
             });
 
         // ── Reports (Cooperating Teacher and head reports) ──
@@ -600,8 +590,6 @@ Route::middleware(['auth', 'role:student', 'student.profile'])->group(function (
     Route::get('/student/field-study/requirements/{requirement}/file', [RequirementController::class, 'show'])
         ->name('student.field-study.requirements.file');
 
-    Route::post('/student/field-study/request-completion', [StudentFieldStudyRequestController::class, 'store'])
-        ->name('student.field-study.completion-request.store');
 
     // Internship Overview
     Route::get('/student/internship', [InternshipController::class, 'index'])

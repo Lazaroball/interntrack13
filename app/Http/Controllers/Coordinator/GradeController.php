@@ -42,7 +42,7 @@ class GradeController extends Controller
      *
      * View: coordinator.grades.field-study
      */
-    public function fieldStudy(Request $request)
+       public function fieldStudy(Request $request)
     {
         $search  = trim((string) $request->query('search', ''));
         $block   = $request->query('block');
@@ -78,42 +78,11 @@ class GradeController extends Controller
             $s->id => [1 => $s->fieldStudyBreakdown(1), 2 => $s->fieldStudyBreakdown(2)],
         ]);
 
-        // Total Grade = (FS1 final + FS2 final) / 2. Only when BOTH levels have a final grade.
-        $totals = $breakdowns->map(function (array $b) use ($passing) {
-            $f1 = $b[1]['final_grade'] ?? null;
-            $f2 = $b[2]['final_grade'] ?? null;
-
-            if ($f1 === null || $f2 === null) {
-                return ['grade' => null, 'result' => null];
-            }
-
-            $total = round(($f1 + $f2) / 2, 2);
-
-            return ['grade' => $total, 'result' => $total >= $passing ? 'passed' : 'failed'];
-        });
-
-        // Which students have an approved, still-open Field Study deployment (one query).
-        $deployed = Deployment::where('program', 'Field Study')
-            ->whereNotNull('supervisor_id')
-            ->whereNull('completed_at')
-            ->whereIn('student_id', $students->pluck('id'))
-            ->pluck('student_id')
-            ->flip();
-
-        // Pass Student button state. One button completes the whole Field Study,
-        // so it never depends on whether Field Study 1 was marked done.
-        // The Student model decides (single source of truth).
-        $pass = $students->getCollection()->mapWithKeys(function (Student $s) use ($deployed) {
-            if ($s->field_study_completed_at !== null) {
-                return [$s->id => ['done' => true, 'blocker' => null]];
-            }
-
-            $blocker = $deployed->has($s->id)
-                ? $s->fieldStudyPassBlocker(2)
-                : 'No approved Field Study deployment.';
-
-            return [$s->id => ['done' => false, 'blocker' => $blocker]];
-        });
+        // Total Grade = (FS1 final + FS2 final) / 2. One rule, in the Student model.
+        $totals = $breakdowns->map(fn (array $b) => Student::fieldStudyTotalFrom(
+            $b[1]['final_grade'] ?? null,
+            $b[2]['final_grade'] ?? null
+        ));
 
         $programs = Student::whereNotNull('program')
             ->where('program', '!=', '')
@@ -131,7 +100,6 @@ class GradeController extends Controller
             'students'   => $students,
             'breakdowns' => $breakdowns,
             'totals'     => $totals,
-            'pass'       => $pass,
             'programs'   => $programs,
             'blocks'     => $blocks,
             'search'     => $search,

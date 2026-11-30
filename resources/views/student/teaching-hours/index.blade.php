@@ -83,7 +83,7 @@
 
 <main class="max-w-screen-xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-6">
 
-    @include('student.partials.stage-tabs', ['section' => 'hours', 'activeStage' => $stage])
+   
 
     <div class="bg-white rounded-2xl border border-slate-100 shadow-sm shadow-blue-50 px-6 py-6 flex flex-wrap items-center justify-between gap-3">
         <div>

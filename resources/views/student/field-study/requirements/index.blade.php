@@ -90,6 +90,23 @@
             {{ session('success') }}
         </div>
     @endif
+        {{-- Field Study 1 / 2 tabs --}}
+    @if ($isFS && $mode === 'ongoing')
+        <div class="flex flex-wrap items-center gap-2">
+            @foreach ($levels as $n => $l)
+                @if ($l['open'])
+                    <a href="{{ route('student.field-study.requirements', ['level' => $n]) }}"
+                       class="px-4 py-2 rounded-xl text-sm font-semibold transition-colors
+                              {{ $level === $n ? 'bg-blue-600 text-white shadow-sm' : 'border-2 border-slate-200 bg-white text-slate-600 hover:bg-slate-100' }}">
+                        {{ $l['label'] }}
+                    </a>
+                @else
+                    <span class="px-4 py-2 rounded-xl text-sm font-semibold border-2 border-slate-100 bg-slate-50 text-slate-300 cursor-not-allowed"
+                          title="{{ $l['message'] }}">{{ $l['label'] }}</span>
+                @endif
+            @endforeach
+        </div>
+    @endif
 
     @if (session('error'))
         <div class="flex items-center gap-2.5 px-4 py-3 rounded-xl bg-red-50 border border-red-200 text-red-600 text-sm font-semibold">
@@ -277,10 +294,10 @@
                     @endif
                 </div>
                 <p class="mt-3 text-xs text-slate-400">
-                    <span class="font-semibold text-blue-600">Submitted</span> means your file is waiting for the coordinator.
-                    <span class="font-semibold text-emerald-600">Completed</span> means the coordinator approved it.
-                    Future weeks and days stay locked until their date. Past days and weeks stay open for late submissions until the end date.
-                </p>
+    <span class="font-semibold text-blue-600">Submitted</span> means your file is waiting for the coordinator.
+    <span class="font-semibold text-emerald-600">Completed</span> means the coordinator approved it.
+    A day or week is open only while it is happening. Future days stay locked until their date, and past days are locked too unless your coordinator reopens them or sends your file back.
+</p>
             </div>
 
             {{-- Weeks (only unlocked weeks are rendered) --}}
@@ -307,15 +324,18 @@
                             </button>
 
                             <div x-show="open" x-cloak class="divide-y divide-slate-50 border-t border-slate-100">
-                                @foreach ($wh['definitions'] as $definition)
-                                    @include('student.field-study.requirements.partials.row', $rowShared + [
-                                        'definition' => $definition,
-                                        'submission' => $ongoingSubmissions->get("{$definition->id}|{$w['number']}|{$anyDay}"),
-                                        'week'       => $w['number'],
-                                        'day'        => $anyDay,
-                                        'readOnly'   => $readOnly,
-                                    ])
-                                @endforeach
+                               @foreach ($wh['definitions'] as $definition)
+    @php
+        $wholeSub = $ongoingSubmissions->get("{$definition->id}|{$w['number']}|{$anyDay}");
+    @endphp
+    @include('student.field-study.requirements.partials.row', $rowShared + [
+        'definition' => $definition,
+        'submission' => $wholeSub,
+        'week'       => $w['number'],
+        'day'        => $anyDay,
+        'readOnly'   => $readOnly || (! $wh['submittable'] && optional($wholeSub)->status !== 'rejected'),
+    ])
+@endforeach
                             </div>
                         </div>
                     @endif
@@ -347,15 +367,18 @@
                                 </button>
 
                                 <div x-show="open" x-cloak class="divide-y divide-slate-50 border-t border-slate-100">
-                                    @foreach ($d['definitions'] as $definition)
-                                        @include('student.field-study.requirements.partials.row', $rowShared + [
-                                            'definition' => $definition,
-                                            'submission' => $ongoingSubmissions->get("{$definition->id}|{$w['number']}|{$d['key']}"),
-                                            'week'       => $w['number'],
-                                            'day'        => $d['key'],
-                                            'readOnly'   => $readOnly,
-                                        ])
-                                    @endforeach
+                                   @foreach ($d['definitions'] as $definition)
+    @php
+        $daySub = $ongoingSubmissions->get("{$definition->id}|{$w['number']}|{$d['key']}");
+    @endphp
+    @include('student.field-study.requirements.partials.row', $rowShared + [
+        'definition' => $definition,
+        'submission' => $daySub,
+        'week'       => $w['number'],
+        'day'        => $d['key'],
+        'readOnly'   => $readOnly || (! $d['submittable'] && optional($daySub)->status !== 'rejected'),
+    ])
+@endforeach
                                 </div>
                             @endif
                         </div>

@@ -40,7 +40,7 @@
 
     {{-- Statistics cards --}}
     <section aria-label="Statistics overview">
-        <div class="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-4">
+        <div class="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-4 gap-4">
 
             @php
                 $cards = [
@@ -51,8 +51,6 @@
                     ['key' => 'total_coordinators',    'label' => 'Coordinators',       'bg' => 'bg-indigo-50',  'stroke' => '#6366f1',
                      'icon' => '<rect x="2" y="7" width="20" height="14" rx="2" ry="2"/><path d="M16 21V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16"/>'],
 
-                    ['key' => 'pending_requests',      'label' => 'Pending Requests',   'bg' => 'bg-amber-50',   'stroke' => '#d97706',
-                     'icon' => '<path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/>'],
                     ['key' => 'completed_internships', 'label' => 'Completed',          'bg' => 'bg-blue-50',    'stroke' => '#2563eb',
                      'icon' => '<path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/>'],
                 ];
@@ -137,22 +135,7 @@
                     </div>
                 </a>
 
-                <a href="#"
-                   class="flex items-center gap-3 px-4 py-3 rounded-xl bg-slate-50 border border-slate-200
-                          hover:bg-blue-50 hover:border-blue-200 hover:text-blue-700 text-slate-700
-                          transition-all duration-150 focus:outline-none focus:ring-2 focus:ring-blue-400 focus:ring-offset-1">
-                    <div class="w-8 h-8 rounded-lg bg-amber-50 flex items-center justify-center flex-shrink-0">
-                        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="#d97706"
-                             stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="w-4 h-4">
-                            <polyline points="9 11 12 14 22 4"/>
-                            <path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/>
-                        </svg>
-                    </div>
-                    <div class="leading-tight">
-                        <p class="text-sm font-semibold">Review Requests</p>
-                        <p class="text-[11px] text-slate-400">{{ $stats['pending_requests'] ?? 0 }} pending approval</p>
-                    </div>
-                </a>
+             
             </div>
         </div>
 

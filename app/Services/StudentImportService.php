@@ -141,24 +141,24 @@ class StudentImportService
         if ($archived) {
             // Finished Field Study (auto-archived) and now Year 4: bring the SAME account back for Internship.
             if ($archived->archive_reason === self::ARCHIVE_FS_DONE && $d['year'] === 4) {
-                if (! $dry) {
-                    DB::transaction(function () use ($archived, $d) {
-                        $this->applyInternship($archived, $d, [
-                            'archived_at' => null, 'archived_by' => null, 'archive_reason' => null,
-                            'archive_remarks' => null, 'archive_batch' => null, 'user_status_before_archive' => null,
-                        ]);
-                        $archived->user?->update(['status' => true]);
-                    });
+                [$password, $problem] = $this->internshipPassword($d, $archived->user);
+
+                if ($problem !== null) {
+                    return ['failed', $problem];
                 }
 
-                return ['restored', 'Finished Field Study. The account is reactivated for Internship.'];
+                if (! $dry) {
+                    $this->moveToInternship($archived, $d, $password, true);
+                }
+
+                return ['restored', 'Finished Field Study. The account is reactivated for Internship and the password is reset to the default.'];
             }
 
             return ['archived', 'This record is archived. Ask the admin to restore it.'];
         }
 
         // 2. Existing active student.
-        $existing = Student::where('student_number', $d['id'])->first();
+        $existing = Student::with('user')->where('student_number', $d['id'])->first();
 
         if ($existing) {
             if ($d['year'] !== 4 || $existing->is_internship_track || $existing->internship_completed_at !== null) {
@@ -170,11 +170,17 @@ class StudentImportService
                 return ['held', 'Still in Field Study, so not moved to Internship.'];
             }
 
-            if (! $dry) {
-                $this->applyInternship($existing, $d);
+            [$password, $problem] = $this->internshipPassword($d, $existing->user);
+
+            if ($problem !== null) {
+                return ['failed', $problem];
             }
 
-            return ['moved', 'Finished Field Study. Moved to Internship.'];
+            if (! $dry) {
+                $this->moveToInternship($existing, $d, $password);
+            }
+
+            return ['moved', 'Finished Field Study. Moved to Internship and the password is reset to the default.'];
         }
 
         // 3. New student.
@@ -240,8 +246,53 @@ class StudentImportService
         return ['success', null];
     }
 
+    /**
+     * The default password for a student who is being put on the Internship track.
+     * Checked BEFORE anything is written, so the preview reports the same failure.
+     *
+     * @return array{0:?string,1:?string} [password, problem]
+     */
+    private function internshipPassword(array $d, ?User $user): array
+    {
+        if ($user === null) {
+            return [null, 'This student has no login account, so the password cannot be reset.'];
+        }
+
+        $password = StudentCredentials::defaultPassword($d['last'], $d['id']);
+
+        if ($password === null) {
+            return [null, 'Cannot reset the password: Student Id needs at least 4 digits and the last name needs letters.'];
+        }
+
+        return [$password, null];
+    }
+
+    /**
+     * Put an existing student on the Internship track and reset the login to the
+     * default password (the student must change it at the next login).
+     * $restore = true also clears the archive columns and turns the login back on.
+     * One transaction, so a half-moved student never exists.
+     */
+    private function moveToInternship(Student $student, array $d, string $password, bool $restore = false): void
+    {
+        DB::transaction(function () use ($student, $d, $password, $restore) {
+            $this->applyInternship($student, $d, $restore ? [
+                'archived_at'                => null,
+                'archived_by'                => null,
+                'archive_reason'             => null,
+                'archive_remarks'            => null,
+                'archive_batch'              => null,
+                'user_status_before_archive' => null,
+            ] : []);
+
+            $student->user->update([
+                'password'             => Hash::make($password),
+                'must_change_password' => true,
+            ] + ($restore ? ['status' => true] : []));
+        });
+    }
+
     /** Put an existing student on the Internship track and ask them to fill their profile again. */
-       /** Put an existing student on the Internship track and ask them to fill their profile again. */
     private function applyInternship(Student $s, array $d, array $extra = []): void
     {
         $s->forceFill($extra + [

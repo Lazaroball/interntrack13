@@ -87,7 +87,7 @@
                             <th class="text-left px-4 py-3 text-[11px] font-bold uppercase tracking-widest text-slate-500">Field Study 1</th>
                             <th class="text-left px-4 py-3 text-[11px] font-bold uppercase tracking-widest text-slate-500">Field Study 2</th>
                             <th class="text-left px-4 py-3 text-[11px] font-bold uppercase tracking-widest text-slate-500 whitespace-nowrap">Total Grade</th>
-                            <th class="text-right px-6 py-3 text-[11px] font-bold uppercase tracking-widest text-slate-500">Completion</th>
+                           <th class="text-right px-6 py-3 text-[11px] font-bold uppercase tracking-widest text-slate-500">Profile</th>
                         </tr>
                     </thead>
                     <tbody class="divide-y divide-slate-50">
@@ -96,10 +96,7 @@
                                 $b1    = $breakdowns[$student->id][1] ?? null;
                                 $b2    = $breakdowns[$student->id][2] ?? null;
                                 $total = $totals[$student->id] ?? ['grade' => null, 'result' => null];
-                                $p     = $pass[$student->id] ?? ['done' => false, 'blocker' => null];
-                                $form  = $student->fieldStudySchoolGrade;
-                                $canPass = ! $p['done'] && $p['blocker'] === null;
-                                $confirmMsg = 'Pass ' . $student->full_name . ' for Field Study? Field Study will be marked as completed.';
+                                                               $form  = $student->fieldStudySchoolGrade;
                             @endphp
                             <tr class="hover:bg-blue-50/40 transition-colors duration-100">
                                 {{-- Student --}}
@@ -175,32 +172,16 @@
                                     @endif
                                 </td>
 
-                                {{-- Pass Student --}}
-                                <td class="px-6 py-4 text-right">
-                                    @if ($p['done'])
+                                                              {{-- View Student Profile --}}
+                                <td class="px-6 py-4 text-right whitespace-nowrap">
+                                    @if ($student->field_study_completed_at)
                                         <span class="inline-flex px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-700 text-[11px] font-bold whitespace-nowrap">Completed</span>
-                                        @if ($student->field_study_completed_at)
-                                            <p class="text-xs text-slate-500 mt-1">{{ $student->field_study_completed_at->format('M j, Y') }}</p>
-                                        @endif
-                                    @else
-                                        <form method="POST"
-                                              action="{{ route('coordinator.students.complete-field-study', $student) }}"
-                                              onsubmit="return confirm(@js($confirmMsg));">
-                                            @csrf
-                                            @method('PATCH')
-                                            <input type="hidden" name="from_grades" value="1">
-                                            <button type="submit" @disabled(! $canPass)
-                                                    class="inline-flex items-center justify-center px-3 py-1.5 rounded-lg text-xs font-bold whitespace-nowrap transition-all duration-150
-                                                           {{ $canPass
-                                                                ? 'bg-emerald-50 text-emerald-700 border border-emerald-200/60 hover:bg-emerald-600 hover:text-white hover:border-emerald-600'
-                                                                : 'bg-slate-100 text-slate-400 border border-slate-200 cursor-not-allowed' }}">
-                                                Pass Student
-                                            </button>
-                                        </form>
-                                        @if ($p['blocker'])
-                                            <p class="text-xs text-amber-700 mt-1 max-w-[220px] ml-auto whitespace-normal">{{ $p['blocker'] }}</p>
-                                        @endif
+                                        <p class="text-xs text-slate-500 mt-1 mb-1.5">{{ $student->field_study_completed_at->format('M j, Y') }}</p>
                                     @endif
+                                    <a href="{{ route('coordinator.students.show', $student) }}"
+                                       class="inline-flex items-center justify-center px-3 py-1.5 rounded-lg text-xs font-bold whitespace-nowrap bg-blue-50 text-blue-700 border border-blue-200/60 hover:bg-blue-600 hover:text-white hover:border-blue-600 transition-all duration-150">
+                                        View Student Profile
+                                    </a>
                                 </td>
                             </tr>
                         @endforeach
@@ -219,8 +200,8 @@
     </div>
 
     <p class="text-xs text-slate-500">
-        Pass Student is blocked until every required activity that is already due is checked, the final grade reaches {{ $passing }},
-        and (for Field Study 2) the school form is confirmed.
+               Passing is done on the student's profile. It needs every required activity that is already due checked, the school form confirmed,
+        and a Total Grade (average of Field Study 1 and 2) of {{ $passing }} or higher.
     </p>
 </main>
 

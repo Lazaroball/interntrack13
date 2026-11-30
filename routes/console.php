@@ -18,3 +18,8 @@ Schedule::command('attendance:auto-close')
     ->hourly()
     ->timezone('Asia/Manila')
     ->withoutOverlapping();
+
+    Schedule::command('students:archive-completed')
+    ->dailyAt('01:00')
+    ->timezone('Asia/Manila')
+    ->withoutOverlapping();

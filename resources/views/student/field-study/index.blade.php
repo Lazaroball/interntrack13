@@ -12,16 +12,8 @@
 </head>
 
 @php
-    $internshipUnlocked = $internshipUnlocked ?? (bool) $student->is_internship_unlocked;
 
-    $clearanceTones = [
-        'none'                => 'bg-slate-50 border-slate-200 text-slate-600',
-        'waiting_supervisor'  => 'bg-amber-50 border-amber-200 text-amber-700',
-        'waiting_coordinator' => 'bg-blue-50 border-blue-200 text-blue-700',
-        'cleared'             => 'bg-emerald-50 border-emerald-200 text-emerald-700',
-        'rejected'            => 'bg-red-50 border-red-200 text-red-600',
-    ];
-    $clearanceTone = $clearanceTones[$clearance['state']] ?? $clearanceTones['none'];
+
 @endphp
 
 <body class="min-h-screen bg-slate-50 text-slate-900 antialiased">
@@ -38,7 +30,7 @@
             <p class="text-sm text-slate-400 mt-1">Track your Field Study requirements, deployment, and progress.</p>
         </div>
 
-        @include('student.partials.stage-tabs', ['section' => 'overview', 'activeStage' => 'Field Study'])
+    
     </div>
 
     {{-- ── Session Messages ── --}}
@@ -55,7 +47,7 @@
     @endif
 
     {{-- Locked banner: hidden once Field Study is accepted, completed, or Internship is unlocked --}}
-    @if ($student->field_study_status !== 'accepted' && ! $student->has_completed_field_study && ! $internshipUnlocked)
+   @if ($student->field_study_status !== 'accepted' && ! $student->has_completed_field_study)
         <div class="flex items-start gap-3 px-4 py-3.5 rounded-xl bg-amber-50 border border-amber-200">
             <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="#d97706" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="w-5 h-5 flex-shrink-0 mt-0.5"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
             <div>
@@ -74,36 +66,14 @@
             <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="#059669" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" class="w-5 h-5 flex-shrink-0 mt-0.5"><polyline points="20 6 9 17 4 12"/></svg>
             <div>
                 <p class="text-sm font-bold text-emerald-700">Field Study completed</p>
-                <p class="text-xs text-emerald-600 mt-0.5">
+                               <p class="text-xs text-emerald-600 mt-0.5">
                     Completed on {{ $student->field_study_completed_at->format('F j, Y') }}.
-                    @if ($internshipUnlocked)
-                        <a href="{{ route('student.internship.requirements') }}" class="underline font-semibold">Go to Internship Requirements</a>
-                    @endif
                 </p>
             </div>
         </div>
     @endif
 
-    {{-- ── Clearance ── --}}
-    <div class="rounded-2xl border p-5 {{ $clearanceTone }}">
-        <div class="flex flex-wrap items-center justify-between gap-4">
-            <div>
-                <p class="text-[10px] font-bold uppercase tracking-widest opacity-70 mb-1">Field Study clearance</p>
-                <p class="text-base font-extrabold">{{ $clearance['title'] }}</p>
-                <p class="text-sm mt-1 opacity-90 max-w-2xl">{{ $clearance['body'] }}</p>
-                @if (! empty($clearance['requested_hours']))
-                    <p class="text-xs font-semibold mt-1 opacity-80">Requested hours: {{ $clearance['requested_hours'] }}</p>
-                @endif
-            </div>
-
-            @if ($clearance['state'] === 'cleared' && $internshipUnlocked)
-                <a href="{{ route('student.internship') }}"
-                   class="inline-flex items-center px-4 py-2 rounded-xl bg-white/80 hover:bg-white text-sm font-semibold shadow-sm transition-colors duration-150 flex-shrink-0">
-                    Go to Internship
-                </a>
-            @endif
-        </div>
-    </div>
+  
     {{-- ── School grade (from the Cooperating Teacher, shown only after the coordinator confirms) ── --}}
     <div class="bg-white rounded-2xl border border-slate-100 shadow-sm shadow-blue-50 p-6">
         <h2 class="text-sm font-bold text-slate-700 uppercase tracking-wide mb-3">School Grade</h2>
@@ -175,6 +145,13 @@
                         <div class="flex items-center justify-between">
                             <span class="font-semibold text-slate-500">Program</span>
                             <span class="text-slate-700">{{ $deploymentInfo['program'] ?? '—' }}</span>
+                        </div>
+                                                <div class="flex items-center justify-between">
+                            <span class="font-semibold text-slate-500">Year Level</span>
+                            <span class="text-slate-700">
+                                @php $yr = (int) $student->year_level; @endphp
+                                {{ $yr === 3 ? 'Year 3 · Field Study' : ($yr === 4 ? 'Year 4 · Internship' : ($yr ? 'Year ' . $yr : '—')) }}
+                            </span>
                         </div>
                         <div class="flex items-center justify-between">
                             <span class="font-semibold text-slate-500">School Year</span>

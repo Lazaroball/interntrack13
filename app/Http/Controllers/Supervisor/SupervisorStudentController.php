@@ -168,7 +168,7 @@ class SupervisorStudentController extends Controller
 
         return redirect()
             ->route('supervisor.students.show', $student->id)
-            ->with('success', 'You passed the student. The Internship is complete and the student is now VALID.');
+            ->with('success', 'You passed the student. The Internship is complete and the student is now completed.');
     }
 
     /**

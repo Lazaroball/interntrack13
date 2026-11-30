@@ -8,7 +8,6 @@
         ['label' => 'Partner Schools', 'route' => 'coordinator.partner-schools.index',    'active' => 'coordinator.partner-schools.*'],
         ['label' => 'Deployments',     'route' => 'coordinator.deployments.index',        'active' => 'coordinator.deployments.*'],
         ['label' => 'Internship Passing',   'route' => 'coordinator.internship-passing.index',    'active' => 'coordinator.internship-passing.*'],
-['label' => 'Field Study Requests', 'route' => 'coordinator.field-study-requests.index',  'active' => 'coordinator.field-study-requests.*'],
     ];
 @endphp
 

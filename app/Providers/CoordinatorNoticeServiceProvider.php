@@ -6,7 +6,6 @@ use App\Models\ActivitySubmission;
 use App\Models\DailyLog;
 use App\Models\Deployment;
 use App\Models\Evaluation;
-use App\Models\FieldStudyRequest;
 use App\Models\FieldStudySchoolGrade;
 use App\Models\HeadUnavailabilityReport;
 use App\Models\Requirement;
@@ -205,15 +204,8 @@ class CoordinatorNoticeServiceProvider extends ServiceProvider
             ], route('coordinator.deployments.index'));
         });
 
-        /* ------------------- Field Study request and grading form ------------- */
+        /* ------------------- Field Study grading form ------------- */
 
-        $this->on(FieldStudyRequest::class, 'created', function (FieldStudyRequest $request) {
-            $request->loadMissing('student');
-
-            $this->say('fsrequest.created', [
-                'student' => $request->student?->full_name ?? 'A student',
-            ], route('coordinator.field-study-requests.index'));
-        });
 
         $this->on(FieldStudySchoolGrade::class, 'created', function (FieldStudySchoolGrade $form) {
             if (! $form->submitted_at) {

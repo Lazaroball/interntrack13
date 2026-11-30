@@ -124,7 +124,7 @@ class ActivityController extends Controller
         }
 
         Evaluation::where('student_id', $student->id)
-            ->whereNull('coordinator_confirmed_at')->whereNotNull('confirmed_at')->get()
+                        ->whereNotNull('confirmed_at')->get()
             ->each(fn (Evaluation $e) => $e->tryFinalize($request->user()->id));
     }
 
@@ -611,9 +611,7 @@ class ActivityController extends Controller
         $fs1 = $student->fieldStudyBreakdown(1);
         $fs2 = $student->fieldStudyBreakdown(2);
 
-        if (($fs1['final_grade'] ?? null) !== null && ($fs2['final_grade'] ?? null) !== null) {
-            $fsTotal = round(($fs1['final_grade'] + $fs2['final_grade']) / 2, 2);
-        }
+                $fsTotal = Student::fieldStudyTotalFrom($fs1['final_grade'] ?? null, $fs2['final_grade'] ?? null)['grade'];
     }
 
     return view('coordinator.activities.student', [

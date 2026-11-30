@@ -364,7 +364,7 @@ public function getCurrentSchoolIdAttribute(): ?int
 
     // Field Study: any Field Study student. Internship-track students
     // only if they actually did Field Study before.
-    return ! $this->is_internship_track || $this->has_field_study_history;
+       return ! $this->is_internship_track;
 }
 
     /**
@@ -379,17 +379,11 @@ public function getCurrentSchoolIdAttribute(): ?int
             return $this->fieldStudyLevelLocked($level ?? 1);
         }
 
-        if ($this->internship_completed_at !== null) {
-            return true;
-        }
-
-        $deployment = $this->internshipDeployment()->first();
-
-        return $deployment
-            && Evaluation::where('student_id', $this->id)
-                ->where('deployment_id', $deployment->id)
-                ->whereNotNull('coordinator_confirmed_at')
-                ->exists();
+               // Frozen once the Internship is completed or the pass request was sent to the
+        // supervisor. Confirming the final evaluation does not freeze the activities,
+        // because the coordinator's activity grade is needed to pass the student.
+        return $this->internship_completed_at !== null
+            || $this->internship_coordinator_passed_at !== null;
     }
 
     /** Internship grade for the Student Grades page: evaluators 60% + activities 40%. */
@@ -565,6 +559,31 @@ public function getCurrentSchoolIdAttribute(): ?int
         ];
     }
 
+        /** Field Study total = (FS1 final + FS2 final) ÷ 2. Null until BOTH levels have a final grade. */
+    public static function fieldStudyTotalFrom(?float $fs1, ?float $fs2): array
+    {
+        $passing = (float) config('grading.passing_grade', 75);
+        $grade   = ($fs1 !== null && $fs2 !== null) ? round(($fs1 + $fs2) / 2, 2) : null;
+
+        return [
+            'fs1'           => $fs1,
+            'fs2'           => $fs2,
+            'grade'         => $grade,
+            'passing_grade' => $passing,
+            'result'        => $grade === null
+                ? null
+                : ($grade >= $passing ? FieldStudyGrade::RESULT_PASSED : FieldStudyGrade::RESULT_FAILED),
+        ];
+    }
+
+    public function fieldStudyTotal(): array
+    {
+        return static::fieldStudyTotalFrom(
+            $this->fieldStudyBreakdown(1)['final_grade'] ?? null,
+            $this->fieldStudyBreakdown(2)['final_grade'] ?? null
+        );
+    }
+
     /** Re-compute and store the grade snapshot (field_study_grades) for a level. Locked levels are left alone. */
     public function syncFieldStudyResult(int $level, ?int $userId = null): void
     {
@@ -639,6 +658,27 @@ public function getCurrentSchoolIdAttribute(): ?int
             }
         }
 
+               if ($level === 2) {
+            $total = static::fieldStudyTotalFrom(
+                $this->fieldStudyBreakdown(1)['final_grade'] ?? null,
+                $b['final_grade']
+            );
+
+            if ($total['fs1'] === null) {
+                return 'Field Study 1 has no final grade yet. The Field Study total needs both Field Study 1 and Field Study 2.';
+            }
+
+            if ($total['grade'] === null || $total['grade'] < $total['passing_grade']) {
+                return sprintf(
+                    'The Field Study total grade (%s) is below the passing grade of %s.',
+                    $total['grade'] === null ? '—' : number_format($total['grade'], 2),
+                    number_format($total['passing_grade'], 2)
+                );
+            }
+
+            return null;
+        }
+
         if ($b['final_grade'] === null || $b['final_grade'] < $b['passing_grade']) {
             return sprintf(
                 'The final grade (%s) is below the passing grade of %s.',
@@ -672,14 +712,14 @@ public function getCurrentSchoolIdAttribute(): ?int
         $this->forceFill(['field_study_1_completed_at' => now()])->save();
     }
 
-    /**
- * ONE shared way to complete Field Study (= FS2 done). The coordinator
- * button and the coordinator's FieldStudyRequest approval call this.
- * Safe to call twice. Throws DomainException if the gate is not met.
- *
- * It does NOT unlock Internship. The Internship track is set by the
- * masterlist import or by the coordinator (program_type).
- */
+       /**
+     * ONE shared way to complete Field Study (= FS2 done).
+     * Only the coordinator's Pass Student button calls this.
+     * Safe to call twice. Throws DomainException if the gate is not met.
+     *
+     * It does NOT unlock Internship. The Internship track is set by the
+     * masterlist import or by the coordinator (program_type).
+     */
 public function markFieldStudyCompleted(): void
 {
     if ($this->field_study_completed_at) {
@@ -876,6 +916,24 @@ public function markFieldStudyCompleted(): void
             };
         }
 
+                // Passing needs the coordinator's activity grade. Confirming the final
+        // evaluation does not, so the coordinator can confirm first and pass later.
+        $activities = Activity::summaryFor($this, 'Internship');
+
+        if ($activities['total'] === 0) {
+            return 'No Internship activities are scheduled for this student yet.';
+        }
+
+        if ($activities['checked'] === 0) {
+            return 'No Internship activity has been graded yet. Grade the Internship activities first.';
+        }
+
+        if (! $activities['required_done']) {
+            return $activities['required_pending'] . ' required Internship '
+                . ($activities['required_pending'] === 1 ? 'activity is' : 'activities are')
+                . ' not graded yet.';
+        }
+
         if ($evaluation->result !== Evaluation::RESULT_PASSED) {
             return sprintf(
                 'The final grade (%s) is below the passing grade of %s. The student cannot be passed.',
@@ -976,6 +1034,32 @@ public function markFieldStudyCompleted(): void
         ])->save();
     }
 
+           /**
+     * Archive after completion. Same columns as the Admin archive, so Restore still works.
+     * $reason: 'fs_completed' (Field Study done) or 'passed' (Internship done).
+     * Nothing is deleted. The login is blocked by setting users.status = false.
+     * Call it inside DB::transaction().
+     */
+    public function archiveAfterCompletion(string $reason, ?string $batch = null): void
+    {
+        if ($this->archived_at !== null) {
+            return;
+        }
+
+        $user  = $this->user;
+        $stage = $reason === 'passed' ? 'Internship' : 'Field Study';
+
+        $this->forceFill([
+            'archived_at'                => now(),
+            'archived_by'                => null,
+            'archive_reason'             => $reason,
+            'archive_remarks'            => "{$stage} completed (automatic archive)",
+            'archive_batch'              => $batch ?? (string) \Illuminate\Support\Str::uuid(),
+            'user_status_before_archive' => $user ? (bool) $user->status : null,
+        ])->save();
+
+        $user?->update(['status' => false]);
+    }
     protected function finalizeInternshipIfBothPassed(): void
     {
         if (! $this->internship_coordinator_passed_at || ! $this->internship_supervisor_passed_at) {

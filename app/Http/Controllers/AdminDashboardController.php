@@ -5,7 +5,6 @@ namespace App\Http\Controllers;
 use App\Models\Student;
 use App\Models\User;
 use App\Models\Deployment;
-use App\Models\FieldStudyRequest;
 use App\Models\ActivityLog;
 use Illuminate\View\View;
 
@@ -43,8 +42,6 @@ class AdminDashboardController extends Controller
                 // Active deployments
                 'active_deployments' => Deployment::where('status', 'deployed')->count(),
 
-                // Pending field study requests
-                'pending_requests' => FieldStudyRequest::where('status', 'pending')->count(),
 
                 // Completed internships
                 'completed_internships' => Deployment::where('status', 'completed')->count(),

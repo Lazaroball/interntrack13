@@ -68,7 +68,8 @@
         || ($fsOngoingSubs->isNotEmpty() && $fsWaiting === 0);
 
     $schoolForm  = $student->fieldStudySchoolGrade;
-    $fsFinal     = $fieldStudyBreakdown['final_grade'] ?? null;
+        $fsTotal     = $student->fieldStudyTotal();
+    $fsFinal     = $fsTotal['grade'];
 
     // The model decides. The button needs a deployment AND no blocker.
     $canClearFieldStudy = $activeFieldStudy && $fieldStudyBlocker === null;
@@ -99,7 +100,8 @@
     $coordinatorPassed  = (bool) $student->internship_coordinator_passed_at;
     $canCoordinatorPass = $internshipBlocker === null;
     $evalPassed         = $internshipEvaluation && $internshipEvaluation->result === 'passed';
-    $passPending        = $student->is_internship_pass_pending;
+        $passPending        = $student->is_internship_pass_pending;
+    $internshipActivities = $isInternship ? \App\Models\Activity::summaryFor($student, 'Internship') : null;
 
     /*
     |--------------------------------------------------------------------------
@@ -564,7 +566,7 @@
                             @csrf
                             @method('PATCH')
 
-                            <p class="text-xs text-slate-500 max-w-md">Needs an approved deployment, the confirmed school grading form and a final grade of {{ number_format($passingGrade, 0) }} or higher. Passing completes Field Study and moves the student to Internship.</p>
+                            <p class="text-xs text-slate-500 max-w-md">Needs an approved deployment, the confirmed school grading form and a final grade of {{ number_format($passingGrade, 0) }} or higher. Passing completes Field Study</p>
 
                             <button type="submit" @disabled(! $canClearFieldStudy)
                                     class="px-5 py-2.5 rounded-xl text-sm font-semibold transition-colors duration-150
@@ -620,8 +622,15 @@
                                     'note'  => $internshipEvaluation ? 'Confirmed ' . $internshipEvaluation->confirmed_at->format('M d, Y') : 'Not confirmed yet',
                                 ],
                                 [
+                                                                       'ok'    => $internshipActivities['checked'] > 0 && $internshipActivities['required_done'],
+                                    'label' => 'Internship activities graded by you',
+                                    'note'  => $internshipActivities['total'] > 0
+                                                ? $internshipActivities['checked'] . ' of ' . $internshipActivities['total'] . ' graded'
+                                                : 'None scheduled',
+                                ],
+                                [
                                     'ok'    => $evalPassed,
-                                    'label' => 'Final grade 75 or higher',
+                                    'label' => 'Final grade',
                                     'note'  => $internshipEvaluation ? number_format((float) $internshipEvaluation->final_grade, 2) : '—',
                                 ],
                                 [
@@ -727,7 +736,7 @@
                                 </div>
                                 <div>
                                     <p class="text-sm font-bold text-emerald-700">Internship completed</p>
-                                    <p class="text-xs text-emerald-600 mt-0.5">Both passes are done and the student is valid.</p>
+                                    <p class="text-xs text-emerald-600 mt-0.5">Both passes are done and the student is completed.</p>
                                 </div>
                             </div>
                         @elseif ($passPending)
