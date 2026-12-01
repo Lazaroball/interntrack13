@@ -15,10 +15,24 @@ class TeacherStudentController extends Controller
         $teacher = $request->attributes->get('teacher');
         $search  = trim((string) $request->query('search'));
 
+        // Programs that exist among the students deployed at this school (BEED, BSED, BPED...).
+        $programs = $teacher->studentsQuery()
+            ->whereNotNull('program')->where('program', '!=', '')
+            ->distinct()->orderBy('program')
+            ->pluck('program');
+
+        // Ignore any program that is not in the list.
+        $program = (string) $request->query('program');
+        $program = $programs->contains($program) ? $program : '';
+
         $deployments = $teacher->activeDeployments()
             ->with('student')
-            ->whereHas('student', function ($q) use ($search) {
+            ->whereHas('student', function ($q) use ($search, $program) {
                 $q->whereNull('archived_at');
+
+                if ($program !== '') {
+                    $q->where('program', $program);
+                }
 
                 if ($search !== '') {
                     $q->where(function ($s) use ($search) {
@@ -53,6 +67,8 @@ class TeacherStudentController extends Controller
             'hours'       => $hours,
             'last'        => $last,
             'search'      => $search,
+            'programs'    => $programs,
+            'program'     => $program,
         ]);
     }
 }

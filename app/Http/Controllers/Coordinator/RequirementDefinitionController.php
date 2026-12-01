@@ -23,7 +23,7 @@ class RequirementDefinitionController extends Controller
         'field_study_2'        => ['label' => 'Field Study 2',                       'period' => StagePeriod::FIELD_STUDY_2],
         'field_study_terminal' => ['label' => 'Field Study · Terminal Requirements', 'period' => null, 'kind' => 'terminal'],
         'internship_initial'   => ['label' => 'Internship · Initial Requirements',   'period' => null],
-        'internship'           => ['label' => 'Internship',                          'period' => StagePeriod::INTERNSHIP],
+        'internship'           => ['label' => 'Internship · Ongoing Requirements',   'period' => StagePeriod::INTERNSHIP],
         'internship_terminal'  => ['label' => 'Internship · Terminal Requirements',  'period' => null, 'kind' => 'terminal'],
     ];
 

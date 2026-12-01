@@ -8,6 +8,7 @@
     <title>Program Head Dashboard – InternTrack</title>
     <link rel="icon" href="{{ asset('images/CTE.jpg') }}">
     @vite(['resources/css/app.css', 'resources/js/app.js'])
+    <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.x.x/dist/cdn.min.js"></script>
 </head>
 
 <body class="min-h-screen bg-slate-50 text-slate-900 antialiased">
@@ -22,31 +23,24 @@
         <h1 class="text-2xl font-extrabold text-slate-800 leading-tight">
             Welcome, {{ auth()->user()->first_name ?? 'Program Head' }}
         </h1>
-        <p class="text-sm text-slate-400 mt-0.5">
-            @if ($hasProgram)
-                Program: <span class="font-semibold text-slate-600">{{ $courseCode }}</span>
-            @else
-                No program assigned yet.
-            @endif
-        </p>
+        @if ($hasProgram)
+            <p class="text-sm text-slate-400 mt-0.5">
+                {{ str_contains($courseCode, ',') ? 'Programs' : 'Program' }}:
+                <span class="font-semibold text-slate-600">{{ $courseCode }}</span>
+            </p>
+        @endif
     </div>
-
-    @unless ($hasProgram)
-        <div class="bg-amber-50 border border-amber-200 text-amber-700 text-sm font-medium px-4 py-3 rounded-xl">
-            Your account has no program (course code) assigned. Please ask the administrator to set it.
-        </div>
-    @endunless
 
     {{-- ── Summary Cards ── --}}
     <div class="grid grid-cols-2 lg:grid-cols-4 gap-4">
         @foreach ([
-            ['label' => 'Total Students',      'value' => $counts['total'],       'dot' => 'bg-blue-500',    'pill' => 'bg-blue-50 text-blue-700'],
-            ['label' => 'Registered',          'value' => $counts['registered'],  'dot' => 'bg-emerald-500', 'pill' => 'bg-emerald-50 text-emerald-700'],
-            ['label' => 'Pending Registration','value' => $counts['pending'],     'dot' => 'bg-amber-500',   'pill' => 'bg-amber-50 text-amber-700'],
-            ['label' => 'Deployed',            'value' => $counts['deployed'],    'dot' => 'bg-teal-500',    'pill' => 'bg-teal-50 text-teal-700'],
-            ['label' => 'Field Study',         'value' => $counts['field_study'], 'dot' => 'bg-indigo-500',  'pill' => 'bg-indigo-50 text-indigo-700'],
-            ['label' => 'Internship',          'value' => $counts['internship'],  'dot' => 'bg-sky-500',     'pill' => 'bg-sky-50 text-sky-700'],
-            ['label' => 'Internship Completed','value' => $counts['completed'],   'dot' => 'bg-violet-500',  'pill' => 'bg-violet-50 text-violet-700'],
+            ['label' => 'Total Students',       'value' => $counts['total'],       'dot' => 'bg-blue-500',    'pill' => 'bg-blue-50 text-blue-700'],
+            ['label' => 'Registered',           'value' => $counts['registered'],  'dot' => 'bg-emerald-500', 'pill' => 'bg-emerald-50 text-emerald-700'],
+            ['label' => 'Pending Registration', 'value' => $counts['pending'],     'dot' => 'bg-amber-500',   'pill' => 'bg-amber-50 text-amber-700'],
+            ['label' => 'Deployed',             'value' => $counts['deployed'],    'dot' => 'bg-teal-500',    'pill' => 'bg-teal-50 text-teal-700'],
+            ['label' => 'Field Study',          'value' => $counts['field_study'], 'dot' => 'bg-indigo-500',  'pill' => 'bg-indigo-50 text-indigo-700'],
+            ['label' => 'Internship',           'value' => $counts['internship'],  'dot' => 'bg-sky-500',     'pill' => 'bg-sky-50 text-sky-700'],
+            ['label' => 'Internship Completed', 'value' => $counts['completed'],   'dot' => 'bg-violet-500',  'pill' => 'bg-violet-50 text-violet-700'],
         ] as $card)
             <div class="bg-white rounded-2xl border border-slate-100 shadow-sm shadow-blue-50 px-4 py-4">
                 <span class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[10px] font-semibold {{ $card['pill'] }}">

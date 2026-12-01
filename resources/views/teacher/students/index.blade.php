@@ -3,24 +3,44 @@
 @section('title', 'Students')
 
 @section('content')
+
     <div class="bg-white rounded-2xl border border-slate-100 shadow-sm shadow-blue-50 px-6 py-6">
         <p class="text-[11px] font-bold tracking-[0.2em] uppercase text-blue-500 mb-0.5">Cooperating Teacher</p>
         <h1 class="text-2xl font-extrabold text-slate-800 leading-tight">Students at your school</h1>
         <p class="text-sm text-slate-400 mt-1">{{ $teacher->partnerSchool?->school_name }} &middot; read-only</p>
     </div>
 
-    <form method="GET" class="flex gap-2">
-        <input type="text" name="search" value="{{ $search }}" placeholder="Search name or student number"
-               class="flex-1 max-w-sm px-3 py-2 rounded-xl border-2 border-slate-200 text-sm focus:ring-2 focus:ring-blue-300 outline-none">
-        <button class="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold">Search</button>
-        @if ($search !== '')
+    {{-- Filters (apply automatically) --}}
+    <form method="GET" id="studentFilters" class="flex flex-wrap gap-2 items-center">
+        <input type="text" id="search" name="search" value="{{ $search }}" placeholder="Search name or student number"
+               class="flex-1 min-w-[12rem] max-w-sm px-3 py-2 rounded-xl border-2 border-slate-200 text-sm focus:ring-2 focus:ring-blue-300 outline-none">
+
+        <select name="program" aria-label="Program"
+                class="px-3 py-2 rounded-xl border-2 border-slate-200 text-sm text-slate-700 focus:ring-2 focus:ring-blue-300 outline-none">
+            <option value="">All programs</option>
+            @foreach ($programs as $p)
+                <option value="{{ $p }}" @selected($program === $p)>{{ $p }}</option>
+            @endforeach
+        </select>
+
+        <noscript>
+            <button class="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold">Search</button>
+        </noscript>
+
+        @if ($search !== '' || $program !== '')
             <a href="{{ route('teacher.students.index') }}" class="px-4 py-2 rounded-xl border-2 border-slate-200 text-slate-600 text-sm font-semibold">Clear</a>
         @endif
     </form>
 
     <div class="bg-white rounded-2xl border border-slate-100 shadow-sm shadow-blue-50 overflow-hidden">
         @if ($deployments->isEmpty())
-            <p class="p-6 text-sm text-slate-400 italic">No students are deployed at your school right now.</p>
+            <p class="p-6 text-sm text-slate-400 italic">
+                @if ($search !== '' || $program !== '')
+                    No students match these filters.
+                @else
+                    No students are deployed at your school right now.
+                @endif
+            </p>
         @else
             <div class="overflow-x-auto">
                 <table class="w-full text-sm">
@@ -66,3 +86,23 @@
         @endif
     </div>
 @endsection
+
+@push('scripts')
+<script>
+    (function () {
+        var form = document.getElementById('studentFilters');
+        if (!form) return;
+
+        // Program: submit right away.
+        form.querySelector('select[name="program"]').addEventListener('change', function () { form.submit(); });
+
+        // Search: wait until the user stops typing.
+        var search = document.getElementById('search');
+        var timer;
+        search.addEventListener('input', function () {
+            clearTimeout(timer);
+            timer = setTimeout(function () { form.submit(); }, 500);
+        });
+    })();
+</script>
+@endpush

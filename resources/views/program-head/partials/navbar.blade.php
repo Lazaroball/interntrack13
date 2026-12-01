@@ -4,13 +4,23 @@
 @php
     $user = $user ?? auth()->user();
 
-    // Add the Students / Import links here as those pages are built.
+    // Students is the landing page after login.
     $programHeadNav = [
         [
-    'label'  => 'Import Students',
-    'url'    => route('program-head.students.import'),
-    'active' => request()->routeIs('program-head.students.import*'),
-],
+            'label'  => 'Dashboard',
+            'url'    => route('program-head.dashboard'),
+            'active' => request()->routeIs('program-head.dashboard'),
+        ],
+        [
+            'label'  => 'Students',
+            'url'    => route('program-head.students.index'),
+            'active' => request()->routeIs('program-head.students.index', 'program-head.students.show'),
+        ],
+        [
+            'label'  => 'Import Students',
+            'url'    => route('program-head.students.import'),
+            'active' => request()->routeIs('program-head.students.import*'),
+        ],
     ];
 @endphp
 
@@ -20,8 +30,8 @@
     <div class="max-w-screen-xl mx-auto px-4 sm:px-6 lg:px-8">
         <div class="flex items-center justify-between h-16">
 
-            {{-- Brand --}}
-            <a href="{{ route('program-head.dashboard') }}" class="flex items-center gap-3">
+            {{-- Brand (goes to the Students page) --}}
+            <a href="{{ route('program-head.students.index') }}" class="flex items-center gap-3">
                 <img src="{{ asset('images/CTE.jpg') }}" alt="CTE logo"
                      class="w-9 h-9 rounded-lg object-cover flex-shrink-0">
                 <div class="leading-tight">

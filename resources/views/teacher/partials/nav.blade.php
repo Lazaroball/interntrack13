@@ -15,6 +15,11 @@
             'url' => route('teacher.students.index'),
             'active' => request()->routeIs('teacher.students.*'),
         ],
+        [
+    'label' => 'Student Logs',
+    'url' => route('teacher.logs.index'),
+    'active' => request()->routeIs('teacher.logs.*'),
+],
     ];
 
     // Only display Field Study Form if the route exists.

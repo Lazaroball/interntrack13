@@ -28,6 +28,7 @@ use App\Http\Controllers\Coordinator\InternshipEvaluationController;
 use App\Http\Controllers\Coordinator\InternshipPassingController as CoordinatorInternshipPassingController;
 use App\Http\Controllers\Coordinator\SurpriseVisitRequestController;
 use App\Http\Controllers\StaffNotificationController;
+use App\Http\Controllers\Coordinator\StudentReportController;
 
 // Supervisor
 use App\Http\Controllers\SupervisorDashboardController;
@@ -48,6 +49,7 @@ use App\Http\Controllers\Evaluator\EvaluatorSubmissionController;
 // Program Head
 use App\Http\Controllers\ProgramHead\ProgramHeadDashboardController;
 use App\Http\Controllers\ProgramHead\ProgramHeadImportController;
+use App\Http\Controllers\ProgramHead\ProgramHeadStudentController;   // <-- add
 
 // Student
 use App\Http\Controllers\Student\StudentDashboardController;
@@ -69,6 +71,7 @@ use App\Http\Controllers\Teacher\TeacherReportController;
 use App\Http\Controllers\Teacher\TeacherProfileController;
 use App\Http\Controllers\Teacher\TeacherFieldStudyFormController;
 use App\Http\Controllers\Teacher\TeacherNotificationController;
+use App\Http\Controllers\Teacher\TeacherStudentLogController;
 
 /*
 |--------------------------------------------------------------------------
@@ -175,6 +178,14 @@ Route::middleware(['auth', 'role:coordinator'])
                 // Internship results (read-only; passing uses coordinator.students.pass-internship)
                 Route::get('/internship', [CoordinatorGradeController::class, 'internship'])->name('internship');
                 Route::get('/internship/{student}', [CoordinatorGradeController::class, 'internshipShow'])->name('internship.show');
+            });
+             // ── Student Reports (profile, missing requirements, activities, grades, PDF) ──
+        Route::prefix('student-reports')
+            ->name('student-reports.')
+            ->group(function () {
+                Route::get('/', [StudentReportController::class, 'index'])->name('index');
+                Route::get('/{student}', [StudentReportController::class, 'show'])->name('show');
+                Route::get('/{student}/pdf', [StudentReportController::class, 'pdf'])->name('pdf');
             });
 
             
@@ -519,15 +530,19 @@ Route::middleware(['auth', 'role:program_head'])
         Route::get('/dashboard', [ProgramHeadDashboardController::class, 'index'])
             ->name('dashboard');
 
-        // ── Student Import (same feature as the coordinator, limited to this head's course codes) ──
+        // ── Students (read only, limited to this head's programs) ──
+        Route::get('/students', [ProgramHeadStudentController::class, 'index'])
+            ->name('students.index');
+        Route::get('/students/{student}', [ProgramHeadStudentController::class, 'show'])
+            ->whereNumber('student')
+            ->name('students.show');
+
+        // ── Student Import (limited to this head's programs) ──
         Route::get('/student-import', [ProgramHeadImportController::class, 'index'])->name('students.import');
         Route::get('/student-import/template', [ProgramHeadImportController::class, 'downloadTemplate'])->name('students.import.template');
         Route::post('/student-import/upload', [ProgramHeadImportController::class, 'upload'])->name('students.import.upload');
         Route::post('/student-import/process', [ProgramHeadImportController::class, 'process'])->name('students.import.process');
-
-        // Students list and profile routes are added here in the next steps.
     });
-
 /*
 |--------------------------------------------------------------------------
 | Student Routes
@@ -681,6 +696,16 @@ Route::middleware(['auth', 'role:cooperating_teacher', 'cooperating.teacher'])
 
         // Students (read-only)
         Route::get('/students', [TeacherStudentController::class, 'index'])->name('students.index');
+
+        // Student Logs (read only)
+Route::prefix('student-logs')->name('logs.')->group(function () {
+    Route::get('/', [TeacherStudentLogController::class, 'index'])->name('index');
+    Route::get('/pdf', [TeacherStudentLogController::class, 'pdf'])->name('pdf');
+    Route::get('/{student}', [TeacherStudentLogController::class, 'student'])
+        ->whereNumber('student')->name('student');
+    Route::get('/{student}/pdf', [TeacherStudentLogController::class, 'studentPdf'])
+        ->whereNumber('student')->name('student.pdf');
+});
 
         // Reports to the coordinator
         Route::prefix('reports')->name('reports.')->group(function () {
