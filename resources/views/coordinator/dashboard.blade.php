@@ -381,6 +381,91 @@
         </div>
     </section>
 
+        {{-- ── Recently Checked: initial documents the coordinator already reviewed ──── --}}
+    <section aria-label="Recently checked students">
+        <div class="bg-white rounded-2xl border border-slate-100 shadow-sm shadow-blue-50 p-6">
+            <div class="flex items-center justify-between mb-5">
+                <div>
+                    <h2 class="text-sm font-bold text-slate-800 tracking-tight">Recently Checked</h2>
+                    <p class="text-xs text-slate-400 mt-0.5">
+                        Students whose initial requirements were checked by a coordinator, newest first
+                    </p>
+                </div>
+                <span class="text-[10px] font-bold tracking-widest uppercase text-blue-500">Last 8</span>
+            </div>
+
+            @if ($recentlyChecked->isEmpty())
+                <p class="text-sm text-slate-400 py-6 text-center">No requirements have been checked yet.</p>
+            @else
+                <ul class="divide-y divide-slate-100">
+                    @foreach ($recentlyChecked as $item)
+                        @php
+                            $stageBadge = $item->stage === 'Internship'
+                                ? 'bg-violet-50 text-violet-700 border-violet-200'
+                                : 'bg-sky-50 text-sky-700 border-sky-200';
+                        @endphp
+                        <li class="flex flex-col sm:flex-row sm:items-center gap-3 sm:gap-4 py-3 first:pt-0 last:pb-0">
+
+                            {{-- Student --}}
+                            <div class="flex items-center gap-3 sm:w-64 min-w-0">
+                                <div class="w-9 h-9 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center
+                                            text-sm font-extrabold flex-shrink-0">
+                                    {{ strtoupper(substr($item->student->first_name ?? 'S', 0, 1)) }}
+                                </div>
+                                <div class="min-w-0">
+                                    <p class="text-sm font-semibold text-slate-800 truncate">
+                                        {{ $item->student->full_name }}
+                                    </p>
+                                    <div class="flex flex-wrap items-center gap-1.5 mt-0.5">
+                                        <span class="text-[11px] font-mono text-slate-400">
+                                            {{ $item->student->student_number ?? '—' }}
+                                        </span>
+                                        <span class="text-[10px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded border {{ $stageBadge }}">
+                                            {{ $item->stage }}
+                                        </span>
+                                    </div>
+                                </div>
+                            </div>
+
+                            {{-- Result --}}
+                            <div class="flex-1 min-w-0 flex flex-wrap items-center gap-1.5">
+                                @if ($item->approved > 0)
+                                    <span class="inline-flex items-center px-2.5 py-1 rounded-full text-[11px] font-semibold bg-emerald-100 text-emerald-700">
+                                        {{ $item->approved }} approved
+                                    </span>
+                                @endif
+                                @if ($item->rejected > 0)
+                                    <span class="inline-flex items-center px-2.5 py-1 rounded-full text-[11px] font-semibold bg-red-100 text-red-600">
+                                        {{ $item->rejected }} rejected
+                                    </span>
+                                @endif
+                            </div>
+
+                            {{-- Checked by / when --}}
+                            <div class="sm:w-52 sm:text-right">
+                                <p class="text-xs font-semibold text-slate-600">
+                                    {{ $item->checked_by ?: 'Coordinator' }}
+                                </p>
+                                <p class="text-[11px] text-slate-400">
+                                    {{ $item->checked_at?->diffForHumans() }}
+                                </p>
+                            </div>
+
+                            {{-- Action --}}
+                            <div class="sm:w-20 sm:text-right flex-shrink-0">
+                                <a href="{{ route('coordinator.requirements.review.show', ['student' => $item->student, 'stage' => $item->stage]) }}"
+                                   class="inline-flex items-center justify-center px-3 py-1.5 rounded-lg border-2 border-slate-200
+                                          hover:bg-slate-100 text-slate-600 text-xs font-semibold transition-colors duration-150">
+                                    View
+                                </a>
+                            </div>
+                        </li>
+                    @endforeach
+                </ul>
+            @endif
+        </div>
+    </section>
+    
     {{-- ── Recent Activity ───────────────────────────────────────── --}}
     <section aria-label="Recent activity">
         <div class="bg-white rounded-2xl border border-slate-100 shadow-sm shadow-blue-50 p-6">

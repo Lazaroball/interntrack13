@@ -157,7 +157,7 @@
         </p>
     @endif
 
-   {{-- ══════════════ GROUPED ACTIVITIES ══════════════ --}}
+    {{-- ══════════════ GROUPED ACTIVITIES ══════════════ --}}
     @foreach ($groups as $group)
         @php
             $period = $group['period'];
@@ -166,7 +166,7 @@
         @endphp
 
         <div class="bg-white rounded-2xl border border-slate-100 shadow-sm shadow-blue-50 overflow-hidden"
-             x-data="{ open: {{ $count > 0 ? 'true' : 'false' }}, reopen: false }">
+             x-data="{ open: {{ $count > 0 ? 'true' : 'false' }} }">
 
             <div class="px-6 py-4 bg-slate-50 flex flex-wrap items-center justify-between gap-3">
                 <button type="button" @click="open = !open" class="flex-1 min-w-[14rem] flex items-center justify-between gap-3 text-left">
@@ -196,55 +196,6 @@
                     {!! $chevron !!}
                 </button>
 
-                {{-- ── Reopen (late submissions) ── --}}
-                @if ($period->isConfigured())
-                    <div class="flex items-center gap-2">
-                        <button type="button" @click="reopen = !reopen"
-                                class="px-3 py-1.5 rounded-lg bg-violet-600 hover:bg-violet-700 text-white text-xs font-semibold">
-                            {{ $period->isReopened() ? 'Change reopen date' : 'Reopen' }}
-                        </button>
-
-                        @if ($period->isReopened())
-                            <form method="POST" action="{{ route('coordinator.activities.periods.close') }}">
-                                @csrf @method('PATCH')
-                                <input type="hidden" name="school_year" value="{{ $schoolYear }}">
-                                <input type="hidden" name="stage_key" value="{{ $group['key'] }}">
-                                <button type="submit"
-                                        class="px-3 py-1.5 rounded-lg border-2 border-slate-200 hover:bg-slate-100 text-slate-600 text-xs font-semibold">
-                                    End now
-                                </button>
-                            </form>
-                        @endif
-                    </div>
-
-                    <form method="POST" action="{{ route('coordinator.activities.periods.reopen') }}"
-                          x-show="reopen" x-cloak
-                          class="basis-full flex flex-wrap items-end gap-3 pt-3 border-t border-slate-200">
-                        @csrf @method('PATCH')
-                        <input type="hidden" name="school_year" value="{{ $schoolYear }}">
-                        <input type="hidden" name="stage_key" value="{{ $group['key'] }}">
-
-                        <div>
-                            <label class="block text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-1">
-                                Students can submit past days until
-                            </label>
-                            <input type="date" name="reopened_until" required
-                                   min="{{ now()->toDateString() }}"
-                                   value="{{ $period->reopened_until?->toDateString() }}"
-                                   class="px-3 py-2 rounded-xl border-2 border-slate-200 text-sm focus:ring-2 focus:ring-blue-300 focus:border-blue-400 outline-none">
-                        </div>
-                        <button type="submit"
-                                class="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold">Save</button>
-                        <button type="button" @click="reopen = false"
-                                class="px-3 py-2 text-xs font-semibold text-slate-500 hover:text-slate-800">Cancel</button>
-                        <p class="basis-full text-[11px] text-slate-400">
-                            Applies to every student in {{ $period->label() }}. Past days and weeks stay locked after this date.
-                        </p>
-                    </form>
-                @endif
-
-                {{-- Your existing buttons (for example "Add activity") and the closing </div> of this header continue here. --}}
-
                 <div class="flex flex-wrap items-center gap-2">
                     {{-- Reopen a closed stage for everyone, or end the reopening --}}
                     @if (in_array($state, ['closed', 'reopened'], true))
@@ -252,7 +203,7 @@
                             @csrf
                             @method('PATCH')
                             <input type="hidden" name="school_year" value="{{ $schoolYear }}">
-                            <input type="hidden" name="stage_key" value="{{ $period->stage_key }}">
+                            <input type="hidden" name="stage_key" value="{{ $group['key'] }}">
                             <label class="text-[10px] font-bold uppercase tracking-wider text-slate-400">Open until</label>
                             <input type="date" name="reopened_until" required min="{{ now()->format('Y-m-d') }}"
                                    value="{{ $period->reopened_until?->format('Y-m-d') }}"
@@ -267,7 +218,7 @@
                                 @csrf
                                 @method('PATCH')
                                 <input type="hidden" name="school_year" value="{{ $schoolYear }}">
-                                <input type="hidden" name="stage_key" value="{{ $period->stage_key }}">
+                                <input type="hidden" name="stage_key" value="{{ $group['key'] }}">
                                 <button type="submit" class="px-3 py-1.5 rounded-lg border-2 border-slate-200 hover:bg-slate-100 text-slate-600 text-xs font-semibold">Close now</button>
                             </form>
                         @endif

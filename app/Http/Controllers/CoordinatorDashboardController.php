@@ -38,6 +38,7 @@ class CoordinatorDashboardController extends Controller
         ];
 
         $reviewQueue     = $this->reviewQueue(8);
+        $recentlyChecked = $this->recentlyChecked(8);
         $academicYear    = StagePeriod::currentSchoolYear();
         $openHeadReports = HeadUnavailabilityReport::headUnavailable()->open()->count();
 
@@ -63,6 +64,7 @@ class CoordinatorDashboardController extends Controller
             'coordinator',
             'stats',
             'reviewQueue',
+            'recentlyChecked',
             'recentActivity',
             'academicYear',
             'openHeadReports'
@@ -240,4 +242,45 @@ class CoordinatorDashboardController extends Controller
             ->take($limit)
             ->values();
     }
+    /*
+|--------------------------------------------------------------------------
+| Recently checked: INITIAL documents the coordinator approved or rejected
+|--------------------------------------------------------------------------
+*/
+private function recentlyChecked(int $limit = 8): Collection
+{
+    $checked = Requirement::whereIn('status', [
+            Requirement::STATUS_APPROVED,
+            Requirement::STATUS_REJECTED,
+        ])
+        ->whereNull('week_number')
+        ->whereNotNull('reviewed_at')
+        ->whereHas('student', fn ($q) => $q->whereNull('archived_at'))
+        ->with(['student', 'requirementDefinition:id,stage', 'reviewer'])
+        ->latest('reviewed_at')
+        ->limit(300)
+        ->get();
+
+    return $checked
+        ->filter(fn ($doc) => $doc->requirementDefinition !== null && $doc->student !== null)
+        ->groupBy(fn ($doc) => $doc->student_id . '|' . $doc->requirementDefinition->stage)
+        ->map(function ($docs) {
+            $latest   = $docs->first(); // already newest first
+            $reviewer = $latest->reviewer;
+
+            return (object) [
+                'student'       => $latest->student,
+                'stage'         => $latest->requirementDefinition->stage,
+                'approved'      => $docs->where('status', Requirement::STATUS_APPROVED)->count(),
+                'rejected'      => $docs->where('status', Requirement::STATUS_REJECTED)->count(),
+                'checked_at'    => $latest->reviewed_at,
+                'checked_by'    => $reviewer
+                    ? trim(($reviewer->first_name ?? '') . ' ' . ($reviewer->last_name ?? ''))
+                    : null,
+            ];
+        })
+        ->sortByDesc(fn ($i) => $i->checked_at?->timestamp ?? 0)
+        ->take($limit)
+        ->values();
+}
 }

@@ -40,26 +40,18 @@
         </div>
     </div>
 
-    {{-- ── Summary Stat Cards ── --}}
+       {{-- ── Summary Stat Cards ── --}}
     <div class="grid grid-cols-2 lg:grid-cols-4 gap-4">
         @foreach ([
-            ['label' => 'Total Students',      'value' => $counts['total'],       'dot' => 'bg-blue-500',    'pill' => 'bg-blue-50 text-blue-700'],
-            ['label' => 'Field Study',         'value' => $counts['field_study'], 'dot' => 'bg-indigo-500',  'pill' => 'bg-indigo-50 text-indigo-700'],
-            ['label' => 'Internships',         'value' => $counts['internship'],  'dot' => 'bg-sky-500',     'pill' => 'bg-sky-50 text-sky-700'],
-            ['label' => 'Deployed Students',   'value' => $counts['deployed'],    'dot' => 'bg-teal-500',    'pill' => 'bg-teal-50 text-teal-700'],
-        ] as $pill)
-            <div class="bg-white rounded-2xl border border-slate-100 shadow-sm shadow-blue-50 px-4 py-4 flex flex-col justify-between
+            ['label' => 'Total Students',    'value' => $counts['total']],
+            ['label' => 'Field Study',       'value' => $counts['field_study']],
+            ['label' => 'Internships',       'value' => $counts['internship']],
+            ['label' => 'Deployed Students', 'value' => $counts['deployed']],
+        ] as $stat)
+            <div class="bg-white rounded-2xl border border-slate-100 shadow-sm shadow-blue-50 px-4 py-4
                         hover:shadow-md hover:shadow-blue-100/60 hover:-translate-y-0.5 transition-all duration-200">
-                <div class="flex items-center justify-between mb-2">
-                    <span class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[10px] font-semibold {{ $pill['pill'] }}">
-                        <span class="w-1.5 h-1.5 rounded-full {{ $pill['dot'] }}"></span>
-                        {{ $pill['value'] }}
-                    </span>
-                </div>
-                <div>
-                    <p class="text-2xl font-extrabold text-slate-800">{{ $pill['value'] }}</p>
-                    <p class="text-xs font-semibold text-slate-400 mt-0.5 truncate">{{ $pill['label'] }}</p>
-                </div>
+                <p class="text-2xl font-extrabold text-slate-800">{{ $stat['value'] }}</p>
+                <p class="text-xs font-semibold text-slate-400 mt-0.5 truncate">{{ $stat['label'] }}</p>
             </div>
         @endforeach
     </div>
