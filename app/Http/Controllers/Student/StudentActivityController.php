@@ -17,9 +17,11 @@ use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use App\Models\ActivityPeriod;
+use App\Http\Controllers\Student\Concerns\HandlesOfflineSubmissions;
 
 class StudentActivityController extends Controller
 {
+        use HandlesOfflineSubmissions;
     private const ALLOWED_EXTENSIONS = ['jpg', 'jpeg', 'png', 'doc', 'docx', 'xls', 'xlsx'];
 
     private function currentStudent(): Student
@@ -166,15 +168,22 @@ return $a->is_per_week
     : $period->daySubmissionReason($period->slotDate($week, $day), $late);
     }
 
-    public function store(Request $request)
+       public function store(Request $request)
     {
         $student = $this->currentStudent();
+        $json    = $request->expectsJson();
+
+        $fail = function (string $message) use ($json) {
+            return $json ? $this->offlineFail($message) : back()->with('error', $message);
+        };
 
         $v = $request->validate([
-            'activity_id' => ['required', 'exists:activities,id'],
-            'week_number' => ['required', 'integer', 'between:1,' . RequirementSchedule::MAX_WEEKS],
-            'day_of_week' => ['required', Rule::in([...Deployment::DAYS, RequirementSchedule::ANY_DAY])],
-            'file'        => ['required', 'file', 'mimes:' . implode(',', self::ALLOWED_EXTENSIONS), 'max:5120'],
+            'activity_id'       => ['required', 'exists:activities,id'],
+            'week_number'       => ['required', 'integer', 'between:1,' . RequirementSchedule::MAX_WEEKS],
+            'day_of_week'       => ['required', Rule::in([...Deployment::DAYS, RequirementSchedule::ANY_DAY])],
+            'file'              => ['required', 'file', 'mimes:' . implode(',', self::ALLOWED_EXTENSIONS), 'max:5120'],
+            'client_uuid'       => ['nullable', 'string', 'max:64', 'regex:/^[A-Za-z0-9-]+$/'],
+            'offline_queued_at' => ['nullable', 'date'],
         ], [
             'file.mimes' => 'Only images (JPG, PNG), Word (DOC, DOCX) and Excel (XLS, XLSX) files are allowed.',
             'file.max'   => 'The file must not be larger than 5 MB.',
@@ -187,8 +196,39 @@ return $a->is_per_week
         $week = (int) $v['week_number'];
         $day  = $v['day_of_week'];
 
-        if ($reason = $this->blockReason($student, $activity, $week, $day)) {
-            return back()->with('error', $reason);
+        $query = ['week' => $week];
+
+        if ($activity->stage === 'Field Study') {
+            $query['level'] = $activity->level ?? 1;
+        }
+
+        // The phone retried an upload the server already saved.
+        $uuid = $v['client_uuid'] ?? null;
+
+        if ($uuid !== null
+            && ActivitySubmission::where('student_id', $student->id)->where('client_uuid', $uuid)->exists()) {
+            $message = 'This file was already received.';
+
+            return $json
+                ? $this->offlineOk($message, route('student.activities', $query))
+                : redirect()->route('student.activities', $query)->with('success', $message);
+        }
+
+        // Saved on the phone while offline: must be fresh enough (48 hours).
+        [$queuedAt, $offlineError] = $this->offlineWindow($request);
+
+        if ($offlineError !== null) {
+            return $fail($offlineError);
+        }
+
+        // For a queued file the day/week rules are judged as of the day it was queued.
+        $reason = $this->withOfflineClock(
+            $queuedAt,
+            fn () => $this->blockReason($student, $activity, $week, $day)
+        );
+
+        if ($reason) {
+            return $fail($reason);
         }
 
         $slot = ['activity_id' => $activity->id, 'student_id' => $student->id, 'week_number' => $week, 'day_of_week' => $day];
@@ -196,7 +236,12 @@ return $a->is_per_week
         $existing = ActivitySubmission::where($slot)->first();
 
         if (ActivityScore::where($slot)->exists() || $existing?->is_locked) {
-            return back()->with('error', 'This activity was already checked by the coordinator and can no longer be changed.');
+            return $fail('This activity was already checked by the coordinator and can no longer be changed.');
+        }
+
+        // A file saved on the phone must never replace a newer file.
+        if ($queuedAt !== null && $existing?->submitted_at !== null && $existing->submitted_at->gt($queuedAt)) {
+            return $fail('A newer file was already submitted for this activity, so the saved file was not used.');
         }
 
         $newStatus = in_array($existing?->status, [ActivitySubmission::STATUS_REJECTED, ActivitySubmission::STATUS_RESUBMITTED], true)
@@ -214,30 +259,27 @@ return $a->is_per_week
         $stored  = $file->storeAs("activities/{$student->id}", Str::random(40) . '.' . $ext, 'local');
 
         ActivitySubmission::updateOrCreate($slot, [
-            'file_path'     => $stored,
-            'original_name' => Str::limit($file->getClientOriginalName(), 250, ''),
-            'status'        => $newStatus,
-            'submitted_at'  => now(),
-            'reviewed_at'   => null,
-            'reviewed_by'   => null,
+            'file_path'         => $stored,
+            'original_name'     => Str::limit($file->getClientOriginalName(), 250, ''),
+            'status'            => $newStatus,
+            'submitted_at'      => now(),
+            'offline_queued_at' => $queuedAt,
+            'client_uuid'       => $uuid,
+            'reviewed_at'       => null,
+            'reviewed_by'       => null,
         ]);
 
         if ($oldPath && $oldPath !== $stored) {
             Storage::disk('local')->delete($oldPath);
         }
 
-        $query = ['week' => $week];
+        $message = $newStatus === ActivitySubmission::STATUS_RESUBMITTED
+            ? 'Activity resubmitted. Your coordinator will check it again.'
+            : ($existing ? 'File updated. Your coordinator will check the new file.' : 'Activity submitted successfully.');
 
-        if ($activity->stage === 'Field Study') {
-            $query['level'] = $activity->level ?? 1;
-        }
-
-        return redirect()->route('student.activities', $query)->with(
-            'success',
-            $newStatus === ActivitySubmission::STATUS_RESUBMITTED
-                ? 'Activity resubmitted. Your coordinator will check it again.'
-                : ($existing ? 'File updated. Your coordinator will check the new file.' : 'Activity submitted successfully.')
-        );
+        return $json
+            ? $this->offlineOk($message, route('student.activities', $query))
+            : redirect()->route('student.activities', $query)->with('success', $message);
     }
 
     /** Stream the student's own file. Inline by default, or ?download=1. */

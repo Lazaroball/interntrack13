@@ -1,3 +1,28 @@
+// Only the offline page and icon are cached. Pages with student data are never stored.
+var CACHE = 'interntrack-v1';
+var OFFLINE_FILES = ['/offline.html', '/images/pwa-192.png'];
+
+self.addEventListener('install', function (event) {
+    event.waitUntil(caches.open(CACHE).then(function (cache) { return cache.addAll(OFFLINE_FILES); }));
+    self.skipWaiting();
+});
+
+self.addEventListener('activate', function (event) {
+    event.waitUntil(caches.keys().then(function (keys) {
+        return Promise.all(keys.filter(function (k) { return k !== CACHE; }).map(function (k) { return caches.delete(k); }));
+    }).then(function () { return self.clients.claim(); }));
+});
+
+self.addEventListener('fetch', function (event) {
+    var url = new URL(event.request.url);
+
+    if (event.request.mode === 'navigate') {
+        event.respondWith(fetch(event.request).catch(function () { return caches.match('/offline.html'); }));
+    } else if (url.origin === self.location.origin && OFFLINE_FILES.indexOf(url.pathname) !== -1) {
+        event.respondWith(fetch(event.request).catch(function () { return caches.match(event.request); }));
+    }
+});
+
 self.addEventListener('push', function (event) {
     var data = {};
     try { data = event.data ? event.data.json() : {}; } catch (e) {}

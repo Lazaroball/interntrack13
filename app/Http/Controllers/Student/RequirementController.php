@@ -15,9 +15,12 @@ use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
+use App\Http\Controllers\Student\Concerns\HandlesOfflineSubmissions;
+
 
 class RequirementController extends Controller
 {
+        use HandlesOfflineSubmissions;
     private const STAGES = ['Field Study', 'Internship'];
 
     /** Images, Word and Excel only. */
@@ -505,15 +508,29 @@ class RequirementController extends Controller
     |--------------------------------------------------------------------------
     */
 
-    public function store(Request $request)
+       public function store(Request $request)
     {
         $student = $this->currentStudent();
+        $json    = $request->expectsJson();
+
+        // Normal form: redirect with an error. Phone upload (JSON): a small JSON answer.
+        $fail = function (string $message, ?string $route = null) use ($json) {
+            if ($json) {
+                return $this->offlineFail($message);
+            }
+
+            return $route
+                ? redirect()->route($route)->with('error', $message)
+                : back()->with('error', $message);
+        };
 
         $validated = $request->validate([
             'requirement_definition_id' => ['required', 'exists:requirement_definitions,id'],
             'week_number'               => ['nullable', 'integer', 'between:1,' . self::MAX_WEEKS],
             'day_of_week'               => ['nullable', Rule::in([...Deployment::DAYS, RequirementSchedule::ANY_DAY])],
             'file'                      => ['required', 'file', 'mimes:' . implode(',', self::ALLOWED_EXTENSIONS), 'max:5120'],
+            'client_uuid'               => ['nullable', 'string', 'max:64', 'regex:/^[A-Za-z0-9-]+$/'],
+            'offline_queued_at'         => ['nullable', 'date'],
         ], [
             'file.mimes' => 'Only images (JPG, PNG), Word (DOC, DOCX) and Excel (XLS, XLSX) files are allowed.',
             'file.max'   => 'The file must not be larger than 5 MB.',
@@ -535,14 +552,46 @@ class RequirementController extends Controller
 
         $routeName = $this->routeFor($definition->stage);
 
-        $blockReason = $this->submissionBlockReason($student, $definition, $week, $day);
+        $query = [];
+
+        if ($isOngoing) {
+            if ($definition->stage === 'Field Study') {
+                $query['level'] = $definition->level ?? 1;
+            }
+            $query['week'] = $week;
+        }
+
+        // The phone retried an upload the server already saved.
+        $uuid = $validated['client_uuid'] ?? null;
+
+        if ($uuid !== null
+            && Requirement::where('student_id', $student->id)->where('client_uuid', $uuid)->exists()) {
+            $message = 'This file was already received.';
+
+            return $json
+                ? $this->offlineOk($message, route($routeName, $query))
+                : redirect()->route($routeName, $query)->with('success', $message);
+        }
+
+        // Saved on the phone while offline: must be fresh enough (48 hours).
+        [$queuedAt, $offlineError] = $this->offlineWindow($request);
+
+        if ($offlineError !== null) {
+            return $fail($offlineError, $routeName);
+        }
+
+        // For a queued file the day/week rules are judged as of the day it was queued.
+        $blockReason = $this->withOfflineClock(
+            $queuedAt,
+            fn () => $this->submissionBlockReason($student, $definition, $week, $day)
+        );
 
         if ($blockReason !== null) {
             $target = ($definition->stage === 'Internship' && ! $student->is_internship_unlocked)
                 ? 'student.field-study'
                 : $routeName;
 
-            return redirect()->route($target)->with('error', $blockReason);
+            return $fail($blockReason, $target);
         }
 
         $slot = [
@@ -559,7 +608,12 @@ class RequirementController extends Controller
             ->first();
 
         if ($existing && $existing->is_locked) {
-            return back()->with('error', 'This requirement was already approved by the coordinator and can no longer be changed.');
+            return $fail('This requirement was already approved by the coordinator and can no longer be changed.');
+        }
+
+        // A file saved on the phone must never replace a newer file.
+        if ($queuedAt !== null && $existing?->submitted_at !== null && $existing->submitted_at->gt($queuedAt)) {
+            return $fail('A newer file was already submitted for this requirement, so the saved file was not used.');
         }
 
         $newStatus = match (true) {
@@ -591,12 +645,14 @@ class RequirementController extends Controller
         Requirement::updateOrCreate(
             $slot,
             [
-                'file_path'     => $storedPath,
-                'original_name' => $originalName,
-                'status'        => $newStatus,
-                'submitted_at'  => now(),
-                'reviewed_at'   => null,
-                'reviewed_by'   => null,
+                'file_path'         => $storedPath,
+                'original_name'     => $originalName,
+                'status'            => $newStatus,
+                'submitted_at'      => now(),
+                'offline_queued_at' => $queuedAt,
+                'client_uuid'       => $uuid,
+                'reviewed_at'       => null,
+                'reviewed_by'       => null,
             ]
         );
 
@@ -620,18 +676,9 @@ class RequirementController extends Controller
                                                 : 'Requirement submitted successfully.',
         };
 
-        $query = [];
-
-        if ($isOngoing) {
-            if ($definition->stage === 'Field Study') {
-                $query['level'] = $definition->level ?? 1;
-            }
-            $query['week'] = $week;
-        }
-
-        return redirect()
-            ->route($routeName, $query)
-            ->with('success', $message);
+        return $json
+            ? $this->offlineOk($message, route($routeName, $query))
+            : redirect()->route($routeName, $query)->with('success', $message);
     }
 
     /**

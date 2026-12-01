@@ -21,9 +21,11 @@ return Application::configure(basePath: dirname(__DIR__))
         ]);
 
         // Signs out students whose record was archived, even mid-session.
-        $middleware->web(append: [
-            \App\Http\Middleware\EnsureStudentNotArchived::class,
-        ]);
+       $middleware->web(append: [
+    \App\Http\Middleware\EnsureStudentNotArchived::class,
+    // Makes every page installable as a phone app.      // add
+    \App\Http\Middleware\InjectPwaTags::class,           // add
+]);
 
     })
     ->withExceptions(function (Exceptions $exceptions) {

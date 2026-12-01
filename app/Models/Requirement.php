@@ -28,6 +28,8 @@ class Requirement extends Model
         'status',
         'remarks',                   // coordinator notes (shown to the student on rejection)
         'submitted_at',
+         'offline_queued_at',
+        'client_uuid',
         'reviewed_at',
         'reviewed_by',
     ];
@@ -36,6 +38,7 @@ class Requirement extends Model
         'week_number'  => 'integer',
         'submitted_at' => 'datetime',
         'reviewed_at'  => 'datetime',
+        'offline_queued_at' => 'datetime',
     ];
 
     public function student()
