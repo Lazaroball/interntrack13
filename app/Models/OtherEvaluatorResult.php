@@ -37,8 +37,8 @@ class OtherEvaluatorResult extends Model
             : $this->evaluation;
     }
 
-    public function getGradeImageUrlAttribute(): ?string
-    {
-        return $this->grade_image_path ? Storage::disk('public')->url($this->grade_image_path) : null;
-    }
+   public function getGradeImageUrlAttribute(): ?string
+{
+    return $this->grade_image_path ? asset('storage/' . $this->grade_image_path) : null;
+}
 }
