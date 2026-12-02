@@ -385,6 +385,15 @@ Route::middleware(['auth', 'role:supervisor'])
         Route::get('/dashboard', [SupervisorDashboardController::class, 'index'])
             ->name('dashboard');
 
+              // ── Notifications (bell) ──
+        Route::get('/notifications', [StaffNotificationController::class, 'index'])->name('notifications');
+        Route::get('/notifications/summary', [StaffNotificationController::class, 'summary'])->name('notifications.summary');
+        Route::get('/notifications/{id}/open', [StaffNotificationController::class, 'open'])->name('notifications.open');
+        Route::post('/notifications/read-all', [StaffNotificationController::class, 'readAll'])->name('notifications.read-all');
+        Route::post('/push/subscribe', [StaffNotificationController::class, 'subscribe'])
+            ->middleware('throttle:20,1')
+            ->name('push.subscribe');
+
         // ── Students ──
         Route::get('/students', [SupervisorStudentController::class, 'index'])
             ->name('students.index');
@@ -529,6 +538,7 @@ Route::middleware(['auth', 'role:program_head'])
 
         Route::get('/dashboard', [ProgramHeadDashboardController::class, 'index'])
             ->name('dashboard');
+            
 
         // ── Students (read only, limited to this head's programs) ──
         Route::get('/students', [ProgramHeadStudentController::class, 'index'])

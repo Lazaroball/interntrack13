@@ -2,31 +2,22 @@
 @php
     $user = auth()->user();
 
-    // Students whose completion request (from the coordinator) is waiting for this supervisor's pass
-    $supervisorRecord = \App\Models\Supervisor::where('user_id', $user?->id)->first();
-    $waitingForPass   = $supervisorRecord
-        ? \App\Models\Student::awaitingSupervisorPass($supervisorRecord->id)->count()
-        : 0;
-
-    // Surprise visit requests waiting for this supervisor to schedule (shown on Reports)
-    $pendingSurprise = $supervisorRecord
-        ? \App\Models\SurpriseVisitRequest::where('supervisor_id', $supervisorRecord->id)->pending()->count()
-        : 0;
-
+    // Alerts now come from the notification bell.
     $links = [
         ['label' => 'Dashboard',            'route' => 'supervisor.dashboard',                         'active' => 'supervisor.dashboard'],
         ['label' => 'Students',             'route' => 'supervisor.students.index',                    'active' => 'supervisor.students.*'],
         ['label' => 'Observation',          'route' => 'supervisor.observations.index',                'active' => 'supervisor.observations.*', 'except' => 'supervisor.observations.history'],
-       
-        ['label' => 'Reports',              'route' => 'supervisor.reports.index',                     'active' => 'supervisor.reports.*', 'badge' => $pendingSurprise],
+        ['label' => 'Reports',              'route' => 'supervisor.reports.index',                     'active' => 'supervisor.reports.*'],
         ['label' => 'Evaluation',           'route' => 'supervisor.evaluations.index',                 'active' => 'supervisor.evaluations.*'],
         ['label' => 'Field Study Forms',    'route' => 'supervisor.field-study-forms.index',           'active' => 'supervisor.field-study-forms.*'],
-        ['label' => 'Internship Passing',   'route' => 'supervisor.internship-passing-requests.index', 'active' => 'supervisor.internship-passing-requests.*', 'badge' => $waitingForPass],
+        ['label' => 'Internship Passing',   'route' => 'supervisor.internship-passing-requests.index', 'active' => 'supervisor.internship-passing-requests.*'],
     ];
 
     $isActive = fn ($link) => request()->routeIs($link['active'])
         && ! (isset($link['except']) && request()->routeIs($link['except']));
 @endphp
+
+<style>[x-cloak] { display: none !important; }</style>
 
 <header class="sticky top-0 z-50 bg-white border-b border-slate-100 shadow-sm shadow-blue-50"
         x-data="{ mobileOpen: false }">
@@ -53,9 +44,6 @@
                            'font-medium text-slate-500 hover:text-slate-800 hover:bg-slate-100' => ! $isActive($link),
                        ])>
                         {{ $link['label'] }}
-                        @if (! empty($link['badge']))
-                            <span class="ml-1 inline-flex items-center justify-center min-w-[1.1rem] px-1 rounded-full bg-amber-500 text-white text-[10px] font-bold">{{ $link['badge'] }}</span>
-                        @endif
                     </a>
                 @endforeach
             </nav>
@@ -66,6 +54,9 @@
                     <span class="text-[10px] font-bold uppercase tracking-widest text-slate-400">Supervisor</span>
                     <span class="text-xs font-semibold text-slate-700">{{ $user->first_name ?? 'Supervisor' }}</span>
                 </div>
+
+                {{-- Notification bell --}}
+                @include('partials.staff-notification-bell')
 
                 <button type="button" @click="mobileOpen = !mobileOpen" aria-label="Toggle menu"
                         class="lg:hidden w-9 h-9 rounded-xl border border-slate-200 bg-white flex items-center
@@ -122,9 +113,6 @@
                        'font-medium text-slate-500 hover:text-slate-800 hover:bg-slate-100' => ! $isActive($link),
                    ])>
                     {{ $link['label'] }}
-                    @if (! empty($link['badge']))
-                        <span class="ml-1 inline-flex items-center justify-center min-w-[1.1rem] px-1 rounded-full bg-amber-500 text-white text-[10px] font-bold">{{ $link['badge'] }}</span>
-                    @endif
                 </a>
             @endforeach
         </div>

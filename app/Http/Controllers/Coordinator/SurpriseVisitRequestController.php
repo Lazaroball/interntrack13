@@ -6,9 +6,7 @@ use App\Helpers\ActivityLogger;
 use App\Http\Controllers\Controller;
 use App\Models\Deployment;
 use App\Models\HeadUnavailabilityReport;
-use App\Models\Supervisor;
 use App\Models\SurpriseVisitRequest;
-use App\Notifications\SurpriseVisitRequested;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
 
@@ -66,6 +64,7 @@ class SurpriseVisitRequestController extends Controller
             $reportId = $report->id;
         }
 
+        // The supervisor is notified by SupervisorNoticeServiceProvider when this row is created.
         $visit = SurpriseVisitRequest::create([
             'partner_school_id' => $schoolId,
             'supervisor_id'     => $supervisorId,
@@ -76,9 +75,6 @@ class SurpriseVisitRequestController extends Controller
         ]);
 
         $visit->load('partnerSchool');
-
-        Supervisor::with('user')->find($supervisorId)?->user
-            ?->notify(new SurpriseVisitRequested($visit, route('supervisor.reports.index', ['tab' => 'visits'])));
 
         ActivityLogger::log(
             'Requested',

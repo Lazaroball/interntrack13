@@ -30,8 +30,10 @@
               class="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-red-500 text-white text-[10px] font-bold flex items-center justify-center"></span>
     </button>
 
+    {{-- Phone: pinned under the header, full width. sm and up: attached to the bell. --}}
     <div x-show="open" x-cloak @click.outside="open = false"
-         class="absolute right-0 mt-2 w-80 max-w-[90vw] bg-white rounded-xl border border-slate-100 shadow-lg shadow-slate-200/60 z-50 overflow-hidden">
+         class="fixed inset-x-3 top-[4.5rem] z-50 overflow-hidden rounded-xl border border-slate-100 bg-white shadow-lg shadow-slate-200/60
+                sm:absolute sm:left-auto sm:right-0 sm:top-auto sm:mt-2 sm:w-80">
 
         <div class="px-4 py-3 border-b border-slate-100 flex items-center justify-between">
             <p class="text-sm font-bold text-slate-800">Notifications</p>
@@ -41,12 +43,12 @@
             </form>
         </div>
 
-        <div class="max-h-80 overflow-y-auto">
+        <div class="max-h-[60vh] sm:max-h-80 overflow-y-auto">
             <template x-for="n in items" :key="n.id">
                 <a :href="n.url" class="block px-4 py-3 border-b border-slate-50 hover:bg-blue-50/40"
                    :class="n.unread ? 'bg-blue-50/60' : ''">
                     <p class="text-sm font-semibold text-slate-800" x-text="n.title"></p>
-                    <p class="text-xs text-slate-600 mt-0.5" x-text="n.message"></p>
+                    <p class="text-xs text-slate-600 mt-0.5 break-words" x-text="n.message"></p>
                     <p class="text-[11px] text-slate-400 mt-1" x-text="n.time"></p>
                 </a>
             </template>

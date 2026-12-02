@@ -328,6 +328,9 @@ class DeploymentController extends Controller
 
     /**
      * Reassign supervisor for several already-deployed students.
+     *
+     * Each deployment is saved one by one (not with a single bulk query) so the
+     * new supervisor's notification fires.
      */
     public function bulkUpdateSupervisor(Request $request)
     {
@@ -340,7 +343,10 @@ class DeploymentController extends Controller
         Deployment::whereIn('id', $validated['deployment_ids'])
             ->deployed()
             ->whereNull('completed_at')
-            ->update(['supervisor_id' => $validated['supervisor_id']]);
+            ->get()
+            ->each(fn (Deployment $deployment) => $deployment->update([
+                'supervisor_id' => $validated['supervisor_id'],
+            ]));
 
         return redirect()
             ->route('coordinator.deployments.index')
@@ -371,39 +377,32 @@ class DeploymentController extends Controller
      * Approved requirements stay approved.
      * (Route: deployments.cancel)
      */
-    /**
- * Cancel a deployment. The student stays accepted and can choose a school again.
- * Approved requirements stay approved.
- * (Route: deployments.cancel)
- */
-public function cancel(Request $request, Deployment $deployment)
-{
-    if ($deployment->completed_at) {
-        return back()->with('error', 'A completed deployment cannot be cancelled.');
-    }
+    public function cancel(Request $request, Deployment $deployment)
+    {
+        if ($deployment->completed_at) {
+            return back()->with('error', 'A completed deployment cannot be cancelled.');
+        }
 
-    if ($deployment->status === 'cancelled') {
-        return back()->with('error', 'This deployment is already cancelled.');
-    }
+        if ($deployment->status === 'cancelled') {
+            return back()->with('error', 'This deployment is already cancelled.');
+        }
 
-    $deployment->update(['status' => 'cancelled']);
+        $deployment->update(['status' => 'cancelled']);
 
-    $message = 'Deployment cancelled. The student can choose a school again.';
+        // Coming from the student's review page: go back there.
+        if ($request->input('from') === 'review') {
+            return redirect()
+                ->route('coordinator.requirements.review.show', [
+                    'student' => $deployment->student_id,
+                    'stage'   => $deployment->program,
+                ])
+                ->with('success', 'Deployment cancelled. The student can choose a school again.');
+        }
 
-    // Coming from the student's review page: go back there.
-    if ($request->input('from') === 'review') {
         return redirect()
-            ->route('coordinator.requirements.review.show', [
-                'student' => $deployment->student_id,
-                'stage'   => $deployment->program,
-            ])
-            ->with('success', $message);
+            ->route('coordinator.deployments.index')
+            ->with('success', 'Deployment cancelled. The student can choose a school again.');
     }
-
-    return redirect()
-        ->route('coordinator.deployments.index')
-        ->with('success', $message);
-}
 
     public function destroy(Deployment $deployment)
     {

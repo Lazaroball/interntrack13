@@ -27,6 +27,23 @@ class StaffNotice extends Notification
         );
     }
 
+    /** The given supervisors (Supervisor models). Accounts that are not active are skipped. */
+    public static function toSupervisors($supervisors, string $title, string $message, ?string $url = null): void
+    {
+        $users = collect($supervisors)
+            ->filter()
+            ->map(fn ($supervisor) => $supervisor->user)
+            ->filter(fn ($user) => $user && $user->status)
+            ->unique('id');
+
+        self::toUsers($users, $title, $message, $url);
+    }
+
+    public static function toSupervisor($supervisor, string $title, string $message, ?string $url = null): void
+    {
+        self::toSupervisors([$supervisor], $title, $message, $url);
+    }
+
     /**
      * Never throws, so a failed push can never break the action that called it.
      * Inside a transaction the notice is sent only after it commits.
