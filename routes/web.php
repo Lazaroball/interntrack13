@@ -196,7 +196,7 @@ Route::middleware(['auth', 'role:coordinator'])
             ->group(function () {
                 Route::post('/{student}/confirm', [InternshipEvaluationController::class, 'confirm'])->name('confirm');
                 Route::post('/{student}/reopen', [InternshipEvaluationController::class, 'reopen'])->name('reopen');
-                Route::post('/results/{result}/correct', [InternshipEvaluationController::class, 'correct'])->name('correct');
+               
             });
 
         // ── Internship Passing (students with a grade. The coordinator passes first,

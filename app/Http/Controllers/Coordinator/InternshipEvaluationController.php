@@ -6,8 +6,6 @@ use App\Http\Controllers\Controller;
 use App\Models\ActivityLog;
 use App\Models\Coordinator;
 use App\Models\Evaluation;
-use App\Models\OtherEvaluatorResult;
-use App\Models\OtherEvaluatorResultRevision;
 use App\Models\Student;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;

@@ -101,11 +101,11 @@
                 <div class="bg-white rounded-2xl border border-slate-100 shadow-sm overflow-hidden">
                     <div class="px-6 py-4 bg-slate-50 border-b border-slate-100">
                         <h2 class="text-sm font-bold text-slate-800">Other Evaluators ({{ $results->count() }})</h2>
-                        <p class="text-xs text-slate-400 mt-0.5">Check each grade against its photo. Correct it if it does not match.</p>
+                        <p class="text-xs text-slate-400 mt-0.5">Each grade is shown with the photo the evaluator submitted.</p>
                     </div>
 
                     @forelse ($results as $result)
-                        <div class="p-6 border-b border-slate-50 last:border-0 space-y-3" x-data="{ correcting: false }">
+                        <div class="p-6 border-b border-slate-50 last:border-0 space-y-3">
                             <div class="flex flex-wrap items-start justify-between gap-4">
                                 <div class="flex items-start gap-3">
                                     @if ($result->grade_image_url)
@@ -121,17 +121,6 @@
                                 <span class="text-3xl font-extrabold text-slate-800">{{ number_format((float) $result->final_grade, 2) }}</span>
                             </div>
 
-                            @unless ($final)
-                                <button type="button" x-show="! correcting" @click="correcting = true" class="px-4 py-2 rounded-xl border-2 border-amber-300 bg-amber-50 text-amber-800 text-xs font-semibold">Grade does not match the photo, correct it</button>
-                                <form x-show="correcting" x-cloak method="POST" action="{{ route('coordinator.internship-evaluations.correct', $result->id) }}" class="space-y-3 max-w-md"
-                                      onsubmit="return confirm('Save the corrected grade? The original stays in the history.');">
-                                    @csrf
-                                    <input type="number" name="grade" step="0.01" min="0" max="100" required value="{{ (float) $result->final_grade }}" class="{{ $in }} sm:w-48" placeholder="Grade on the photo">
-                                    <textarea name="reason" rows="2" maxlength="500" required class="{{ $in }} resize-none" placeholder="Reason (kept in the history)"></textarea>
-                                    <div class="flex gap-2"><button class="px-4 py-2 rounded-xl bg-blue-600 text-white text-xs font-semibold">Save correction</button>
-                                        <button type="button" @click="correcting = false" class="px-4 py-2 text-slate-500 text-xs font-semibold">Cancel</button></div>
-                                </form>
-                            @endunless
 
                             @if ($result->revisions->count() > 0)
                                 <ul class="text-xs text-slate-500 space-y-0.5">
