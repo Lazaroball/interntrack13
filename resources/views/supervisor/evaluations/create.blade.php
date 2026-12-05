@@ -10,14 +10,16 @@
     <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.x.x/dist/cdn.min.js"></script>
 </head>
 
-@php $areas = config('evaluation_form.areas'); @endphp
+@php
+    $initialScores = collect(old('scores', []))->all();
+@endphp
 
 <body class="min-h-screen bg-slate-50 text-slate-900 antialiased">
 
 <x-supervisor-nav />
 
 <main class="max-w-screen-xl mx-auto px-4 sm:px-6 lg:px-8 py-8"
-      x-data="evaluationForm()">
+      x-data="evaluationForm(@js($form->toScoringLayout()), @js((object) $initialScores))">
 
     <div class="mb-4">
         <a href="{{ route('supervisor.evaluations.index') }}"
@@ -30,13 +32,13 @@
     <div class="mb-6">
         <p class="text-[11px] font-bold tracking-[0.2em] uppercase text-blue-500 mb-0.5">Supervisor · New Evaluation</p>
         <h1 class="text-2xl font-extrabold text-slate-800 leading-tight">Final Teaching Demonstration</h1>
-        <p class="text-sm text-slate-400 mt-0.5">Teaching Skills and Competencies of a Student Teacher</p>
+        <p class="text-sm text-slate-400 mt-0.5">{{ $form->name }}</p>
     </div>
 
     <div x-show="showIncompleteWarning" x-cloak
          class="mb-6 flex items-start gap-2.5 px-4 py-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-600 text-sm">
         <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="w-4 h-4 flex-shrink-0 mt-0.5"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
-        <p><span class="font-semibold">Incomplete form.</span> Please score every criterion (all 27) before saving.</p>
+        <p><span class="font-semibold">Incomplete form.</span> Please score every question (all {{ $form->allCriteria()->count() }}) before saving.</p>
     </div>
 
     @if ($errors->any())
@@ -57,6 +59,7 @@
         @csrf
         <input type="hidden" name="observation_schedule_id" value="{{ $observationSchedule->id }}">
         <input type="hidden" name="student_id" value="{{ $student->id }}">
+        <input type="hidden" name="evaluation_form_version_id" value="{{ $form->id }}">
 
         <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
 
@@ -118,26 +121,8 @@
                     <p><span class="font-semibold">Direction:</span> Kindly rate the student teacher using the given points in each area for the maximum score.</p>
                 </div>
 
-                {{-- Areas I - V --}}
-                @foreach ($areas as $area)
-                    <div class="bg-white rounded-2xl border border-slate-100 shadow-sm shadow-blue-50 overflow-hidden">
-                        <div class="flex items-center justify-between px-6 py-4 bg-slate-50 border-b border-slate-100">
-                            <h3 class="text-sm font-bold text-slate-800">{{ $area['title'] }}</h3>
-                            <span class="text-xs font-bold text-slate-400">
-                                <span x-text="areaTotal({{ $area['start'] }}, {{ $area['end'] }})"></span> / {{ $area['points'] }} pts
-                            </span>
-                        </div>
-                        <div class="divide-y divide-slate-50">
-                            @foreach ($area['criteria'] as $num => $label)
-                                @include('supervisor.evaluations.partials.criterion-row', [
-                                    'num'   => $num,
-                                    'label' => $label,
-                                    'max'   => $area['max'],
-                                ])
-                            @endforeach
-                        </div>
-                    </div>
-                @endforeach
+                @include('supervisor.evaluations.partials.form-areas', ['form' => $form])
+
 
                 {{-- Comments --}}
                 <div class="bg-white rounded-2xl border border-slate-100 shadow-sm shadow-blue-50 p-6">
@@ -159,18 +144,16 @@
                             <h3 class="text-sm font-bold text-slate-800">To Be Accomplished by the Evaluator</h3>
                         </div>
                         <div class="p-6 space-y-3">
-                            @foreach ($areas as $area)
-                                <div class="flex items-center justify-between text-sm">
-                                    <span class="text-slate-500">{{ $area['short'] }}</span>
-                                    <span class="font-semibold text-slate-800"
-                                          x-text="areaTotal({{ $area['start'] }}, {{ $area['end'] }}) + ' / {{ $area['points'] }}'"></span>
-                                </div>
-                            @endforeach
+                            @include('supervisor.evaluations.partials.form-summary', ['form' => $form])
 
                             <div class="pt-3 mt-1 border-t border-slate-100 flex items-center justify-between">
                                 <span class="text-sm font-bold text-slate-700">Total Score</span>
                                 <span class="text-xl font-extrabold text-blue-600" x-text="grandTotal() + ' / 100'"></span>
                             </div>
+
+                            @if ($form->isScaled())
+                                <p class="text-[11px] text-slate-400">This form has {{ $form->totalPoints() + 0 }} points, so the total is scaled to 100.</p>
+                            @endif
 
                             <div class="flex items-center justify-between pt-1">
                                 <span class="text-xs text-slate-400">Descriptive Equivalent</span>
@@ -209,7 +192,7 @@
                             Cancel
                         </a>
                         <p class="text-[11px] text-slate-400 text-center pt-1">
-                            All 27 criteria are required. Saving creates a draft. It is locked only after you confirm it.
+                            All {{ $form->allCriteria()->count() }} questions are required. Saving creates a draft. It is locked only after you confirm it.
                         </p>
                     </div>
 
@@ -219,64 +202,7 @@
     </form>
 </main>
 
-<script>
-    function evaluationForm() {
-        return {
-            scores: {},
-            showIncompleteWarning: false,
-
-            init() {
-                for (let i = 1; i <= 27; i++) this.scores[i] = '';
-            },
-
-            areaTotal(start, end) {
-                let total = 0;
-                for (let i = start; i <= end; i++) total += Number(this.scores[i]) || 0;
-                return Math.round(total * 100) / 100;
-            },
-
-            grandTotal() {
-                return this.areaTotal(1, 27);
-            },
-
-            incompleteCriteria() {
-                const missing = [];
-                for (let i = 1; i <= 27; i++) {
-                    if (this.scores[i] === '' || this.scores[i] === null || Number.isNaN(Number(this.scores[i]))) missing.push(i);
-                }
-                return missing;
-            },
-
-            descriptiveEquivalent() {
-                const t = this.grandTotal();
-                if (t >= 96) return 'Excellent';
-                if (t >= 90) return 'Very Satisfactory';
-                if (t >= 82) return 'Satisfactory';
-                if (t >= 75) return 'Needs Improvement';
-                return 'Poor';
-            },
-
-            descriptiveClass() {
-                const t = this.grandTotal();
-                if (t >= 96) return 'bg-emerald-50 text-emerald-700';
-                if (t >= 90) return 'bg-blue-50 text-blue-700';
-                if (t >= 82) return 'bg-indigo-50 text-indigo-700';
-                if (t >= 75) return 'bg-amber-50 text-amber-700';
-                return 'bg-rose-50 text-rose-700';
-            },
-
-            onSubmit(e) {
-                if (this.incompleteCriteria().length > 0) {
-                    e.preventDefault();
-                    this.showIncompleteWarning = true;
-                    window.scrollTo({ top: 0, behavior: 'smooth' });
-                } else {
-                    this.showIncompleteWarning = false;
-                }
-            }
-        }
-    }
-</script>
+@include('supervisor.evaluations.partials.form-script')
 
 </body>
 </html>

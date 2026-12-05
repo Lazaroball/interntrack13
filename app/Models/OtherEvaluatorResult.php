@@ -11,6 +11,7 @@ class OtherEvaluatorResult extends Model
     use HasFactory;
 
     protected $fillable = [
+        'evaluator_type',
         'evaluation_id', 'student_id', 'deployment_id',
         'evaluator_access_code_id', 'evaluator_profile_id',
         'evaluator_name', 'evaluator_role', 'evaluator_school',
@@ -23,6 +24,12 @@ class OtherEvaluatorResult extends Model
     ];
 
     public function evaluation() { return $this->belongsTo(Evaluation::class); }
+
+    /** "University evaluator" / "Cooperating school evaluator". Old results (no type) count as cooperating school. */
+    public function getTypeLabelAttribute(): string
+    {
+        return EvaluatorAccessCode::typeLabel($this->evaluator_type);
+    }
     public function student()    { return $this->belongsTo(Student::class); }
     public function deployment() { return $this->belongsTo(Deployment::class); }
     public function accessCode() { return $this->belongsTo(EvaluatorAccessCode::class, 'evaluator_access_code_id'); }

@@ -11,7 +11,6 @@
 </head>
 
 @php
-    $areas  = config('evaluation_form.areas');
     $passed = $breakdown['result'] === 'passed';
     $others = $evaluation->otherEvaluatorResults;
     $count  = $others->count() + 1;
@@ -81,12 +80,7 @@
                     <a href="{{ route('supervisor.evaluations.edit', $evaluation->id) }}" class="text-xs font-bold text-indigo-600 hover:underline">Edit scores</a>
                 </div>
                 <div class="p-6 space-y-3">
-                    @foreach ($areas as $area)
-                        <div class="flex items-center justify-between text-sm">
-                            <span class="text-slate-500">{{ $area['short'] }}</span>
-                            <span class="font-semibold text-slate-800">{{ $evaluation->sumCriteriaPublic($area['start'], $area['end']) }} / {{ $area['points'] }}</span>
-                        </div>
-                    @endforeach
+                    @include('supervisor.evaluations.partials.area-scores', ['evaluation' => $evaluation])
                     <div class="pt-3 mt-1 border-t border-slate-100 flex items-center justify-between">
                         <span class="text-sm font-bold text-slate-700">Total</span>
                         <span class="text-xl font-extrabold text-blue-600">{{ number_format($breakdown['supervisor_total'], 2) }} / 100</span>
@@ -109,7 +103,7 @@
                             @endif
                             <div class="leading-tight">
                                 <p class="text-sm font-semibold text-slate-800">{{ $result->evaluator_name }}</p>
-                                <p class="text-xs text-slate-400">{{ $result->evaluator_role ?: 'No role' }}</p>
+                                <p class="text-xs text-slate-400">{{ $result->type_label }} · {{ $result->evaluator_role ?: 'No role' }}</p>
                             </div>
                         </div>
                         <span class="text-sm font-bold text-slate-800">{{ number_format((float) $result->final_grade, 2) }}</span>

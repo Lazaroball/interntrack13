@@ -12,8 +12,8 @@
 </head>
 
 @php
-    $canModify    = $observation->status === 'scheduled';
-    $isInternship = $observation->program === 'Internship';
+    $canModify = $observation->status === 'scheduled';
+    $backUrl   = $canModify ? route('supervisor.observations.index') : route('supervisor.observations.history');
 @endphp
 
 <body class="min-h-screen bg-slate-50 text-slate-900 antialiased">
@@ -23,18 +23,16 @@
 <main class="max-w-screen-xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-6">
 
     <div>
-        <a href="{{ route('supervisor.observations.index') }}"
+        <a href="{{ $backUrl }}"
            class="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-400 hover:text-blue-600 transition-colors mb-2">
             <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" class="w-3.5 h-3.5"><polyline points="15 18 9 12 15 6"/></svg>
-            Back to Observations
+            {{ $canModify ? 'Back to Observation' : 'Back to History' }}
         </a>
         <p class="text-[11px] font-bold tracking-[0.2em] uppercase text-blue-500 mb-0.5">Supervisor</p>
         <h1 class="text-2xl font-extrabold text-slate-800 leading-tight">
-            {{ $isInternship ? 'Final Observation' : 'Field Study Visit' }}
+            {{ $observation->type_label }}
         </h1>
-        <p class="text-sm text-slate-400 mt-0.5">
-            {{ $isInternship ? 'Graded with the evaluation form after it is completed.' : 'Not graded. A note is optional when you complete the visit.' }}
-        </p>
+        <p class="text-sm text-slate-400 mt-0.5">A note is optional when you complete the visit.</p>
     </div>
 
     @foreach (['success' => 'emerald', 'error' => 'rose'] as $key => $color)
@@ -83,7 +81,7 @@
                 <div class="grid grid-cols-1 sm:grid-cols-3 gap-5">
                     <div>
                         <p class="text-xs font-bold uppercase tracking-widest text-slate-400 mb-1.5">Type</p>
-                        <p class="text-sm font-semibold text-slate-800">{{ $isInternship ? 'Internship · Final' : 'Field Study · Visit' }}</p>
+                        <p class="text-sm font-semibold text-slate-800">{{ $observation->type_label }}</p>
                     </div>
                     <div>
                         <p class="text-xs font-bold uppercase tracking-widest text-slate-400 mb-1.5">Course / Major</p>
@@ -122,7 +120,7 @@
                     <p class="text-sm text-slate-600 leading-relaxed">{{ $observation->remarks ?? 'No remarks added.' }}</p>
                 </div>
 
-                @if ($observation->status === 'completed' && ! $isInternship)
+                @if ($observation->status === 'completed')
                     <div class="border-t border-slate-100"></div>
                     <div>
                         <p class="text-xs font-bold uppercase tracking-widest text-slate-400 mb-1.5">Visit Note</p>
@@ -156,47 +154,26 @@
                 </div>
             </div>
 
-            {{-- Internship: link to the evaluation once completed --}}
-            @if ($isInternship && $observation->status === 'completed')
-                <div class="bg-white rounded-2xl border border-slate-100 shadow-sm shadow-blue-50 px-6 py-6 space-y-3">
-                    <p class="text-xs font-bold uppercase tracking-widest text-slate-400 mb-1">Evaluation</p>
-
-                    @if ($observation->evaluation)
-                        <a href="{{ route('supervisor.evaluations.show', $observation->evaluation->id) }}"
-                           class="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-blue-50 text-blue-700 border border-blue-200/60 hover:bg-blue-600 hover:text-white hover:border-blue-600 text-sm font-semibold transition-all duration-150">
-                            View Evaluation
-                        </a>
-                    @else
-                        <a href="{{ route('supervisor.evaluations.create', ['observationSchedule' => $observation->id, 'student' => $observation->student_id]) }}"
-                           class="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold transition-all duration-150 shadow-sm shadow-blue-200">
-                            Start Evaluation
-                        </a>
-                    @endif
-                </div>
-            @endif
-
             @if ($canModify)
                 <div class="bg-white rounded-2xl border border-slate-100 shadow-sm shadow-blue-50 px-6 py-6 space-y-3">
                     <p class="text-xs font-bold uppercase tracking-widest text-slate-400 mb-1">Actions</p>
 
                     <a href="{{ route('supervisor.observations.edit', $observation) }}"
                        class="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-indigo-50 text-indigo-700 border border-indigo-200/60 hover:bg-indigo-600 hover:text-white hover:border-indigo-600 text-sm font-semibold transition-all duration-150">
-                        Edit Observation
+                        Edit Visit
                     </a>
 
                     <form action="{{ route('supervisor.observations.complete', $observation) }}" method="POST"
-                          onsubmit="return confirm('Mark this observation as completed?');" class="space-y-2">
+                          onsubmit="return confirm('Mark this visit as completed? It moves to History.');" class="space-y-2">
                         @csrf
                         @method('PATCH')
 
-                        @unless ($isInternship)
-                            <label for="note" class="block text-[11px] font-bold uppercase tracking-widest text-slate-400">
+                        <label for="note" class="block text-[11px] font-bold uppercase tracking-widest text-slate-400">
                                 Visit note <span class="normal-case font-medium">(optional)</span>
                             </label>
                             <textarea name="note" id="note" rows="3" maxlength="2000"
                                       placeholder="What did you observe during the visit?"
                                       class="w-full px-3 py-2 rounded-xl border-2 border-slate-200 bg-white text-sm text-slate-700 placeholder-slate-400 outline-none focus:ring-2 focus:ring-blue-300 focus:border-blue-400 resize-none"></textarea>
-                        @endunless
 
                         <button type="submit"
                                 class="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-emerald-50 text-emerald-700 border border-emerald-200/60 hover:bg-emerald-600 hover:text-white hover:border-emerald-600 text-sm font-semibold transition-all duration-150">
@@ -205,12 +182,12 @@
                     </form>
 
                     <form action="{{ route('supervisor.observations.cancel', $observation) }}" method="POST"
-                          onsubmit="return confirm('Cancel this observation?');">
+                          onsubmit="return confirm('Cancel this visit? It moves to History.');">
                         @csrf
                         @method('PATCH')
                         <button type="submit"
                                 class="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-rose-50 text-rose-600 border border-rose-200/60 hover:bg-rose-600 hover:text-white hover:border-rose-600 text-sm font-semibold transition-all duration-150">
-                            Cancel Observation
+                            Cancel Visit
                         </button>
                     </form>
                 </div>

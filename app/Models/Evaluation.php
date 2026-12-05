@@ -16,13 +16,10 @@ class Evaluation extends Model
     protected $fillable = [
         'observation_schedule_id', 'student_id', 'supervisor_id', 'deployment_id',
         'block', 'cooperating_school', 'major', 'evaluation_date', 'comments',
+        'evaluation_form_version_id',
 
-        'criterion_1_score', 'criterion_2_score', 'criterion_3_score', 'criterion_4_score', 'criterion_5_score',
-        'criterion_6_score', 'criterion_7_score', 'criterion_8_score', 'criterion_9_score',
-        'criterion_10_score', 'criterion_11_score', 'criterion_12_score', 'criterion_13_score', 'criterion_14_score',
-        'criterion_15_score', 'criterion_16_score', 'criterion_17_score', 'criterion_18_score', 'criterion_19_score',
-        'criterion_20_score', 'criterion_21_score', 'criterion_22_score', 'criterion_23_score', 'criterion_24_score',
-        'criterion_25_score', 'criterion_26_score', 'criterion_27_score',
+        // The old criterion_1_score … criterion_27_score columns are no longer written.
+        // Scores live in evaluation_scores (one row per question).
 
         'supervisor_total_score', 'other_evaluators_count', 'other_evaluators_average',
         'demo_average', 'activities_grade', 'final_grade', 'passing_grade', 'result',
@@ -47,21 +44,6 @@ class Evaluation extends Model
         'final_grade'              => 'decimal:2',
         'passing_grade'            => 'decimal:2',
         'other_evaluators_count'   => 'integer',
-
-        'criterion_1_score' => 'decimal:2', 'criterion_2_score' => 'decimal:2',
-        'criterion_3_score' => 'decimal:2', 'criterion_4_score' => 'decimal:2',
-        'criterion_5_score' => 'decimal:2', 'criterion_6_score' => 'decimal:2',
-        'criterion_7_score' => 'decimal:2', 'criterion_8_score' => 'decimal:2',
-        'criterion_9_score' => 'decimal:2', 'criterion_10_score' => 'decimal:2',
-        'criterion_11_score' => 'decimal:2', 'criterion_12_score' => 'decimal:2',
-        'criterion_13_score' => 'decimal:2', 'criterion_14_score' => 'decimal:2',
-        'criterion_15_score' => 'decimal:2', 'criterion_16_score' => 'decimal:2',
-        'criterion_17_score' => 'decimal:2', 'criterion_18_score' => 'decimal:2',
-        'criterion_19_score' => 'decimal:2', 'criterion_20_score' => 'decimal:2',
-        'criterion_21_score' => 'decimal:2', 'criterion_22_score' => 'decimal:2',
-        'criterion_23_score' => 'decimal:2', 'criterion_24_score' => 'decimal:2',
-        'criterion_25_score' => 'decimal:2', 'criterion_26_score' => 'decimal:2',
-        'criterion_27_score' => 'decimal:2',
     ];
 
     /* ------------------------------ Relationships ------------------------------ */
@@ -72,6 +54,18 @@ class Evaluation extends Model
     public function observationSchedule() { return $this->belongsTo(ObservationSchedule::class, 'observation_schedule_id'); }
     public function confirmedBy()         { return $this->belongsTo(User::class, 'confirmed_by'); }
     public function coordinatorConfirmedBy() { return $this->belongsTo(Coordinator::class, 'coordinator_confirmed_by'); }
+
+    /** The form version this evaluation is graded with. */
+    public function formVersion()
+    {
+        return $this->belongsTo(EvaluationFormVersion::class, 'evaluation_form_version_id');
+    }
+
+    /** One row per answered question. */
+    public function scores()
+    {
+        return $this->hasMany(EvaluationScore::class);
+    }
 
     /** Every evaluator grade for this student's Internship deployment. */
     public function otherEvaluatorResults()
@@ -99,48 +93,85 @@ class Evaluation extends Model
         return $this->coordinator_confirmed_at !== null;
     }
 
+    /** Every question of the form has a score. */
     public function isComplete(): bool
     {
-        for ($i = 1; $i <= 27; $i++) {
-            if ($this->{"criterion_{$i}_score"} === null) {
-                return false;
-            }
+        $form = $this->form();
+
+        if (! $form) {
+            return false;
         }
 
-        return true;
+        $scores = $this->scoreMap();
+
+        return $form->allCriteria()->every(fn ($c) => array_key_exists($c->id, $scores));
+    }
+
+    /** Number of questions on this evaluation's form. */
+    public function criteriaCount(): int
+    {
+        return $this->form()?->allCriteria()->count() ?? 0;
     }
 
     /* ------------------------------ Evaluation areas ---------------------------- */
 
-    public function getAreaOneScoreAttribute(): float   { return $this->sumCriteria(1, 5); }
-    public function getAreaTwoScoreAttribute(): float   { return $this->sumCriteria(6, 9); }
-    public function getAreaThreeScoreAttribute(): float { return $this->sumCriteria(10, 19); }
-    public function getAreaFourScoreAttribute(): float  { return $this->sumCriteria(20, 24); }
-    public function getAreaFiveScoreAttribute(): float  { return $this->sumCriteria(25, 27); }
-
-    protected function sumCriteria(int $start, int $end): float
+    /** The form version (areas and questions loaded). */
+    public function form(): ?EvaluationFormVersion
     {
-        $total = 0;
+        $form = $this->relationLoaded('formVersion')
+            ? $this->formVersion
+            : $this->formVersion()->first();
 
-        for ($i = $start; $i <= $end; $i++) {
-            $total += (float) ($this->{"criterion_{$i}_score"} ?? 0);
+        if ($form) {
+            $form->loadedAreas();
+            $this->setRelation('formVersion', $form);
         }
 
-        return $total;
+        return $form;
     }
 
-    public function sumCriteriaPublic(int $start, int $end): float
+    /** [criterion_id => score] */
+    public function scoreMap(): array
     {
-        return $this->sumCriteria($start, $end);
+        $scores = $this->relationLoaded('scores') ? $this->scores : $this->scores()->get();
+        $this->setRelation('scores', $scores);
+
+        return $scores->mapWithKeys(fn ($s) => [$s->evaluation_form_criterion_id => (float) $s->score])->all();
     }
 
+    /**
+     * Per-area result, in form order:
+     *  [['area' => EvaluationFormArea, 'score' => float, 'points' => float], ...]
+     */
+    public function areaScores(): array
+    {
+        $form = $this->form();
+
+        if (! $form) {
+            return [];
+        }
+
+        $scores = $this->scoreMap();
+
+        return $form->loadedAreas()->map(fn ($area) => [
+            'area'   => $area,
+            'score'  => round($area->criteria->sum(fn ($c) => $scores[$c->id] ?? 0), 2),
+            'points' => $area->points(),
+        ])->values()->all();
+    }
+
+    /** Raw points earned (before scaling to 100). */
+    public function rawSupervisorPoints(): float
+    {
+        return round(collect($this->areaScores())->sum('score'), 2);
+    }
+
+    /** Supervisor total out of 100. Scaled when the form's points do not add up to 100. */
     public function calculateSupervisorTotal(): float
     {
-        return round(
-            $this->area_one_score + $this->area_two_score + $this->area_three_score
-            + $this->area_four_score + $this->area_five_score,
-            2
-        );
+        $form = $this->form();
+
+        return $form ? $form->scaleTo100($this->rawSupervisorPoints()) : 0.0;
     }
 
     /* ------------------------------ Grade computation --------------------------- */
@@ -224,6 +255,7 @@ class Evaluation extends Model
     public function recalculate(): array
     {
         $this->unsetRelation('otherEvaluatorResults');
+        $this->unsetRelation('scores');
         $this->load(['student', 'deployment.partnerSchool']);
 
         $b = $this->computeBreakdown();

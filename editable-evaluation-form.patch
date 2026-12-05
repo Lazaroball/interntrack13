@@ -1,0 +1,2672 @@
+diff --git a/app/Http/Controllers/Supervisor/EvaluationFormController.php b/app/Http/Controllers/Supervisor/EvaluationFormController.php
+new file mode 100644
+index 0000000..45ff6f0
+--- /dev/null
++++ b/app/Http/Controllers/Supervisor/EvaluationFormController.php
+@@ -0,0 +1,240 @@
++<?php
++
++namespace App\Http\Controllers\Supervisor;
++
++use App\Helpers\ActivityLogger;
++use App\Http\Controllers\Controller;
++use App\Models\EvaluationFormVersion;
++use Illuminate\Http\Request;
++use Illuminate\Support\Facades\DB;
++use Illuminate\Support\Facades\Validator;
++use Illuminate\Validation\ValidationException;
++
++/**
++ * Supervisors edit the Internship evaluation form (one form shared by all supervisors).
++ *
++ *  - Editing always happens on a draft copy. Publishing the draft makes it the
++ *    form for NEW evaluations. Evaluations already started keep their version.
++ *  - Published versions are never changed, except their name.
++ *  - If the points do not add up to 100, the supervisor total is scaled to 100.
++ *
++ * Routes are inside the role:supervisor group, so only supervisors reach this.
++ */
++class EvaluationFormController extends Controller
++{
++    public function index()
++    {
++        $current = EvaluationFormVersion::current()?->load('areas.criteria', 'publishedBy');
++        $draft   = EvaluationFormVersion::draft()?->load('areas.criteria', 'createdBy');
++
++        $history = EvaluationFormVersion::published()
++            ->with('publishedBy')
++            ->withCount('evaluations')
++            ->latest('published_at')->latest('id')
++            ->get();
++
++        return view('supervisor.evaluation-form.index', compact('current', 'draft', 'history'));
++    }
++
++    /** Open the shared draft, creating it from the current form if there is none. */
++    public function startDraft(Request $request)
++    {
++        DB::transaction(function () use ($request) {
++            if (EvaluationFormVersion::where('status', EvaluationFormVersion::STATUS_DRAFT)->lockForUpdate()->exists()) {
++                return;
++            }
++
++            $current = EvaluationFormVersion::current();
++
++            $draft = $current
++                ? $current->duplicateAsDraft($request->user()->id)
++                : EvaluationFormVersion::create([
++                    'name'       => 'Evaluation Form',
++                    'status'     => EvaluationFormVersion::STATUS_DRAFT,
++                    'created_by' => $request->user()->id,
++                ]);
++
++            ActivityLogger::log('create', 'Evaluation Form', "Started a draft of the evaluation form \"{$draft->name}\".", $draft);
++        });
++
++        return redirect()->route('supervisor.evaluation-form.draft');
++    }
++
++    public function editDraft()
++    {
++        $draft = EvaluationFormVersion::draft();
++
++        if (! $draft) {
++            return redirect()->route('supervisor.evaluation-form.index')
++                ->with('info', 'There is no draft. Click "Edit form" to start one.');
++        }
++
++        $draft->load('areas.criteria');
++
++        return view('supervisor.evaluation-form.edit', [
++            'draft'   => $draft,
++            'current' => EvaluationFormVersion::current(),
++        ]);
++    }
++
++    /** Save the draft, or save and publish it (action=publish). */
++    public function saveDraft(Request $request)
++    {
++        $request->validate([
++            'payload' => ['required', 'string'],
++            'stamp'   => ['nullable', 'string'],
++            'action'  => ['required', 'in:save,publish'],
++        ]);
++
++        $publish = $request->input('action') === 'publish';
++        $data    = json_decode($request->input('payload'), true);
++
++        if (! is_array($data)) {
++            throw ValidationException::withMessages(['payload' => 'The form could not be read. Please try again.']);
++        }
++
++        $data = $this->validatePayload($data, $publish);
++
++        $result = DB::transaction(function () use ($request, $data, $publish) {
++            $draft = EvaluationFormVersion::where('status', EvaluationFormVersion::STATUS_DRAFT)
++                ->lockForUpdate()->latest('id')->first();
++
++            if (! $draft) {
++                return 'missing';
++            }
++
++            // Another supervisor saved the draft after this page was opened.
++            if ($request->filled('stamp') && $request->input('stamp') !== (string) $draft->updated_at?->timestamp) {
++                return 'stale';
++            }
++
++            // A draft has no evaluations yet, so its areas and questions can simply be replaced.
++            $draft->areas()->delete();
++
++            foreach (array_values($data['areas']) as $i => $area) {
++                $newArea = $draft->areas()->create([
++                    'title'      => trim((string) $area['title']),
++                    'sort_order' => $i + 1,
++                    'max_score'  => (float) $area['max_score'],
++                ]);
++
++                foreach (array_values($area['criteria'] ?? []) as $j => $c) {
++                    $newArea->criteria()->create([
++                        'text'       => trim((string) $c['text']),
++                        'sort_order' => $j + 1,
++                    ]);
++                }
++            }
++
++            $draft->name = trim($data['name']);
++            $draft->touch();
++
++            if ($publish) {
++                $draft->forceFill([
++                    'status'       => EvaluationFormVersion::STATUS_PUBLISHED,
++                    'published_at' => now(),
++                    'published_by' => $request->user()->id,
++                ])->save();
++
++                ActivityLogger::log('publish', 'Evaluation Form', "Published the evaluation form \"{$draft->name}\".", $draft);
++            }
++
++            return $draft->fresh('areas.criteria');
++        });
++
++        if ($result === 'missing') {
++            return redirect()->route('supervisor.evaluation-form.index')
++                ->with('error', 'The draft no longer exists. It may have been published or discarded by another supervisor.');
++        }
++
++        if ($result === 'stale') {
++            return redirect()->route('supervisor.evaluation-form.draft')
++                ->with('error', 'Another supervisor saved this draft after you opened it. Their changes are shown below. Please make your changes again.');
++        }
++
++        if ($publish) {
++            $scaled = $result->isScaled()
++                ? sprintf(' Its points add up to %s, so supervisor totals are scaled to 100.', $result->totalPoints() + 0)
++                : '';
++
++            return redirect()->route('supervisor.evaluation-form.index')
++                ->with('success', "\"{$result->name}\" is published. New evaluations will use it; evaluations already started keep their form.{$scaled}");
++        }
++
++        return redirect()->route('supervisor.evaluation-form.draft')
++            ->with('success', 'Draft saved. It is not used for evaluations until you publish it.');
++    }
++
++    public function discardDraft()
++    {
++        $draft = EvaluationFormVersion::draft();
++
++        if ($draft) {
++            ActivityLogger::log('delete', 'Evaluation Form', "Discarded the draft evaluation form \"{$draft->name}\".", $draft);
++            $draft->delete();
++        }
++
++        return redirect()->route('supervisor.evaluation-form.index')
++            ->with('success', 'Draft discarded. The published form was not changed.');
++    }
++
++    public function show(EvaluationFormVersion $version)
++    {
++        if ($version->isDraft()) {
++            return redirect()->route('supervisor.evaluation-form.draft');
++        }
++
++        $version->load('areas.criteria', 'publishedBy')->loadCount('evaluations');
++
++        return view('supervisor.evaluation-form.show', compact('version'));
++    }
++
++    /** Only the name of a published version can change. */
++    public function rename(Request $request, EvaluationFormVersion $version)
++    {
++        $data = $request->validate(['name' => ['required', 'string', 'max:255']]);
++
++        $old = $version->name;
++        $version->update(['name' => trim($data['name'])]);
++
++        ActivityLogger::log('update', 'Evaluation Form', "Renamed the evaluation form \"{$old}\" to \"{$version->name}\".", $version);
++
++        return back()->with('success', 'Form name updated.');
++    }
++
++    /**
++     * Drafts may be incomplete. Publishing needs a name, at least one area,
++     * and every area needs a title, a max score and at least one question.
++     */
++    private function validatePayload(array $data, bool $publish): array
++    {
++        $rules = [
++            'name'                    => ['required', 'string', 'max:255'],
++            'areas'                   => [$publish ? 'required' : 'present', 'array', 'max:50'],
++            'areas.*.title'           => [$publish ? 'required' : 'nullable', 'string', 'max:255'],
++            'areas.*.max_score'       => [$publish ? 'required' : 'nullable', 'numeric', $publish ? 'gt:0' : 'min:0', 'max:1000'],
++            'areas.*.criteria'        => [$publish ? 'required' : 'present', 'array', 'max:100'],
++            'areas.*.criteria.*.text' => [$publish ? 'required' : 'nullable', 'string', 'max:2000'],
++        ];
++
++        $messages = [
++            'name.required'                    => 'Give the form a name.',
++            'areas.required'                   => 'Add at least one area before publishing.',
++            'areas.*.title.required'           => 'Every area needs a title.',
++            'areas.*.max_score.required'       => 'Every area needs a max score per question.',
++            'areas.*.max_score.gt'             => 'The max score per question must be more than 0.',
++            'areas.*.criteria.required'        => 'Every area needs at least one question.',
++            'areas.*.criteria.*.text.required' => 'A question is empty. Type it or remove it.',
++        ];
++
++        $validated = Validator::make($data, $rules, $messages)->validate();
++
++        foreach ($validated['areas'] as &$area) {
++            $area['title']     = $area['title'] ?? '';
++            $area['max_score'] = $area['max_score'] ?? 0;
++            $area['criteria']  = array_map(fn ($c) => ['text' => $c['text'] ?? ''], $area['criteria'] ?? []);
++        }
++
++        return $validated;
++    }
++}
+diff --git a/app/Http/Controllers/Supervisor/SupervisorEvaluationController.php b/app/Http/Controllers/Supervisor/SupervisorEvaluationController.php
+index 5e830ad..86d61e1 100644
+--- a/app/Http/Controllers/Supervisor/SupervisorEvaluationController.php
++++ b/app/Http/Controllers/Supervisor/SupervisorEvaluationController.php
+@@ -5,6 +5,8 @@
+ use App\Http\Controllers\Controller;
+ use App\Models\Deployment;
+ use App\Models\Evaluation;
++use App\Models\EvaluationFormVersion;
++use App\Models\EvaluationScore;
+ use App\Models\ObservationSchedule;
+ use App\Models\Student;
+ use App\Models\Supervisor;
+@@ -14,14 +16,6 @@
+ 
+ class SupervisorEvaluationController extends Controller
+ {
+-    protected array $areaCriterionCaps = [
+-        ['start' => 1,  'end' => 5,  'max' => 5],
+-        ['start' => 6,  'end' => 9,  'max' => 5],
+-        ['start' => 10, 'end' => 19, 'max' => 3],
+-        ['start' => 20, 'end' => 24, 'max' => 2],
+-        ['start' => 25, 'end' => 27, 'max' => 5],
+-    ];
+-
+     protected function currentSupervisor(): Supervisor
+     {
+         $supervisor = Supervisor::where('user_id', Auth::id())->first();
+@@ -76,39 +70,68 @@ protected function assertObservationScheduleIsEvaluable(ObservationSchedule $o,
+         );
+     }
+ 
+-    protected function criterionValidationRules(): array
++    /** The published form used for new evaluations. */
++    protected function currentForm(): ?EvaluationFormVersion
++    {
++        return EvaluationFormVersion::current()?->load('areas.criteria');
++    }
++
++    /** One rule per question: scores[<criterion id>] between 0 and the area's max. */
++    protected function criterionValidationRules(EvaluationFormVersion $form): array
+     {
+-        $rules = [];
++        $rules = ['scores' => ['required', 'array']];
+ 
+-        foreach ($this->areaCriterionCaps as $area) {
+-            for ($i = $area['start']; $i <= $area['end']; $i++) {
+-                $rules["criterion_{$i}_score"] = ['required', 'numeric', 'min:0', 'max:' . $area['max']];
++        foreach ($form->loadedAreas() as $area) {
++            foreach ($area->criteria as $c) {
++                $rules["scores.{$c->id}"] = ['required', 'numeric', 'min:0', 'max:' . (float) $area->max_score];
+             }
+         }
+ 
+         return $rules;
+     }
+ 
+-    protected function baseValidationRules(): array
++    protected function criterionValidationMessages(EvaluationFormVersion $form): array
++    {
++        $messages = [];
++        $n = 0;
++
++        foreach ($form->allCriteria() as $c) {
++            $n++;
++            $messages["scores.{$c->id}.required"] = "Question {$n} needs a score.";
++            $messages["scores.{$c->id}.numeric"]  = "Question {$n} must be a number.";
++            $messages["scores.{$c->id}.min"]      = "Question {$n} cannot be below 0.";
++            $messages["scores.{$c->id}.max"]      = "Question {$n} is above its maximum score.";
++        }
++
++        return $messages;
++    }
++
++    protected function baseValidationRules(EvaluationFormVersion $form): array
+     {
+         return array_merge([
+             'evaluation_date' => ['required', 'date'],
+             'comments'        => ['nullable', 'string'],
+-        ], $this->criterionValidationRules());
++        ], $this->criterionValidationRules($form));
+     }
+ 
+-    protected function computeSupervisorTotal(array $validated): float
++    /** Replace this evaluation's scores with the validated ones, then store the total. */
++    protected function saveScores(Evaluation $evaluation, EvaluationFormVersion $form, array $scores): void
+     {
+-        $evaluation = new Evaluation();
++        $ids = $form->allCriteria()->pluck('id');
+ 
+-        foreach ($this->areaCriterionCaps as $area) {
+-            for ($i = $area['start']; $i <= $area['end']; $i++) {
+-                $key = "criterion_{$i}_score";
+-                $evaluation->{$key} = $validated[$key];
+-            }
++        $evaluation->scores()->whereNotIn('evaluation_form_criterion_id', $ids)->delete();
++
++        foreach ($ids as $id) {
++            EvaluationScore::updateOrCreate(
++                ['evaluation_id' => $evaluation->id, 'evaluation_form_criterion_id' => $id],
++                ['score' => $scores[$id]]
++            );
+         }
+ 
+-        return $evaluation->calculateSupervisorTotal();
++        $evaluation->unsetRelation('scores');
++        $evaluation->setRelation('formVersion', $form);
++
++        $evaluation->forceFill(['supervisor_total_score' => $evaluation->calculateSupervisorTotal()])->save();
+     }
+ 
+     protected function ownedEvaluation(Evaluation $evaluation, Supervisor $supervisor): void
+@@ -184,7 +207,15 @@ public function create(ObservationSchedule $observationSchedule, Student $studen
+                     ->with('info', 'An evaluation for this observation already exists. You can edit it here.');
+         }
+ 
++        $form = $this->currentForm();
++
++        if (! $form) {
++            return redirect()->route('supervisor.evaluation-form.index')
++                ->with('error', 'There is no published evaluation form yet. Publish one first.');
++        }
++
+         return view('supervisor.evaluations.create', [
++            'form'                => $form,
+             'observationSchedule' => $observationSchedule,
+             'student'             => $student,
+             'supervisor'          => $supervisor,
+@@ -192,7 +223,6 @@ public function create(ObservationSchedule $observationSchedule, Student $studen
+             'cooperatingSchool'   => $deployment->partnerSchool?->school_name,
+             'major'               => $student->program,
+             'block'               => $student->block,
+-            'areaCriterionCaps'   => $this->areaCriterionCaps,
+         ]);
+     }
+ 
+@@ -200,10 +230,24 @@ public function store(Request $request)
+     {
+         $supervisor = $this->currentSupervisor();
+ 
+-        $validated = $request->validate(array_merge($this->baseValidationRules(), [
++        $form = $this->currentForm();
++
++        if (! $form) {
++            return redirect()->route('supervisor.evaluation-form.index')
++                ->with('error', 'There is no published evaluation form yet. Publish one first.');
++        }
++
++        // The form was republished while this page was open: its questions changed.
++        if ((int) $request->input('evaluation_form_version_id') !== $form->id) {
++            return back()->withInput()->withErrors([
++                'evaluation_form_version_id' => 'The evaluation form was updated while you were filling it in. Please reload the page and enter the scores again.',
++            ]);
++        }
++
++        $validated = $request->validate(array_merge($this->baseValidationRules($form), [
+             'observation_schedule_id' => ['required', 'exists:observation_schedules,id'],
+             'student_id'              => ['required', 'exists:students,id'],
+-        ]));
++        ]), $this->criterionValidationMessages($form));
+ 
+         $deployment = $this->openInternshipDeployment($supervisor, (int) $validated['student_id']);
+         $student    = Student::findOrFail($validated['student_id']);
+@@ -223,17 +267,23 @@ public function store(Request $request)
+             ]);
+         }
+ 
+-        $supervisorTotal = $this->computeSupervisorTotal($validated);
+-
+-        $evaluation = DB::transaction(function () use ($validated, $supervisor, $supervisorTotal, $deployment, $student, $observationSchedule) {
+-            return Evaluation::create(array_merge($validated, [
+-                'supervisor_id'          => $supervisor->id,
+-                'deployment_id'          => $deployment->id,
+-                'block'                  => $observationSchedule->block ?? $student->block,
+-                'cooperating_school'     => $deployment->partnerSchool?->school_name,
+-                'major'                  => $student->program,
+-                'supervisor_total_score' => $supervisorTotal,
+-            ]));
++        $evaluation = DB::transaction(function () use ($validated, $supervisor, $deployment, $student, $observationSchedule, $form) {
++            $evaluation = Evaluation::create([
++                'observation_schedule_id'    => $validated['observation_schedule_id'],
++                'student_id'                 => $validated['student_id'],
++                'evaluation_date'            => $validated['evaluation_date'],
++                'comments'                   => $validated['comments'] ?? null,
++                'evaluation_form_version_id' => $form->id,
++                'supervisor_id'              => $supervisor->id,
++                'deployment_id'              => $deployment->id,
++                'block'                      => $observationSchedule->block ?? $student->block,
++                'cooperating_school'         => $deployment->partnerSchool?->school_name,
++                'major'                      => $student->program,
++            ]);
++
++            $this->saveScores($evaluation, $form, $validated['scores']);
++
++            return $evaluation;
+         });
+ 
+         return redirect()
+@@ -246,11 +296,10 @@ public function show(Evaluation $evaluation)
+         $supervisor = $this->currentSupervisor();
+         $this->ownedEvaluation($evaluation, $supervisor);
+ 
+-        $evaluation->load(['student', 'supervisor', 'observationSchedule', 'otherEvaluatorResults', 'deployment.partnerSchool']);
++        $evaluation->load(['student', 'supervisor', 'observationSchedule', 'otherEvaluatorResults', 'deployment.partnerSchool', 'formVersion.areas.criteria', 'scores']);
+ 
+         return view('supervisor.evaluations.show', [
+             'evaluation'        => $evaluation,
+-            'areaCriterionCaps' => $this->areaCriterionCaps,
+             'breakdown'         => $evaluation->breakdown(),
+             'isLocked'          => $evaluation->isLocked(),
+             'cooperatingSchool' => $evaluation->cooperating_school ?? $evaluation->deployment?->partnerSchool?->school_name,
+@@ -269,12 +318,14 @@ public function edit(Evaluation $evaluation)
+                 ->with('error', 'This evaluation is confirmed and can no longer be edited.');
+         }
+ 
+-        $evaluation->load(['student', 'observationSchedule', 'deployment.partnerSchool']);
++        $evaluation->load(['student', 'observationSchedule', 'deployment.partnerSchool', 'formVersion.areas.criteria', 'scores']);
++
++        abort_unless($evaluation->formVersion, 500, 'This evaluation has no evaluation form.');
+ 
+         return view('supervisor.evaluations.edit', [
+             'evaluation'        => $evaluation,
++            'form'              => $evaluation->formVersion,
+             'supervisor'        => $supervisor,
+-            'areaCriterionCaps' => $this->areaCriterionCaps,
+             'cooperatingSchool' => $evaluation->cooperating_school ?? $evaluation->deployment?->partnerSchool?->school_name,
+             'major'             => $evaluation->major ?? $evaluation->student?->program,
+         ]);
+@@ -291,12 +342,19 @@ public function update(Request $request, Evaluation $evaluation)
+                 ->with('error', 'This evaluation is confirmed and can no longer be edited.');
+         }
+ 
+-        $validated = $request->validate($this->baseValidationRules());
++        // In-progress evaluations keep the form they were started with.
++        $form = $evaluation->form();
++        abort_unless($form, 500, 'This evaluation has no evaluation form.');
++
++        $validated = $request->validate($this->baseValidationRules($form), $this->criterionValidationMessages($form));
+ 
+-        $supervisorTotal = $this->computeSupervisorTotal($validated);
++        DB::transaction(function () use ($evaluation, $validated, $form) {
++            $evaluation->update([
++                'evaluation_date' => $validated['evaluation_date'],
++                'comments'        => $validated['comments'] ?? null,
++            ]);
+ 
+-        DB::transaction(function () use ($evaluation, $validated, $supervisorTotal) {
+-            $evaluation->update(array_merge($validated, ['supervisor_total_score' => $supervisorTotal]));
++            $this->saveScores($evaluation, $form, $validated['scores']);
+         });
+ 
+         return redirect()
+@@ -318,10 +376,10 @@ public function review(Request $request, Evaluation $evaluation)
+         if (! $evaluation->isComplete()) {
+             return redirect()
+                 ->route('supervisor.evaluations.edit', $evaluation->id)
+-                ->with('error', 'All 27 criteria must be scored before confirming.');
++                ->with('error', 'Every question must be scored before confirming.');
+         }
+ 
+-        $evaluation->load(['student', 'observationSchedule', 'otherEvaluatorResults', 'deployment.partnerSchool']);
++        $evaluation->load(['student', 'observationSchedule', 'otherEvaluatorResults', 'deployment.partnerSchool', 'formVersion.areas.criteria', 'scores']);
+ 
+         $breakdown    = $evaluation->breakdown();
+         $acknowledged = $request->boolean('acknowledged');
+@@ -373,7 +431,7 @@ public function confirm(Request $request, Evaluation $evaluation)
+                 ->with('info', 'This evaluation was already confirmed.'),
+ 
+             'incomplete' => redirect()->route('supervisor.evaluations.edit', $evaluation->id)
+-                ->with('error', 'All 27 criteria must be scored before confirming.'),
++                ->with('error', 'Every question must be scored before confirming.'),
+ 
+             'needs_ack' => redirect()->route('supervisor.evaluations.review', $evaluation->id)
+                 ->with('error', 'Please confirm that you want to submit without other evaluators.'),
+diff --git a/app/Models/Evaluation.php b/app/Models/Evaluation.php
+index 17a083a..0a6aaab 100644
+--- a/app/Models/Evaluation.php
++++ b/app/Models/Evaluation.php
+@@ -16,13 +16,10 @@ class Evaluation extends Model
+     protected $fillable = [
+         'observation_schedule_id', 'student_id', 'supervisor_id', 'deployment_id',
+         'block', 'cooperating_school', 'major', 'evaluation_date', 'comments',
++        'evaluation_form_version_id',
+ 
+-        'criterion_1_score', 'criterion_2_score', 'criterion_3_score', 'criterion_4_score', 'criterion_5_score',
+-        'criterion_6_score', 'criterion_7_score', 'criterion_8_score', 'criterion_9_score',
+-        'criterion_10_score', 'criterion_11_score', 'criterion_12_score', 'criterion_13_score', 'criterion_14_score',
+-        'criterion_15_score', 'criterion_16_score', 'criterion_17_score', 'criterion_18_score', 'criterion_19_score',
+-        'criterion_20_score', 'criterion_21_score', 'criterion_22_score', 'criterion_23_score', 'criterion_24_score',
+-        'criterion_25_score', 'criterion_26_score', 'criterion_27_score',
++        // The old criterion_1_score … criterion_27_score columns are no longer written.
++        // Scores live in evaluation_scores (one row per question).
+ 
+         'supervisor_total_score', 'other_evaluators_count', 'other_evaluators_average',
+         'demo_average', 'activities_grade', 'final_grade', 'passing_grade', 'result',
+@@ -47,21 +44,6 @@ class Evaluation extends Model
+         'final_grade'              => 'decimal:2',
+         'passing_grade'            => 'decimal:2',
+         'other_evaluators_count'   => 'integer',
+-
+-        'criterion_1_score' => 'decimal:2', 'criterion_2_score' => 'decimal:2',
+-        'criterion_3_score' => 'decimal:2', 'criterion_4_score' => 'decimal:2',
+-        'criterion_5_score' => 'decimal:2', 'criterion_6_score' => 'decimal:2',
+-        'criterion_7_score' => 'decimal:2', 'criterion_8_score' => 'decimal:2',
+-        'criterion_9_score' => 'decimal:2', 'criterion_10_score' => 'decimal:2',
+-        'criterion_11_score' => 'decimal:2', 'criterion_12_score' => 'decimal:2',
+-        'criterion_13_score' => 'decimal:2', 'criterion_14_score' => 'decimal:2',
+-        'criterion_15_score' => 'decimal:2', 'criterion_16_score' => 'decimal:2',
+-        'criterion_17_score' => 'decimal:2', 'criterion_18_score' => 'decimal:2',
+-        'criterion_19_score' => 'decimal:2', 'criterion_20_score' => 'decimal:2',
+-        'criterion_21_score' => 'decimal:2', 'criterion_22_score' => 'decimal:2',
+-        'criterion_23_score' => 'decimal:2', 'criterion_24_score' => 'decimal:2',
+-        'criterion_25_score' => 'decimal:2', 'criterion_26_score' => 'decimal:2',
+-        'criterion_27_score' => 'decimal:2',
+     ];
+ 
+     /* ------------------------------ Relationships ------------------------------ */
+@@ -73,6 +55,18 @@ public function observationSchedule() { return $this->belongsTo(ObservationSched
+     public function confirmedBy()         { return $this->belongsTo(User::class, 'confirmed_by'); }
+     public function coordinatorConfirmedBy() { return $this->belongsTo(Coordinator::class, 'coordinator_confirmed_by'); }
+ 
++    /** The form version this evaluation is graded with. */
++    public function formVersion()
++    {
++        return $this->belongsTo(EvaluationFormVersion::class, 'evaluation_form_version_id');
++    }
++
++    /** One row per answered question. */
++    public function scores()
++    {
++        return $this->hasMany(EvaluationScore::class);
++    }
++
+     /** Every evaluator grade for this student's Internship deployment. */
+     public function otherEvaluatorResults()
+     {
+@@ -99,48 +93,85 @@ public function isFinal(): bool
+         return $this->coordinator_confirmed_at !== null;
+     }
+ 
++    /** Every question of the form has a score. */
+     public function isComplete(): bool
+     {
+-        for ($i = 1; $i <= 27; $i++) {
+-            if ($this->{"criterion_{$i}_score"} === null) {
+-                return false;
+-            }
++        $form = $this->form();
++
++        if (! $form) {
++            return false;
+         }
+ 
+-        return true;
++        $scores = $this->scoreMap();
++
++        return $form->allCriteria()->every(fn ($c) => array_key_exists($c->id, $scores));
++    }
++
++    /** Number of questions on this evaluation's form. */
++    public function criteriaCount(): int
++    {
++        return $this->form()?->allCriteria()->count() ?? 0;
+     }
+ 
+     /* ------------------------------ Evaluation areas ---------------------------- */
+ 
+-    public function getAreaOneScoreAttribute(): float   { return $this->sumCriteria(1, 5); }
+-    public function getAreaTwoScoreAttribute(): float   { return $this->sumCriteria(6, 9); }
+-    public function getAreaThreeScoreAttribute(): float { return $this->sumCriteria(10, 19); }
+-    public function getAreaFourScoreAttribute(): float  { return $this->sumCriteria(20, 24); }
+-    public function getAreaFiveScoreAttribute(): float  { return $this->sumCriteria(25, 27); }
++    /** The form version (areas and questions loaded). */
++    public function form(): ?EvaluationFormVersion
++    {
++        $form = $this->relationLoaded('formVersion')
++            ? $this->formVersion
++            : $this->formVersion()->first();
+ 
+-    protected function sumCriteria(int $start, int $end): float
++        if ($form) {
++            $form->loadedAreas();
++            $this->setRelation('formVersion', $form);
++        }
++
++        return $form;
++    }
++
++    /** [criterion_id => score] */
++    public function scoreMap(): array
++    {
++        $scores = $this->relationLoaded('scores') ? $this->scores : $this->scores()->get();
++        $this->setRelation('scores', $scores);
++
++        return $scores->mapWithKeys(fn ($s) => [$s->evaluation_form_criterion_id => (float) $s->score])->all();
++    }
++
++    /**
++     * Per-area result, in form order:
++     *  [['area' => EvaluationFormArea, 'score' => float, 'points' => float], ...]
++     */
++    public function areaScores(): array
+     {
+-        $total = 0;
++        $form = $this->form();
+ 
+-        for ($i = $start; $i <= $end; $i++) {
+-            $total += (float) ($this->{"criterion_{$i}_score"} ?? 0);
++        if (! $form) {
++            return [];
+         }
+ 
+-        return $total;
++        $scores = $this->scoreMap();
++
++        return $form->loadedAreas()->map(fn ($area) => [
++            'area'   => $area,
++            'score'  => round($area->criteria->sum(fn ($c) => $scores[$c->id] ?? 0), 2),
++            'points' => $area->points(),
++        ])->values()->all();
+     }
+ 
+-    public function sumCriteriaPublic(int $start, int $end): float
++    /** Raw points earned (before scaling to 100). */
++    public function rawSupervisorPoints(): float
+     {
+-        return $this->sumCriteria($start, $end);
++        return round(collect($this->areaScores())->sum('score'), 2);
+     }
+ 
++    /** Supervisor total out of 100. Scaled when the form's points do not add up to 100. */
+     public function calculateSupervisorTotal(): float
+     {
+-        return round(
+-            $this->area_one_score + $this->area_two_score + $this->area_three_score
+-            + $this->area_four_score + $this->area_five_score,
+-            2
+-        );
++        $form = $this->form();
++
++        return $form ? $form->scaleTo100($this->rawSupervisorPoints()) : 0.0;
+     }
+ 
+     /* ------------------------------ Grade computation --------------------------- */
+@@ -224,6 +255,7 @@ public function breakdown(): array
+     public function recalculate(): array
+     {
+         $this->unsetRelation('otherEvaluatorResults');
++        $this->unsetRelation('scores');
+         $this->load(['student', 'deployment.partnerSchool']);
+ 
+         $b = $this->computeBreakdown();
+diff --git a/app/Models/EvaluationFormArea.php b/app/Models/EvaluationFormArea.php
+new file mode 100644
+index 0000000..541b7e7
+--- /dev/null
++++ b/app/Models/EvaluationFormArea.php
+@@ -0,0 +1,30 @@
++<?php
++
++namespace App\Models;
++
++use Illuminate\Database\Eloquent\Model;
++
++class EvaluationFormArea extends Model
++{
++    protected $fillable = ['evaluation_form_version_id', 'title', 'sort_order', 'max_score'];
++
++    protected $casts = ['max_score' => 'decimal:2'];
++
++    public function version()
++    {
++        return $this->belongsTo(EvaluationFormVersion::class, 'evaluation_form_version_id');
++    }
++
++    public function criteria()
++    {
++        return $this->hasMany(EvaluationFormCriterion::class)->orderBy('sort_order')->orderBy('id');
++    }
++
++    /** Points of this area = number of questions × max score per question. */
++    public function points(): float
++    {
++        $count = $this->relationLoaded('criteria') ? $this->criteria->count() : $this->criteria()->count();
++
++        return round($count * (float) $this->max_score, 2);
++    }
++}
+diff --git a/app/Models/EvaluationFormCriterion.php b/app/Models/EvaluationFormCriterion.php
+new file mode 100644
+index 0000000..ae55528
+--- /dev/null
++++ b/app/Models/EvaluationFormCriterion.php
+@@ -0,0 +1,17 @@
++<?php
++
++namespace App\Models;
++
++use Illuminate\Database\Eloquent\Model;
++
++class EvaluationFormCriterion extends Model
++{
++    protected $table = 'evaluation_form_criteria';
++
++    protected $fillable = ['evaluation_form_area_id', 'text', 'sort_order'];
++
++    public function area()
++    {
++        return $this->belongsTo(EvaluationFormArea::class, 'evaluation_form_area_id');
++    }
++}
+diff --git a/app/Models/EvaluationFormVersion.php b/app/Models/EvaluationFormVersion.php
+new file mode 100644
+index 0000000..0b3c1d2
+--- /dev/null
++++ b/app/Models/EvaluationFormVersion.php
+@@ -0,0 +1,158 @@
++<?php
++
++namespace App\Models;
++
++use Illuminate\Database\Eloquent\Builder;
++use Illuminate\Database\Eloquent\Model;
++use Illuminate\Support\Collection;
++
++/**
++ * One version of the Internship evaluation form. Supervisors edit a draft,
++ * then publish it. The newest published version is used for NEW evaluations;
++ * evaluations already started keep the version they were created with.
++ * A published version is never changed (only its name can be edited).
++ */
++class EvaluationFormVersion extends Model
++{
++    const STATUS_DRAFT     = 'draft';
++    const STATUS_PUBLISHED = 'published';
++
++    protected $fillable = ['name', 'status', 'published_at', 'published_by', 'created_by', 'based_on_id'];
++
++    protected $casts = ['published_at' => 'datetime'];
++
++    /* ------------------------------ Relationships ------------------------------ */
++
++    public function areas()
++    {
++        return $this->hasMany(EvaluationFormArea::class)->orderBy('sort_order')->orderBy('id');
++    }
++
++    public function criteria()
++    {
++        return $this->hasManyThrough(EvaluationFormCriterion::class, EvaluationFormArea::class)
++            ->orderBy('evaluation_form_areas.sort_order')
++            ->orderBy('evaluation_form_criteria.sort_order')
++            ->orderBy('evaluation_form_criteria.id');
++    }
++
++    public function evaluations()   { return $this->hasMany(Evaluation::class); }
++    public function publishedBy()   { return $this->belongsTo(User::class, 'published_by'); }
++    public function createdBy()     { return $this->belongsTo(User::class, 'created_by'); }
++
++    /* ---------------------------------- Scopes --------------------------------- */
++
++    public function scopePublished(Builder $q): Builder
++    {
++        return $q->where('status', self::STATUS_PUBLISHED);
++    }
++
++    /** The form used for new evaluations. */
++    public static function current(): ?self
++    {
++        return static::published()->latest('published_at')->latest('id')->first();
++    }
++
++    /** The one shared draft (all supervisors edit the same form). */
++    public static function draft(): ?self
++    {
++        return static::where('status', self::STATUS_DRAFT)->latest('id')->first();
++    }
++
++    /* ---------------------------------- Helpers -------------------------------- */
++
++    public function isDraft(): bool     { return $this->status === self::STATUS_DRAFT; }
++    public function isPublished(): bool { return $this->status === self::STATUS_PUBLISHED; }
++
++    public function isCurrent(): bool
++    {
++        return $this->isPublished() && static::current()?->id === $this->id;
++    }
++
++    /** Areas with their questions, loaded once. */
++    public function loadedAreas(): Collection
++    {
++        return $this->relationLoaded('areas') && $this->areas->every(fn ($a) => $a->relationLoaded('criteria'))
++            ? $this->areas
++            : $this->load('areas.criteria')->areas;
++    }
++
++    /** Every question in display order. */
++    public function allCriteria(): Collection
++    {
++        return $this->loadedAreas()->flatMap(fn ($a) => $a->criteria)->values();
++    }
++
++    /** Sum of every area's points (questions × max score). */
++    public function totalPoints(): float
++    {
++        return round($this->loadedAreas()->sum(fn ($a) => $a->points()), 2);
++    }
++
++    /** True when the points do not add up to 100 and the total is scaled to 100. */
++    public function isScaled(): bool
++    {
++        $total = $this->totalPoints();
++
++        return $total > 0 && abs($total - 100) > 0.001;
++    }
++
++    /** Raw points -> score out of 100. */
++    public function scaleTo100(float $raw): float
++    {
++        $total = $this->totalPoints();
++
++        if ($total <= 0) {
++            return 0.0;
++        }
++
++        return round($this->isScaled() ? $raw / $total * 100 : $raw, 2);
++    }
++
++    /** Copy this version (areas and questions) into a new draft. */
++    public function duplicateAsDraft(?int $userId, ?string $name = null): self
++    {
++        $draft = static::create([
++            'name'        => $name ?? $this->name,
++            'status'      => self::STATUS_DRAFT,
++            'created_by'  => $userId,
++            'based_on_id' => $this->id,
++        ]);
++
++        foreach ($this->loadedAreas() as $area) {
++            $newArea = $draft->areas()->create($area->only(['title', 'sort_order', 'max_score']));
++
++            foreach ($area->criteria as $c) {
++                $newArea->criteria()->create($c->only(['text', 'sort_order']));
++            }
++        }
++
++        return $draft;
++    }
++
++    /** Layout for the scoring page (Alpine): which questions belong to which area. */
++    public function toScoringLayout(): array
++    {
++        return [
++            'totalPoints' => $this->totalPoints(),
++            'scaled'      => $this->isScaled(),
++            'areas'       => $this->loadedAreas()->map(fn ($a) => [
++                'id'       => $a->id,
++                'criteria' => $a->criteria->pluck('id')->values()->all(),
++            ])->values()->all(),
++        ];
++    }
++
++    /** Plain array for the editor (Alpine). */
++    public function toEditorArray(): array
++    {
++        return [
++            'name'  => $this->name,
++            'areas' => $this->loadedAreas()->map(fn ($a) => [
++                'title'     => $a->title,
++                'max_score' => (float) $a->max_score,
++                'criteria'  => $a->criteria->map(fn ($c) => ['text' => $c->text])->values()->all(),
++            ])->values()->all(),
++        ];
++    }
++}
+diff --git a/app/Models/EvaluationScore.php b/app/Models/EvaluationScore.php
+new file mode 100644
+index 0000000..efc8282
+--- /dev/null
++++ b/app/Models/EvaluationScore.php
+@@ -0,0 +1,20 @@
++<?php
++
++namespace App\Models;
++
++use Illuminate\Database\Eloquent\Model;
++
++/** One answered question of a supervisor evaluation. */
++class EvaluationScore extends Model
++{
++    protected $fillable = ['evaluation_id', 'evaluation_form_criterion_id', 'score'];
++
++    protected $casts = ['score' => 'decimal:2'];
++
++    public function evaluation() { return $this->belongsTo(Evaluation::class); }
++
++    public function criterion()
++    {
++        return $this->belongsTo(EvaluationFormCriterion::class, 'evaluation_form_criterion_id');
++    }
++}
+diff --git a/database/migrations/2026_12_04_120000_create_evaluation_form_tables.php b/database/migrations/2026_12_04_120000_create_evaluation_form_tables.php
+new file mode 100644
+index 0000000..638a786
+--- /dev/null
++++ b/database/migrations/2026_12_04_120000_create_evaluation_form_tables.php
+@@ -0,0 +1,165 @@
++<?php
++
++use Illuminate\Database\Migrations\Migration;
++use Illuminate\Database\Schema\Blueprint;
++use Illuminate\Support\Facades\DB;
++use Illuminate\Support\Facades\Schema;
++
++/**
++ * Editable Internship evaluation form.
++ *
++ *  evaluation_form_versions  one row per form (draft or published). The newest published one is used for new evaluations.
++ *  evaluation_form_areas     the areas of a version (title, order, max score per question)
++ *  evaluation_form_criteria  the questions of an area (text, order)
++ *  evaluation_scores         one row per answered question of an evaluation
++ *  evaluations.evaluation_form_version_id  the version an evaluation was graded with
++ *
++ * The current 27-question form (config/evaluation_form.php) becomes version 1, and
++ * every existing criterion_N_score is copied into evaluation_scores. The old
++ * criterion_N_score columns are left in place (unused) so nothing is lost.
++ */
++return new class extends Migration
++{
++    public function up(): void
++    {
++        Schema::create('evaluation_form_versions', function (Blueprint $t) {
++            $t->id();
++            $t->string('name');
++            $t->string('status', 20)->default('draft'); // draft | published
++            $t->timestamp('published_at')->nullable();
++            $t->foreignId('published_by')->nullable()->constrained('users')->nullOnDelete();
++            $t->foreignId('created_by')->nullable()->constrained('users')->nullOnDelete();
++            $t->foreignId('based_on_id')->nullable()->constrained('evaluation_form_versions')->nullOnDelete();
++            $t->timestamps();
++
++            $t->index(['status', 'published_at']);
++        });
++
++        Schema::create('evaluation_form_areas', function (Blueprint $t) {
++            $t->id();
++            $t->foreignId('evaluation_form_version_id')->constrained()->cascadeOnDelete();
++            $t->string('title');
++            $t->unsignedInteger('sort_order')->default(0);
++            $t->decimal('max_score', 6, 2); // max score of EACH question in this area
++            $t->timestamps();
++        });
++
++        Schema::create('evaluation_form_criteria', function (Blueprint $t) {
++            $t->id();
++            $t->foreignId('evaluation_form_area_id')->constrained()->cascadeOnDelete();
++            $t->text('text');
++            $t->unsignedInteger('sort_order')->default(0);
++            $t->timestamps();
++        });
++
++        Schema::create('evaluation_scores', function (Blueprint $t) {
++            $t->id();
++            $t->foreignId('evaluation_id')->constrained()->cascadeOnDelete();
++            $t->foreignId('evaluation_form_criterion_id')->constrained('evaluation_form_criteria')->restrictOnDelete();
++            $t->decimal('score', 6, 2);
++            $t->timestamps();
++
++            $t->unique(['evaluation_id', 'evaluation_form_criterion_id'], 'evaluation_scores_unique');
++        });
++
++        Schema::table('evaluations', function (Blueprint $t) {
++            $t->foreignId('evaluation_form_version_id')->nullable()->after('deployment_id')
++                ->constrained('evaluation_form_versions')->nullOnDelete();
++        });
++
++        $this->seedVersionOne();
++    }
++
++    /** Version 1 = the current form, with every saved score copied over. */
++    private function seedVersionOne(): void
++    {
++        $areas = config('evaluation_form.areas', []);
++
++        if (empty($areas)) {
++            return;
++        }
++
++        $now = now();
++
++        $versionId = DB::table('evaluation_form_versions')->insertGetId([
++            'name'         => 'Teaching Skills and Competencies of a Student Teacher',
++            'status'       => 'published',
++            'published_at' => $now,
++            'created_at'   => $now,
++            'updated_at'   => $now,
++        ]);
++
++        $criterionIdByNumber = [];
++
++        foreach (array_values($areas) as $i => $area) {
++            $areaId = DB::table('evaluation_form_areas')->insertGetId([
++                'evaluation_form_version_id' => $versionId,
++                'title'                      => $area['title'],
++                'sort_order'                 => $i + 1,
++                'max_score'                  => $area['max'],
++                'created_at'                 => $now,
++                'updated_at'                 => $now,
++            ]);
++
++            $order = 0;
++            foreach ($area['criteria'] as $number => $text) {
++                $criterionIdByNumber[$number] = DB::table('evaluation_form_criteria')->insertGetId([
++                    'evaluation_form_area_id' => $areaId,
++                    'text'                    => $text,
++                    'sort_order'              => ++$order,
++                    'created_at'              => $now,
++                    'updated_at'              => $now,
++                ]);
++            }
++        }
++
++        DB::table('evaluations')->update(['evaluation_form_version_id' => $versionId]);
++
++        $columns = collect($criterionIdByNumber)->keys()
++            ->map(fn ($n) => "criterion_{$n}_score")
++            ->filter(fn ($c) => Schema::hasColumn('evaluations', $c))
++            ->values()
++            ->all();
++
++        if (empty($columns)) {
++            return;
++        }
++
++        DB::table('evaluations')->select(array_merge(['id'], $columns))->orderBy('id')
++            ->chunk(200, function ($rows) use ($criterionIdByNumber, $now) {
++                $insert = [];
++
++                foreach ($rows as $row) {
++                    foreach ($criterionIdByNumber as $number => $criterionId) {
++                        $value = $row->{"criterion_{$number}_score"} ?? null;
++
++                        if ($value !== null) {
++                            $insert[] = [
++                                'evaluation_id'                => $row->id,
++                                'evaluation_form_criterion_id' => $criterionId,
++                                'score'                        => $value,
++                                'created_at'                   => $now,
++                                'updated_at'                   => $now,
++                            ];
++                        }
++                    }
++                }
++
++                foreach (array_chunk($insert, 500) as $part) {
++                    DB::table('evaluation_scores')->insert($part);
++                }
++            });
++    }
++
++    public function down(): void
++    {
++        Schema::table('evaluations', function (Blueprint $t) {
++            $t->dropConstrainedForeignId('evaluation_form_version_id');
++        });
++
++        Schema::dropIfExists('evaluation_scores');
++        Schema::dropIfExists('evaluation_form_criteria');
++        Schema::dropIfExists('evaluation_form_areas');
++        Schema::dropIfExists('evaluation_form_versions');
++    }
++};
+diff --git a/resources/views/components/supervisor-nav.blade.php b/resources/views/components/supervisor-nav.blade.php
+index 0f12c7d..82b78a0 100644
+--- a/resources/views/components/supervisor-nav.blade.php
++++ b/resources/views/components/supervisor-nav.blade.php
+@@ -9,6 +9,7 @@
+         ['label' => 'Observation',          'route' => 'supervisor.observations.index',                'active' => 'supervisor.observations.*', 'except' => 'supervisor.observations.history'],
+         ['label' => 'Reports',              'route' => 'supervisor.reports.index',                     'active' => 'supervisor.reports.*'],
+         ['label' => 'Evaluation',           'route' => 'supervisor.evaluations.index',                 'active' => 'supervisor.evaluations.*'],
++        ['label' => 'Evaluation Form',      'route' => 'supervisor.evaluation-form.index',             'active' => 'supervisor.evaluation-form.*'],
+         ['label' => 'Field Study Forms',    'route' => 'supervisor.field-study-forms.index',           'active' => 'supervisor.field-study-forms.*'],
+         ['label' => 'Internship Passing',   'route' => 'supervisor.internship-passing-requests.index', 'active' => 'supervisor.internship-passing-requests.*'],
+     ];
+diff --git a/resources/views/coordinator/grades/internship/show.blade.php b/resources/views/coordinator/grades/internship/show.blade.php
+index d11922c..bbcae09 100644
+--- a/resources/views/coordinator/grades/internship/show.blade.php
++++ b/resources/views/coordinator/grades/internship/show.blade.php
+@@ -10,7 +10,6 @@
+ </head>
+ 
+ @php
+-       $areas     = config('evaluation_form.areas');
+     $w         = config('grading.weights.internship', ['evaluators' => 0.6, 'activities' => 0.4]);
+     $completed = (bool) $student->internship_completed_at;
+     $final     = (bool) $evaluation?->isFinal();
+@@ -86,10 +85,7 @@
+                         <span class="text-sm font-extrabold text-blue-600">{{ number_format((float) $evaluation->supervisor_total_score, 2) }} / 100</span>
+                     </div>
+                     <div class="p-6 space-y-3">
+-                        @foreach ($areas as $area)
+-                            <div class="flex items-center justify-between text-sm"><span class="text-slate-500">{{ $area['short'] }}</span>
+-                                <span class="font-semibold text-slate-800">{{ $evaluation->sumCriteriaPublic($area['start'], $area['end']) }} / {{ $area['points'] }}</span></div>
+-                        @endforeach
++                        @include('supervisor.evaluations.partials.area-scores', ['evaluation' => $evaluation])
+                         @if ($evaluation->comments)
+                             <div class="pt-3 mt-1 border-t border-slate-100"><p class="text-[10px] font-bold uppercase tracking-widest text-slate-400 mb-1">Supervisor Comments</p>
+                                 <p class="text-sm text-slate-600 whitespace-pre-line">{{ $evaluation->comments }}</p></div>
+diff --git a/resources/views/supervisor/evaluation-form/edit.blade.php b/resources/views/supervisor/evaluation-form/edit.blade.php
+new file mode 100644
+index 0000000..e9c50da
+--- /dev/null
++++ b/resources/views/supervisor/evaluation-form/edit.blade.php
+@@ -0,0 +1,294 @@
++{{-- resources/views/supervisor/evaluation-form/edit.blade.php
++     Draft editor for the shared Internship evaluation form. --}}
++
++<!DOCTYPE html>
++<html lang="{{ str_replace('_', '-', app()->getLocale()) }}">
++<head>
++    <meta charset="UTF-8" />
++    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
++    <title>Edit Evaluation Form – InternTrack</title>
++    @vite(['resources/css/app.css', 'resources/js/app.js'])
++    <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.x.x/dist/cdn.min.js"></script>
++    <style>[x-cloak]{display:none!important}</style>
++</head>
++
++@php
++    // After a failed save, show what the supervisor typed instead of the stored draft.
++    $oldPayload = old('payload') ? json_decode(old('payload'), true) : null;
++    $initial    = is_array($oldPayload) ? $oldPayload : $draft->toEditorArray();
++
++    $btn   = 'inline-flex items-center justify-center w-7 h-7 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 disabled:opacity-30 disabled:hover:bg-transparent';
++    $input = 'w-full px-3 py-2 rounded-lg border border-slate-200 text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-400 focus:border-blue-400';
++@endphp
++
++<body class="min-h-screen bg-slate-50 text-slate-900 antialiased">
++
++<x-supervisor-nav />
++
++<main class="max-w-screen-xl mx-auto px-4 sm:px-6 lg:px-8 py-8" x-data="formEditor(@js($initial))">
++
++    <a href="{{ route('supervisor.evaluation-form.index') }}"
++       class="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-400 hover:text-blue-600 transition-colors mb-4">
++        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" class="w-3.5 h-3.5"><polyline points="15 18 9 12 15 6"/></svg>
++        Back to Evaluation Form
++    </a>
++
++    <div class="mb-6">
++        <p class="text-[11px] font-bold tracking-[0.2em] uppercase text-amber-500 mb-0.5">Supervisor · Draft</p>
++        <h1 class="text-2xl font-extrabold text-slate-800 leading-tight">Edit Evaluation Form</h1>
++        <p class="text-sm text-slate-400 mt-0.5">
++            Saving keeps this as a draft. Publishing makes it the form for new evaluations
++            @if ($current) (replacing "{{ $current->name }}" for new evaluations only)@endif.
++        </p>
++    </div>
++
++    <div class="space-y-3 mb-6">
++        @foreach (['success' => 'emerald', 'info' => 'blue', 'error' => 'rose'] as $key => $color)
++            @if (session($key))
++                <div class="px-4 py-3 rounded-xl bg-{{ $color }}-50 border border-{{ $color }}-200 text-{{ $color }}-700 text-sm font-medium">{{ session($key) }}</div>
++            @endif
++        @endforeach
++
++        @if ($errors->any())
++            <div class="px-4 py-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-600 text-sm">
++                <p class="font-semibold mb-1">Please fix the following:</p>
++                <ul class="list-disc list-inside space-y-0.5">
++                    @foreach (array_unique($errors->all()) as $error)
++                        <li>{{ $error }}</li>
++                    @endforeach
++                </ul>
++            </div>
++        @endif
++    </div>
++
++    <form method="POST" action="{{ route('supervisor.evaluation-form.draft.save') }}" x-ref="form" @submit="beforeSubmit($event)">
++        @csrf @method('PUT')
++        <input type="hidden" name="payload" :value="JSON.stringify(payload())">
++        <input type="hidden" name="stamp" value="{{ $draft->updated_at?->timestamp }}">
++        <input type="hidden" name="action" x-ref="action" value="save">
++
++        <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
++
++            {{-- ══ LEFT: name, areas, questions ══ --}}
++            <div class="lg:col-span-2 space-y-6">
++
++                <div class="bg-white rounded-2xl border border-slate-100 shadow-sm shadow-blue-50 p-6">
++                    <label class="block text-xs font-bold uppercase tracking-widest text-slate-400 mb-1.5">Form name</label>
++                    <input type="text" x-model="name" maxlength="255" placeholder="e.g. Teaching Skills and Competencies (Revised 2027 Curriculum)"
++                           class="{{ $input }} text-base font-semibold">
++                    <p class="text-[11px] text-slate-400 mt-1.5">Shown on the evaluation pages and in the version list. You can rename it any time.</p>
++                </div>
++
++                <template x-for="(area, ai) in areas" :key="area.key">
++                    <div class="bg-white rounded-2xl border border-slate-100 shadow-sm shadow-blue-50 overflow-hidden">
++                        <div class="px-6 py-4 bg-slate-50 border-b border-slate-100 space-y-3">
++                            <div class="flex items-start gap-2">
++                                <span class="mt-2 text-xs font-bold text-slate-400 whitespace-nowrap" x-text="'Area ' + (ai + 1)"></span>
++                                <input type="text" x-model="area.title" maxlength="255" placeholder="Area title, e.g. Area I: Communication Skills"
++                                       class="{{ $input }} font-bold">
++                                <div class="flex items-center gap-0.5 flex-shrink-0 pt-1">
++                                    <button type="button" class="{{ $btn }}" title="Move area up" :disabled="ai === 0" @click="moveArea(ai, -1)">▲</button>
++                                    <button type="button" class="{{ $btn }}" title="Move area down" :disabled="ai === areas.length - 1" @click="moveArea(ai, 1)">▼</button>
++                                    <button type="button" class="{{ $btn }} hover:!text-rose-600 hover:!bg-rose-50" title="Delete area" @click="removeArea(ai)">✕</button>
++                                </div>
++                            </div>
++                            <div class="flex flex-wrap items-center gap-2 text-sm">
++                                <label class="text-xs font-semibold text-slate-500">Max score per question</label>
++                                <input type="number" x-model="area.max_score" min="0.5" step="0.5"
++                                       class="w-20 px-2 py-1.5 rounded-lg border border-slate-200 text-sm text-center font-semibold focus:outline-none focus:ring-2 focus:ring-blue-400">
++                                <span class="text-xs text-slate-400">
++                                    <span x-text="area.criteria.length"></span> questions ×
++                                    <span x-text="num(area.max_score)"></span> =
++                                    <span class="font-bold text-slate-700" x-text="areaPoints(area) + ' pts'"></span>
++                                </span>
++                            </div>
++                        </div>
++
++                        <div class="divide-y divide-slate-50">
++                            <template x-for="(c, ci) in area.criteria" :key="c.key">
++                                <div class="flex items-start gap-2 px-6 py-3">
++                                    <span class="mt-2 text-sm font-semibold text-slate-400 w-7 text-right" x-text="questionNumber(ai, ci) + '.'"></span>
++                                    <textarea x-model="c.text" rows="2" maxlength="2000" placeholder="Type the question"
++                                              class="{{ $input }} resize-y"></textarea>
++                                    <div class="flex flex-col items-center gap-0.5 flex-shrink-0">
++                                        <button type="button" class="{{ $btn }}" title="Move up" :disabled="ci === 0 && ai === 0" @click="moveCriterion(ai, ci, -1)">▲</button>
++                                        <button type="button" class="{{ $btn }}" title="Move down" :disabled="ci === area.criteria.length - 1 && ai === areas.length - 1" @click="moveCriterion(ai, ci, 1)">▼</button>
++                                        <button type="button" class="{{ $btn }} hover:!text-rose-600 hover:!bg-rose-50" title="Delete question" @click="area.criteria.splice(ci, 1)">✕</button>
++                                    </div>
++                                </div>
++                            </template>
++                            <p x-show="area.criteria.length === 0" class="px-6 py-3 text-xs text-amber-600">This area has no questions yet.</p>
++                        </div>
++
++                        <div class="px-6 py-3 border-t border-slate-100">
++                            <button type="button" @click="addCriterion(ai)"
++                                    class="text-xs font-bold text-blue-600 hover:underline">+ Add question</button>
++                        </div>
++                    </div>
++                </template>
++
++                <button type="button" @click="addArea()"
++                        class="w-full px-4 py-3 rounded-2xl border-2 border-dashed border-slate-200 text-sm font-bold text-slate-500 hover:border-blue-300 hover:text-blue-600 transition-colors">
++                    + Add area
++                </button>
++            </div>
++
++            {{-- ══ RIGHT: totals and actions ══ --}}
++            <div class="lg:col-span-1">
++                <div class="sticky top-24 space-y-6">
++
++                    <div class="bg-white rounded-2xl border border-slate-100 shadow-sm shadow-blue-50 overflow-hidden">
++                        <div class="px-6 py-4 bg-slate-50 border-b border-slate-100">
++                            <h3 class="text-sm font-bold text-slate-800">Points</h3>
++                        </div>
++                        <div class="p-6 space-y-3">
++                            <template x-for="(area, ai) in areas" :key="'sum' + area.key">
++                                <div class="flex items-center justify-between gap-3 text-sm">
++                                    <span class="text-slate-500 truncate" x-text="area.title || ('Area ' + (ai + 1))"></span>
++                                    <span class="font-semibold text-slate-800 whitespace-nowrap" x-text="areaPoints(area)"></span>
++                                </div>
++                            </template>
++
++                            <div class="pt-3 mt-1 border-t border-slate-100 flex items-center justify-between">
++                                <span class="text-sm font-bold text-slate-700">Total</span>
++                                <span class="text-xl font-extrabold"
++                                      :class="isHundred() ? 'text-emerald-600' : 'text-amber-600'"
++                                      x-text="totalPoints() + ' points'"></span>
++                            </div>
++                            <p class="text-[11px] text-slate-400" x-text="totalQuestions() + ' questions'"></p>
++
++                            <div x-show="isHundred()" class="px-3 py-2 rounded-lg bg-emerald-50 text-emerald-700 text-xs">
++                                Adds up to 100. The supervisor total is the points given.
++                            </div>
++                            <div x-show="! isHundred() && totalPoints() > 0" x-cloak class="px-3 py-2 rounded-lg bg-amber-50 text-amber-800 text-xs space-y-1">
++                                <p>Does not add up to 100. You can change the max scores to make it 100, or publish as is and the system scales the total to 100.</p>
++                                <p>Example: a perfect score of <span x-text="totalPoints()"></span> counts as 100; half of it counts as 50.</p>
++                            </div>
++                        </div>
++                    </div>
++
++                    <div class="bg-white rounded-2xl border border-slate-100 shadow-sm shadow-blue-50 p-6 space-y-3">
++                        <button type="submit" @click="setAction('save')"
++                                class="w-full inline-flex items-center justify-center px-4 py-2.5 rounded-xl text-sm font-bold text-blue-700 bg-blue-50 hover:bg-blue-100 border border-blue-100 transition-colors">
++                            Save draft
++                        </button>
++                        <button type="submit" @click="setAction('publish')"
++                                class="w-full inline-flex items-center justify-center px-4 py-2.5 rounded-xl text-sm font-bold text-white bg-blue-600 hover:bg-blue-700 transition-colors shadow shadow-blue-200">
++                            Publish
++                        </button>
++                        <p class="text-[11px] text-slate-400 text-center">
++                            Publishing applies to new evaluations only. Evaluations already started, and all confirmed grades, keep their current form.
++                        </p>
++                    </div>
++                </div>
++            </div>
++        </div>
++    </form>
++
++    <form method="POST" action="{{ route('supervisor.evaluation-form.draft.discard') }}" class="mt-6"
++          onsubmit="return confirm('Discard this draft? The published form is not affected.')">
++        @csrf @method('DELETE')
++        <button type="submit" class="text-xs font-semibold text-rose-500 hover:underline">Discard draft</button>
++    </form>
++</main>
++
++<script>
++    function formEditor(initial) {
++        let seq = 0;
++        const key = () => ++seq;
++
++        return {
++            name: initial.name || '',
++            areas: (initial.areas || []).map(a => ({
++                key: key(),
++                title: a.title || '',
++                max_score: a.max_score ?? '',
++                criteria: (a.criteria || []).map(c => ({ key: key(), text: c.text || '' })),
++            })),
++            action: 'save',
++
++            num(v) { const n = Number(v); return Number.isFinite(n) ? n : 0; },
++            round(n) { return Math.round(n * 100) / 100; },
++
++            areaPoints(area) { return this.round(area.criteria.length * this.num(area.max_score)); },
++            totalPoints() { return this.round(this.areas.reduce((t, a) => t + this.areaPoints(a), 0)); },
++            totalQuestions() { return this.areas.reduce((t, a) => t + a.criteria.length, 0); },
++            isHundred() { return Math.abs(this.totalPoints() - 100) < 0.001; },
++
++            questionNumber(ai, ci) {
++                let n = 0;
++                for (let i = 0; i < ai; i++) n += this.areas[i].criteria.length;
++                return n + ci + 1;
++            },
++
++            addArea() {
++                this.areas.push({ key: key(), title: '', max_score: 5, criteria: [{ key: key(), text: '' }] });
++            },
++
++            removeArea(ai) {
++                const a = this.areas[ai];
++                if (a.criteria.length && ! confirm('Delete this area and its ' + a.criteria.length + ' question(s)?')) return;
++                this.areas.splice(ai, 1);
++            },
++
++            moveArea(ai, dir) {
++                const to = ai + dir;
++                if (to < 0 || to >= this.areas.length) return;
++                const [a] = this.areas.splice(ai, 1);
++                this.areas.splice(to, 0, a);
++            },
++
++            addCriterion(ai) {
++                this.areas[ai].criteria.push({ key: key(), text: '' });
++            },
++
++            // Moving past the top/bottom of an area moves the question into the next area.
++            moveCriterion(ai, ci, dir) {
++                const list = this.areas[ai].criteria;
++                const to = ci + dir;
++
++                if (to >= 0 && to < list.length) {
++                    const [c] = list.splice(ci, 1);
++                    list.splice(to, 0, c);
++                    return;
++                }
++
++                const next = ai + dir;
++                if (next < 0 || next >= this.areas.length) return;
++
++                const [c] = list.splice(ci, 1);
++                if (dir < 0) this.areas[next].criteria.push(c);
++                else this.areas[next].criteria.unshift(c);
++            },
++
++            payload() {
++                return {
++                    name: this.name,
++                    areas: this.areas.map(a => ({
++                        title: a.title,
++                        max_score: a.max_score === '' ? null : this.num(a.max_score),
++                        criteria: a.criteria.map(c => ({ text: c.text })),
++                    })),
++                };
++            },
++
++            setAction(a) { this.action = a; this.$refs.action.value = a; },
++
++            beforeSubmit(e) {
++                if (this.action !== 'publish') return;
++
++                const msg = this.isHundred()
++                    ? 'Publish "' + this.name + '"? New evaluations will use it.'
++                    : 'This form adds up to ' + this.totalPoints() + ' points, so supervisor totals will be scaled to 100.\n\nPublish "' + this.name + '"? New evaluations will use it.';
++
++                if (! confirm(msg)) {
++                    e.preventDefault();
++                    this.setAction('save');
++                }
++            },
++        }
++    }
++</script>
++
++</body>
++</html>
+diff --git a/resources/views/supervisor/evaluation-form/index.blade.php b/resources/views/supervisor/evaluation-form/index.blade.php
+new file mode 100644
+index 0000000..f933741
+--- /dev/null
++++ b/resources/views/supervisor/evaluation-form/index.blade.php
+@@ -0,0 +1,134 @@
++{{-- resources/views/supervisor/evaluation-form/index.blade.php --}}
++
++<!DOCTYPE html>
++<html lang="{{ str_replace('_', '-', app()->getLocale()) }}">
++<head>
++    <meta charset="UTF-8" />
++    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
++    <title>Evaluation Form – InternTrack</title>
++    @vite(['resources/css/app.css', 'resources/js/app.js'])
++    <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.x.x/dist/cdn.min.js"></script>
++</head>
++
++<body class="min-h-screen bg-slate-50 text-slate-900 antialiased">
++
++<x-supervisor-nav />
++
++<main class="max-w-screen-xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-6">
++
++    <div class="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-4">
++        <div>
++            <p class="text-[11px] font-bold tracking-[0.2em] uppercase text-blue-500 mb-0.5">Supervisor</p>
++            <h1 class="text-2xl font-extrabold text-slate-800 leading-tight">Evaluation Form</h1>
++            <p class="text-sm text-slate-400 mt-0.5 max-w-2xl">
++                The Internship final demo form. All supervisors share one form. Changes are made on a draft and only
++                apply to <span class="font-semibold text-slate-500">new</span> evaluations once published. Evaluations already started keep their form.
++            </p>
++        </div>
++
++        @unless ($draft)
++            <form method="POST" action="{{ route('supervisor.evaluation-form.draft.start') }}">
++                @csrf
++                <button type="submit"
++                        class="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm font-bold text-white bg-blue-600 hover:bg-blue-700 transition-colors shadow shadow-blue-200">
++                    {{ $current ? 'Edit form' : 'Create form' }}
++                </button>
++            </form>
++        @endunless
++    </div>
++
++    @foreach (['success' => 'emerald', 'info' => 'blue', 'error' => 'rose'] as $key => $color)
++        @if (session($key))
++            <div class="flex items-center gap-2.5 px-4 py-3 rounded-xl bg-{{ $color }}-50 border border-{{ $color }}-200 text-{{ $color }}-700 text-sm font-medium">
++                {{ session($key) }}
++            </div>
++        @endif
++    @endforeach
++
++    {{-- Draft in progress --}}
++    @if ($draft)
++        <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 px-5 py-4 rounded-2xl bg-amber-50 border border-amber-200">
++            <div class="text-sm text-amber-800">
++                <p class="font-bold">Draft in progress: {{ $draft->name }}</p>
++                <p class="text-xs text-amber-700 mt-0.5">
++                    {{ $draft->allCriteria()->count() }} questions · {{ $draft->totalPoints() + 0 }} points ·
++                    last saved {{ $draft->updated_at?->diffForHumans() }}.
++                    Not used for evaluations until it is published.
++                </p>
++            </div>
++            <div class="flex items-center gap-2">
++                <a href="{{ route('supervisor.evaluation-form.draft') }}"
++                   class="inline-flex items-center px-4 py-2 rounded-xl text-sm font-bold text-white bg-amber-600 hover:bg-amber-700 transition-colors">
++                    Continue editing
++                </a>
++                <form method="POST" action="{{ route('supervisor.evaluation-form.draft.discard') }}"
++                      onsubmit="return confirm('Discard this draft? The published form is not affected.')">
++                    @csrf @method('DELETE')
++                    <button type="submit"
++                            class="inline-flex items-center px-4 py-2 rounded-xl text-sm font-semibold text-amber-800 border border-amber-300 hover:bg-amber-100 transition-colors">
++                        Discard
++                    </button>
++                </form>
++            </div>
++        </div>
++    @endif
++
++    <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
++
++        {{-- Current form --}}
++        <div class="lg:col-span-2 space-y-4">
++            @if ($current)
++                <div class="bg-white rounded-2xl border border-slate-100 shadow-sm shadow-blue-50 p-6">
++                    <div class="flex flex-wrap items-center gap-2">
++                        <span class="px-2.5 py-1 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-700">In use</span>
++                        <h2 class="text-lg font-extrabold text-slate-800">{{ $current->name }}</h2>
++                    </div>
++                    <p class="text-xs text-slate-400 mt-1">
++                        Published {{ $current->published_at?->format('M d, Y h:i A') }}
++                        @if ($current->publishedBy) by {{ $current->publishedBy->name ?? $current->publishedBy->email }} @endif
++                        · {{ $current->allCriteria()->count() }} questions · {{ $current->totalPoints() + 0 }} points
++                        @if ($current->isScaled()) (scaled to 100) @endif
++                    </p>
++                </div>
++
++                @include('supervisor.evaluation-form.partials.preview', ['version' => $current])
++            @else
++                <div class="bg-white rounded-2xl border border-slate-100 shadow-sm shadow-blue-50 p-6 text-sm text-slate-500">
++                    No evaluation form has been published yet. Supervisors cannot start new evaluations until one is published.
++                </div>
++            @endif
++        </div>
++
++        {{-- History --}}
++        <div class="lg:col-span-1">
++            <div class="sticky top-24 bg-white rounded-2xl border border-slate-100 shadow-sm shadow-blue-50 overflow-hidden">
++                <div class="px-6 py-4 bg-slate-50 border-b border-slate-100">
++                    <h3 class="text-sm font-bold text-slate-800">Published versions</h3>
++                    <p class="text-[11px] text-slate-400 mt-0.5">Old versions are kept so past evaluations show the questions they were graded with.</p>
++                </div>
++                <ul class="divide-y divide-slate-50">
++                    @forelse ($history as $v)
++                        <li class="px-6 py-3">
++                            <a href="{{ route('supervisor.evaluation-form.versions.show', $v) }}" class="block group">
++                                <p class="text-sm font-semibold text-slate-700 group-hover:text-blue-600">
++                                    {{ $v->name }}
++                                    @if ($current && $v->id === $current->id)
++                                        <span class="ml-1 text-[10px] font-bold text-emerald-600">IN USE</span>
++                                    @endif
++                                </p>
++                                <p class="text-[11px] text-slate-400">
++                                    {{ $v->published_at?->format('M d, Y') }} · {{ $v->evaluations_count }} {{ \Illuminate\Support\Str::plural('evaluation', $v->evaluations_count) }}
++                                </p>
++                            </a>
++                        </li>
++                    @empty
++                        <li class="px-6 py-4 text-sm text-slate-400">None yet.</li>
++                    @endforelse
++                </ul>
++            </div>
++        </div>
++    </div>
++</main>
++
++</body>
++</html>
+diff --git a/resources/views/supervisor/evaluation-form/partials/preview.blade.php b/resources/views/supervisor/evaluation-form/partials/preview.blade.php
+new file mode 100644
+index 0000000..41b5c8c
+--- /dev/null
++++ b/resources/views/supervisor/evaluation-form/partials/preview.blade.php
+@@ -0,0 +1,27 @@
++{{-- resources/views/supervisor/evaluation-form/partials/preview.blade.php
++     Read-only view of an EvaluationFormVersion ($version). --}}
++
++@php $num = 0; @endphp
++
++<div class="space-y-4">
++    @forelse ($version->loadedAreas() as $area)
++        <div class="bg-white rounded-2xl border border-slate-100 shadow-sm shadow-blue-50 overflow-hidden">
++            <div class="flex items-center justify-between gap-3 px-6 py-4 bg-slate-50 border-b border-slate-100">
++                <h3 class="text-sm font-bold text-slate-800">{{ $area->title }}</h3>
++                <span class="text-xs font-bold text-slate-500 whitespace-nowrap">
++                    {{ $area->criteria->count() }} × {{ (float) $area->max_score + 0 }} = {{ $area->points() + 0 }} pts
++                </span>
++            </div>
++            <ol class="divide-y divide-slate-50">
++                @foreach ($area->criteria as $c)
++                    <li class="flex gap-2 px-6 py-3 text-sm text-slate-700">
++                        <span class="font-semibold text-slate-400">{{ ++$num }}.</span>
++                        <span>{{ $c->text }}</span>
++                    </li>
++                @endforeach
++            </ol>
++        </div>
++    @empty
++        <p class="text-sm text-slate-400">This form has no areas yet.</p>
++    @endforelse
++</div>
+diff --git a/resources/views/supervisor/evaluation-form/show.blade.php b/resources/views/supervisor/evaluation-form/show.blade.php
+new file mode 100644
+index 0000000..1ec4f20
+--- /dev/null
++++ b/resources/views/supervisor/evaluation-form/show.blade.php
+@@ -0,0 +1,74 @@
++{{-- resources/views/supervisor/evaluation-form/show.blade.php --}}
++
++<!DOCTYPE html>
++<html lang="{{ str_replace('_', '-', app()->getLocale()) }}">
++<head>
++    <meta charset="UTF-8" />
++    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
++    <title>{{ $version->name }} – Evaluation Form – InternTrack</title>
++    @vite(['resources/css/app.css', 'resources/js/app.js'])
++    <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.x.x/dist/cdn.min.js"></script>
++    <style>[x-cloak]{display:none!important}</style>
++</head>
++
++<body class="min-h-screen bg-slate-50 text-slate-900 antialiased">
++
++<x-supervisor-nav />
++
++<main class="max-w-screen-lg mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-6" x-data="{ renaming: {{ $errors->has('name') ? 'true' : 'false' }} }">
++
++    <a href="{{ route('supervisor.evaluation-form.index') }}"
++       class="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-400 hover:text-blue-600 transition-colors">
++        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" class="w-3.5 h-3.5"><polyline points="15 18 9 12 15 6"/></svg>
++        Back to Evaluation Form
++    </a>
++
++    @foreach (['success' => 'emerald', 'info' => 'blue', 'error' => 'rose'] as $key => $color)
++        @if (session($key))
++            <div class="px-4 py-3 rounded-xl bg-{{ $color }}-50 border border-{{ $color }}-200 text-{{ $color }}-700 text-sm font-medium">{{ session($key) }}</div>
++        @endif
++    @endforeach
++
++    <div class="bg-white rounded-2xl border border-slate-100 shadow-sm shadow-blue-50 p-6">
++        <div x-show="! renaming" class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
++            <div>
++                <div class="flex flex-wrap items-center gap-2">
++                    @if ($version->isCurrent())
++                        <span class="px-2.5 py-1 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-700">In use</span>
++                    @else
++                        <span class="px-2.5 py-1 rounded-full text-[11px] font-bold bg-slate-100 text-slate-500">Older version</span>
++                    @endif
++                    <h1 class="text-xl font-extrabold text-slate-800">{{ $version->name }}</h1>
++                </div>
++                <p class="text-xs text-slate-400 mt-1">
++                    Published {{ $version->published_at?->format('M d, Y h:i A') }}
++                    @if ($version->publishedBy) by {{ $version->publishedBy->name ?? $version->publishedBy->email }} @endif
++                    · {{ $version->allCriteria()->count() }} questions · {{ $version->totalPoints() + 0 }} points
++                    @if ($version->isScaled()) (scaled to 100) @endif
++                    · used by {{ $version->evaluations_count }} {{ \Illuminate\Support\Str::plural('evaluation', $version->evaluations_count) }}
++                </p>
++            </div>
++            <button type="button" @click="renaming = true"
++                    class="self-start inline-flex items-center px-3 py-1.5 rounded-lg text-xs font-bold text-blue-600 bg-blue-50 hover:bg-blue-100 border border-blue-100">
++                Rename
++            </button>
++        </div>
++
++        <form x-show="renaming" x-cloak method="POST" action="{{ route('supervisor.evaluation-form.versions.rename', $version) }}"
++              class="flex flex-col sm:flex-row gap-2">
++            @csrf @method('PATCH')
++            <input type="text" name="name" value="{{ old('name', $version->name) }}" maxlength="255" required
++                   class="flex-1 px-3 py-2 rounded-lg border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-blue-400">
++            <button type="submit" class="px-4 py-2 rounded-lg text-sm font-bold text-white bg-blue-600 hover:bg-blue-700">Save name</button>
++            <button type="button" @click="renaming = false" class="px-4 py-2 rounded-lg text-sm font-semibold text-slate-500 border border-slate-200">Cancel</button>
++        </form>
++        @error('name') <p class="text-xs text-rose-500 mt-2">{{ $message }}</p> @enderror
++
++        <p class="text-[11px] text-slate-400 mt-3">Published questions and points cannot change, so past grades stay the same. To change them, edit the form and publish a new version.</p>
++    </div>
++
++    @include('supervisor.evaluation-form.partials.preview', ['version' => $version])
++</main>
++
++</body>
++</html>
+diff --git a/resources/views/supervisor/evaluations/create.blade.php b/resources/views/supervisor/evaluations/create.blade.php
+index 2ec61d7..3fbd80c 100644
+--- a/resources/views/supervisor/evaluations/create.blade.php
++++ b/resources/views/supervisor/evaluations/create.blade.php
+@@ -10,14 +10,16 @@
+     <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.x.x/dist/cdn.min.js"></script>
+ </head>
+ 
+-@php $areas = config('evaluation_form.areas'); @endphp
++@php
++    $initialScores = collect(old('scores', []))->all();
++@endphp
+ 
+ <body class="min-h-screen bg-slate-50 text-slate-900 antialiased">
+ 
+ <x-supervisor-nav />
+ 
+ <main class="max-w-screen-xl mx-auto px-4 sm:px-6 lg:px-8 py-8"
+-      x-data="evaluationForm()">
++      x-data="evaluationForm(@js($form->toScoringLayout()), @js((object) $initialScores))">
+ 
+     <div class="mb-4">
+         <a href="{{ route('supervisor.evaluations.index') }}"
+@@ -30,13 +32,13 @@ class="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-400 hov
+     <div class="mb-6">
+         <p class="text-[11px] font-bold tracking-[0.2em] uppercase text-blue-500 mb-0.5">Supervisor · New Evaluation</p>
+         <h1 class="text-2xl font-extrabold text-slate-800 leading-tight">Final Teaching Demonstration</h1>
+-        <p class="text-sm text-slate-400 mt-0.5">Teaching Skills and Competencies of a Student Teacher</p>
++        <p class="text-sm text-slate-400 mt-0.5">{{ $form->name }}</p>
+     </div>
+ 
+     <div x-show="showIncompleteWarning" x-cloak
+          class="mb-6 flex items-start gap-2.5 px-4 py-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-600 text-sm">
+         <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="w-4 h-4 flex-shrink-0 mt-0.5"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
+-        <p><span class="font-semibold">Incomplete form.</span> Please score every criterion (all 27) before saving.</p>
++        <p><span class="font-semibold">Incomplete form.</span> Please score every question (all {{ $form->allCriteria()->count() }}) before saving.</p>
+     </div>
+ 
+     @if ($errors->any())
+@@ -57,6 +59,7 @@ class="mb-6 flex items-start gap-2.5 px-4 py-3 rounded-xl bg-rose-50 border bord
+         @csrf
+         <input type="hidden" name="observation_schedule_id" value="{{ $observationSchedule->id }}">
+         <input type="hidden" name="student_id" value="{{ $student->id }}">
++        <input type="hidden" name="evaluation_form_version_id" value="{{ $form->id }}">
+ 
+         <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+ 
+@@ -118,26 +121,8 @@ class="w-full px-3 py-2 rounded-lg border border-slate-100 bg-slate-50 text-sm t
+                     <p><span class="font-semibold">Direction:</span> Kindly rate the student teacher using the given points in each area for the maximum score.</p>
+                 </div>
+ 
+-                {{-- Areas I - V --}}
+-                @foreach ($areas as $area)
+-                    <div class="bg-white rounded-2xl border border-slate-100 shadow-sm shadow-blue-50 overflow-hidden">
+-                        <div class="flex items-center justify-between px-6 py-4 bg-slate-50 border-b border-slate-100">
+-                            <h3 class="text-sm font-bold text-slate-800">{{ $area['title'] }}</h3>
+-                            <span class="text-xs font-bold text-slate-400">
+-                                <span x-text="areaTotal({{ $area['start'] }}, {{ $area['end'] }})"></span> / {{ $area['points'] }} pts
+-                            </span>
+-                        </div>
+-                        <div class="divide-y divide-slate-50">
+-                            @foreach ($area['criteria'] as $num => $label)
+-                                @include('supervisor.evaluations.partials.criterion-row', [
+-                                    'num'   => $num,
+-                                    'label' => $label,
+-                                    'max'   => $area['max'],
+-                                ])
+-                            @endforeach
+-                        </div>
+-                    </div>
+-                @endforeach
++                @include('supervisor.evaluations.partials.form-areas', ['form' => $form])
++
+ 
+                 {{-- Comments --}}
+                 <div class="bg-white rounded-2xl border border-slate-100 shadow-sm shadow-blue-50 p-6">
+@@ -159,19 +144,17 @@ class="w-full px-3 py-2.5 rounded-lg border border-slate-200 text-sm text-slate-
+                             <h3 class="text-sm font-bold text-slate-800">To Be Accomplished by the Evaluator</h3>
+                         </div>
+                         <div class="p-6 space-y-3">
+-                            @foreach ($areas as $area)
+-                                <div class="flex items-center justify-between text-sm">
+-                                    <span class="text-slate-500">{{ $area['short'] }}</span>
+-                                    <span class="font-semibold text-slate-800"
+-                                          x-text="areaTotal({{ $area['start'] }}, {{ $area['end'] }}) + ' / {{ $area['points'] }}'"></span>
+-                                </div>
+-                            @endforeach
++                            @include('supervisor.evaluations.partials.form-summary', ['form' => $form])
+ 
+                             <div class="pt-3 mt-1 border-t border-slate-100 flex items-center justify-between">
+                                 <span class="text-sm font-bold text-slate-700">Total Score</span>
+                                 <span class="text-xl font-extrabold text-blue-600" x-text="grandTotal() + ' / 100'"></span>
+                             </div>
+ 
++                            @if ($form->isScaled())
++                                <p class="text-[11px] text-slate-400">This form has {{ $form->totalPoints() + 0 }} points, so the total is scaled to 100.</p>
++                            @endif
++
+                             <div class="flex items-center justify-between pt-1">
+                                 <span class="text-xs text-slate-400">Descriptive Equivalent</span>
+                                 <span class="px-2.5 py-1 rounded-full text-[11px] font-bold"
+@@ -209,7 +192,7 @@ class="w-full inline-flex items-center justify-center px-4 py-2.5 rounded-xl tex
+                             Cancel
+                         </a>
+                         <p class="text-[11px] text-slate-400 text-center pt-1">
+-                            All 27 criteria are required. Saving creates a draft. It is locked only after you confirm it.
++                            All {{ $form->allCriteria()->count() }} questions are required. Saving creates a draft. It is locked only after you confirm it.
+                         </p>
+                     </div>
+ 
+@@ -219,64 +202,7 @@ class="w-full inline-flex items-center justify-center px-4 py-2.5 rounded-xl tex
+     </form>
+ </main>
+ 
+-<script>
+-    function evaluationForm() {
+-        return {
+-            scores: {},
+-            showIncompleteWarning: false,
+-
+-            init() {
+-                for (let i = 1; i <= 27; i++) this.scores[i] = '';
+-            },
+-
+-            areaTotal(start, end) {
+-                let total = 0;
+-                for (let i = start; i <= end; i++) total += Number(this.scores[i]) || 0;
+-                return Math.round(total * 100) / 100;
+-            },
+-
+-            grandTotal() {
+-                return this.areaTotal(1, 27);
+-            },
+-
+-            incompleteCriteria() {
+-                const missing = [];
+-                for (let i = 1; i <= 27; i++) {
+-                    if (this.scores[i] === '' || this.scores[i] === null || Number.isNaN(Number(this.scores[i]))) missing.push(i);
+-                }
+-                return missing;
+-            },
+-
+-            descriptiveEquivalent() {
+-                const t = this.grandTotal();
+-                if (t >= 96) return 'Excellent';
+-                if (t >= 90) return 'Very Satisfactory';
+-                if (t >= 82) return 'Satisfactory';
+-                if (t >= 75) return 'Needs Improvement';
+-                return 'Poor';
+-            },
+-
+-            descriptiveClass() {
+-                const t = this.grandTotal();
+-                if (t >= 96) return 'bg-emerald-50 text-emerald-700';
+-                if (t >= 90) return 'bg-blue-50 text-blue-700';
+-                if (t >= 82) return 'bg-indigo-50 text-indigo-700';
+-                if (t >= 75) return 'bg-amber-50 text-amber-700';
+-                return 'bg-rose-50 text-rose-700';
+-            },
+-
+-            onSubmit(e) {
+-                if (this.incompleteCriteria().length > 0) {
+-                    e.preventDefault();
+-                    this.showIncompleteWarning = true;
+-                    window.scrollTo({ top: 0, behavior: 'smooth' });
+-                } else {
+-                    this.showIncompleteWarning = false;
+-                }
+-            }
+-        }
+-    }
+-</script>
++@include('supervisor.evaluations.partials.form-script')
+ 
+ </body>
+ </html>
+\ No newline at end of file
+diff --git a/resources/views/supervisor/evaluations/edit.blade.php b/resources/views/supervisor/evaluations/edit.blade.php
+index 7181023..e7bc861 100644
+--- a/resources/views/supervisor/evaluations/edit.blade.php
++++ b/resources/views/supervisor/evaluations/edit.blade.php
+@@ -11,11 +11,7 @@
+ </head>
+ 
+ @php
+-    $areas = config('evaluation_form.areas');
+-
+-    $initialScores = collect(range(1, 27))
+-        ->mapWithKeys(fn ($i) => [$i => $evaluation->{"criterion_{$i}_score"}])
+-        ->all();
++    $initialScores = old('scores', $evaluation->scoreMap());
+ @endphp
+ 
+ <body class="min-h-screen bg-slate-50 text-slate-900 antialiased">
+@@ -23,7 +19,7 @@
+ <x-supervisor-nav />
+ 
+ <main class="max-w-screen-xl mx-auto px-4 sm:px-6 lg:px-8 py-8"
+-      x-data="evaluationEditForm({ initialScores: {{ \Illuminate\Support\Js::from($initialScores) }} })">
++      x-data="evaluationForm(@js($form->toScoringLayout()), @js((object) $initialScores))">
+ 
+     <div class="mb-4">
+         <a href="{{ route('supervisor.evaluations.show', $evaluation->id) }}"
+@@ -37,7 +33,7 @@ class="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-400 hov
+         <div>
+             <p class="text-[11px] font-bold tracking-[0.2em] uppercase text-blue-500 mb-0.5">Supervisor · Editing Evaluation</p>
+             <h1 class="text-2xl font-extrabold text-slate-800 leading-tight">Final Teaching Demonstration</h1>
+-            <p class="text-sm text-slate-400 mt-0.5">Teaching Skills and Competencies of a Student Teacher</p>
++            <p class="text-sm text-slate-400 mt-0.5">{{ $form->name }}</p>
+         </div>
+         <span class="inline-flex items-center gap-1.5 self-start px-3 py-1.5 rounded-full bg-amber-50 text-amber-700 text-xs font-bold border border-amber-100">
+             Draft · not confirmed yet
+@@ -46,7 +42,7 @@ class="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-400 hov
+ 
+     <div x-show="showIncompleteWarning" x-cloak
+          class="mb-6 flex items-start gap-2.5 px-4 py-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-600 text-sm">
+-        <p><span class="font-semibold">Incomplete form.</span> Please score every criterion (all 27) before saving.</p>
++        <p><span class="font-semibold">Incomplete form.</span> Please score every question (all {{ $form->allCriteria()->count() }}) before saving.</p>
+     </div>
+ 
+     @if ($errors->any())
+@@ -130,26 +126,7 @@ class="w-full px-3 py-2 rounded-lg border border-slate-100 bg-slate-50 text-sm t
+                     <p><span class="font-semibold">Direction:</span> Kindly rate the student teacher using the given points in each area for the maximum score.</p>
+                 </div>
+ 
+-                @foreach ($areas as $area)
+-                    <div class="bg-white rounded-2xl border border-slate-100 shadow-sm shadow-blue-50 overflow-hidden">
+-                        <div class="flex items-center justify-between px-6 py-4 bg-slate-50 border-b border-slate-100">
+-                            <h3 class="text-sm font-bold text-slate-800">{{ $area['title'] }}</h3>
+-                            <span class="text-xs font-bold text-slate-400">
+-                                <span x-text="areaTotal({{ $area['start'] }}, {{ $area['end'] }})"></span> / {{ $area['points'] }} pts
+-                            </span>
+-                        </div>
+-                        <div class="divide-y divide-slate-50">
+-                            @foreach ($area['criteria'] as $num => $label)
+-                                @include('supervisor.evaluations.partials.criterion-row', [
+-                                    'num'   => $num,
+-                                    'label' => $label,
+-                                    'max'   => $area['max'],
+-                                    'value' => $evaluation->{'criterion_' . $num . '_score'},
+-                                ])
+-                            @endforeach
+-                        </div>
+-                    </div>
+-                @endforeach
++                @include('supervisor.evaluations.partials.form-areas', ['form' => $form])
+ 
+                 <div class="bg-white rounded-2xl border border-slate-100 shadow-sm shadow-blue-50 p-6">
+                     <label class="block text-sm font-bold text-slate-700 uppercase tracking-wide mb-3">
+@@ -186,19 +163,17 @@ class="w-full px-3 py-2.5 rounded-lg border border-slate-200 text-sm text-slate-
+                             <h3 class="text-sm font-bold text-slate-800">Live Preview</h3>
+                         </div>
+                         <div class="p-6 space-y-3">
+-                            @foreach ($areas as $area)
+-                                <div class="flex items-center justify-between text-sm">
+-                                    <span class="text-slate-500">{{ $area['short'] }}</span>
+-                                    <span class="font-semibold text-slate-800"
+-                                          x-text="areaTotal({{ $area['start'] }}, {{ $area['end'] }}) + ' / {{ $area['points'] }}'"></span>
+-                                </div>
+-                            @endforeach
++                            @include('supervisor.evaluations.partials.form-summary', ['form' => $form])
+ 
+                             <div class="pt-3 mt-1 border-t border-slate-100 flex items-center justify-between">
+                                 <span class="text-sm font-bold text-slate-700">Preview Total</span>
+                                 <span class="text-lg font-extrabold text-indigo-600" x-text="grandTotal() + ' / 100'"></span>
+                             </div>
+ 
++                            @if ($form->isScaled())
++                                <p class="text-[11px] text-slate-400">This form has {{ $form->totalPoints() + 0 }} points, so the total is scaled to 100.</p>
++                            @endif
++
+                             <div class="flex items-center justify-between pt-1">
+                                 <span class="text-xs text-slate-400">Descriptive Equivalent</span>
+                                 <span class="px-2.5 py-1 rounded-full text-[11px] font-bold"
+@@ -217,7 +192,7 @@ class="w-full inline-flex items-center justify-center px-4 py-2.5 rounded-xl tex
+                             Back to Evaluation
+                         </a>
+                         <p class="text-[11px] text-slate-400 text-center pt-1">
+-                            All 27 criteria are required. Scores are validated against each area's maximum.
++                            All {{ $form->allCriteria()->count() }} questions are required. Scores are validated against each area's maximum.
+                         </p>
+                     </div>
+ 
+@@ -227,67 +202,7 @@ class="w-full inline-flex items-center justify-center px-4 py-2.5 rounded-xl tex
+     </form>
+ </main>
+ 
+-<script>
+-    function evaluationEditForm({ initialScores }) {
+-        return {
+-            scores: {},
+-            showIncompleteWarning: false,
+-
+-            init() {
+-                for (let i = 1; i <= 27; i++) {
+-                    const v = initialScores[i];
+-                    this.scores[i] = (v === null || v === undefined) ? '' : v;
+-                }
+-            },
+-
+-            areaTotal(start, end) {
+-                let total = 0;
+-                for (let i = start; i <= end; i++) total += Number(this.scores[i]) || 0;
+-                return Math.round(total * 100) / 100;
+-            },
+-
+-            grandTotal() {
+-                return this.areaTotal(1, 27);
+-            },
+-
+-            incompleteCriteria() {
+-                const missing = [];
+-                for (let i = 1; i <= 27; i++) {
+-                    if (this.scores[i] === '' || this.scores[i] === null || Number.isNaN(Number(this.scores[i]))) missing.push(i);
+-                }
+-                return missing;
+-            },
+-
+-            descriptiveEquivalent() {
+-                const t = this.grandTotal();
+-                if (t >= 96) return 'Excellent';
+-                if (t >= 90) return 'Very Satisfactory';
+-                if (t >= 82) return 'Satisfactory';
+-                if (t >= 75) return 'Needs Improvement';
+-                return 'Poor';
+-            },
+-
+-            descriptiveClass() {
+-                const t = this.grandTotal();
+-                if (t >= 96) return 'bg-emerald-50 text-emerald-700';
+-                if (t >= 90) return 'bg-blue-50 text-blue-700';
+-                if (t >= 82) return 'bg-indigo-50 text-indigo-700';
+-                if (t >= 75) return 'bg-amber-50 text-amber-700';
+-                return 'bg-rose-50 text-rose-700';
+-            },
+-
+-            onSubmit(e) {
+-                if (this.incompleteCriteria().length > 0) {
+-                    e.preventDefault();
+-                    this.showIncompleteWarning = true;
+-                    window.scrollTo({ top: 0, behavior: 'smooth' });
+-                } else {
+-                    this.showIncompleteWarning = false;
+-                }
+-            }
+-        }
+-    }
+-</script>
++@include('supervisor.evaluations.partials.form-script')
+ 
+ </body>
+ </html>
+\ No newline at end of file
+diff --git a/resources/views/supervisor/evaluations/partials/area-scores.blade.php b/resources/views/supervisor/evaluations/partials/area-scores.blade.php
+new file mode 100644
+index 0000000..3daae24
+--- /dev/null
++++ b/resources/views/supervisor/evaluations/partials/area-scores.blade.php
+@@ -0,0 +1,20 @@
++{{-- resources/views/supervisor/evaluations/partials/area-scores.blade.php
++     Saved score per area for $evaluation, using the form it was graded with. --}}
++
++@php $evalForm = $evaluation->form(); @endphp
++
++@foreach ($evaluation->areaScores() as $row)
++    <div class="flex items-center justify-between gap-3 text-sm">
++        <span class="text-slate-500 truncate">{{ $row['area']->title }}</span>
++        <span class="font-semibold text-slate-800 whitespace-nowrap">{{ $row['score'] + 0 }} / {{ $row['points'] + 0 }}</span>
++    </div>
++@endforeach
++
++@if ($evalForm)
++    @if ($evalForm->isScaled())
++        <p class="text-[11px] text-slate-400">
++            Raw {{ $evaluation->rawSupervisorPoints() + 0 }} / {{ $evalForm->totalPoints() + 0 }} points, scaled to 100.
++        </p>
++    @endif
++    <p class="text-[11px] text-slate-400">Form: {{ $evalForm->name }}</p>
++@endif
+diff --git a/resources/views/supervisor/evaluations/partials/criterion-row-readonly.blade.php b/resources/views/supervisor/evaluations/partials/criterion-row-readonly.blade.php
+index edcbfa6..7423c86 100644
+--- a/resources/views/supervisor/evaluations/partials/criterion-row-readonly.blade.php
++++ b/resources/views/supervisor/evaluations/partials/criterion-row-readonly.blade.php
+@@ -1,5 +1,5 @@
+ {{-- resources/views/supervisor/evaluations/partials/criterion-row-readonly.blade.php
+-     Expects: $num (int), $label (string), $max (int), $value (mixed) --}}
++     Expects: $num (int), $label (string), $max (number), $value (mixed) --}}
+ 
+ <div class="flex items-center gap-4 px-6 py-3.5">
+     <div class="flex-1 min-w-0">
+@@ -9,7 +9,7 @@
+     </div>
+     <div class="flex-shrink-0">
+         <span class="inline-flex items-center px-3 py-1 rounded-lg bg-slate-50 border border-slate-200 text-sm font-semibold text-slate-800">
+-            {{ $value ?? '0' }} / {{ $max }}
++            {{ $value !== null ? $value + 0 : '—' }} / {{ $max + 0 }}
+         </span>
+     </div>
+-</div>
+\ No newline at end of file
++</div>
+diff --git a/resources/views/supervisor/evaluations/partials/criterion-row.blade.php b/resources/views/supervisor/evaluations/partials/criterion-row.blade.php
+index 28549ab..88de77c 100644
+--- a/resources/views/supervisor/evaluations/partials/criterion-row.blade.php
++++ b/resources/views/supervisor/evaluations/partials/criterion-row.blade.php
+@@ -1,28 +1,27 @@
+ {{-- resources/views/supervisor/evaluations/partials/criterion-row.blade.php
+-     Expects: $num (int), $label (string), $max (int), $value (mixed, optional) --}}
++     Expects: $num (display number), $id (criterion id), $label (string), $max (number) --}}
+ 
+ <div class="flex items-center gap-4 px-6 py-3.5">
+     <div class="flex-1 min-w-0">
+         <p class="text-sm text-slate-700 leading-snug">
+             <span class="font-semibold text-slate-400 mr-1.5">{{ $num }}.</span>{{ $label }}
+         </p>
++        @error('scores.' . $id)
++            <p class="text-[11px] text-rose-500 mt-1">{{ $message }}</p>
++        @enderror
+     </div>
+     <div class="flex-shrink-0 flex items-center gap-1.5">
+         <input
+             type="number"
+-            name="criterion_{{ $num }}_score"
+-            id="criterion_{{ $num }}_score"
+-            x-model.number="scores[{{ $num }}]"
+-            value="{{ old('criterion_' . $num . '_score', $value ?? '') }}"
++            name="scores[{{ $id }}]"
++            id="score_{{ $id }}"
++            x-model="scores[{{ $id }}]"
+             min="0"
+-            max="{{ $max }}"
++            max="{{ $max + 0 }}"
+             step="0.5"
+             required
+             class="w-16 px-2 py-1.5 rounded-lg border border-slate-200 text-sm text-center font-semibold text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-400 focus:border-blue-400"
+         >
+-        <span class="text-xs text-slate-400 font-medium">/ {{ $max }}</span>
++        <span class="text-xs text-slate-400 font-medium">/ {{ $max + 0 }}</span>
+     </div>
+-    @error('criterion_' . $num . '_score')
+-        <p class="text-[11px] text-rose-500 mt-1">{{ $message }}</p>
+-    @enderror
+-</div>
+\ No newline at end of file
++</div>
+diff --git a/resources/views/supervisor/evaluations/partials/form-areas.blade.php b/resources/views/supervisor/evaluations/partials/form-areas.blade.php
+new file mode 100644
+index 0000000..c3d3620
+--- /dev/null
++++ b/resources/views/supervisor/evaluations/partials/form-areas.blade.php
+@@ -0,0 +1,25 @@
++{{-- resources/views/supervisor/evaluations/partials/form-areas.blade.php
++     The scoring cards for every area of $form (an EvaluationFormVersion). --}}
++
++@php $num = 0; @endphp
++
++@foreach ($form->loadedAreas() as $area)
++    <div class="bg-white rounded-2xl border border-slate-100 shadow-sm shadow-blue-50 overflow-hidden">
++        <div class="flex items-center justify-between px-6 py-4 bg-slate-50 border-b border-slate-100">
++            <h3 class="text-sm font-bold text-slate-800">{{ $area->title }}</h3>
++            <span class="text-xs font-bold text-slate-400">
++                <span x-text="areaTotal({{ $area->id }})"></span> / {{ $area->points() + 0 }} pts
++            </span>
++        </div>
++        <div class="divide-y divide-slate-50">
++            @foreach ($area->criteria as $criterion)
++                @include('supervisor.evaluations.partials.criterion-row', [
++                    'num'   => ++$num,
++                    'id'    => $criterion->id,
++                    'label' => $criterion->text,
++                    'max'   => (float) $area->max_score,
++                ])
++            @endforeach
++        </div>
++    </div>
++@endforeach
+diff --git a/resources/views/supervisor/evaluations/partials/form-script.blade.php b/resources/views/supervisor/evaluations/partials/form-script.blade.php
+new file mode 100644
+index 0000000..9fa1868
+--- /dev/null
++++ b/resources/views/supervisor/evaluations/partials/form-script.blade.php
+@@ -0,0 +1,80 @@
++{{-- resources/views/supervisor/evaluations/partials/form-script.blade.php
++     Alpine component for scoring a supervisor evaluation against any form version.
++     Usage: x-data="evaluationForm(@js($formLayout), @js($initialScores))"
++       formLayout   = { totalPoints, scaled, areas: [{ id, criteria: [ids] }] }
++       initialScores = { criterionId: score } --}}
++
++<script>
++    function evaluationForm(layout, initialScores) {
++        return {
++            layout,
++            scores: {},
++            showIncompleteWarning: false,
++
++            init() {
++                const s = {};
++                this.layout.areas.forEach(a => a.criteria.forEach(id => {
++                    const v = initialScores ? initialScores[id] : undefined;
++                    s[id] = (v === null || v === undefined) ? '' : v;
++                }));
++                this.scores = s;
++            },
++
++            round(n) { return Math.round(n * 100) / 100; },
++
++            areaTotal(areaId) {
++                const area = this.layout.areas.find(a => a.id === areaId);
++                if (! area) return 0;
++                return this.round(area.criteria.reduce((t, id) => t + (Number(this.scores[id]) || 0), 0));
++            },
++
++            rawTotal() {
++                return this.round(this.layout.areas.reduce((t, a) => t + this.areaTotal(a.id), 0));
++            },
++
++            // Out of 100 (scaled when the form's points do not add up to 100).
++            grandTotal() {
++                const raw = this.rawTotal();
++                if (! this.layout.scaled || ! this.layout.totalPoints) return raw;
++                return this.round(raw / this.layout.totalPoints * 100);
++            },
++
++            incompleteCriteria() {
++                const missing = [];
++                this.layout.areas.forEach(a => a.criteria.forEach(id => {
++                    const v = this.scores[id];
++                    if (v === '' || v === null || v === undefined || Number.isNaN(Number(v))) missing.push(id);
++                }));
++                return missing;
++            },
++
++            descriptiveEquivalent() {
++                const t = this.grandTotal();
++                if (t >= 96) return 'Excellent';
++                if (t >= 90) return 'Very Satisfactory';
++                if (t >= 82) return 'Satisfactory';
++                if (t >= 75) return 'Needs Improvement';
++                return 'Poor';
++            },
++
++            descriptiveClass() {
++                const t = this.grandTotal();
++                if (t >= 96) return 'bg-emerald-50 text-emerald-700';
++                if (t >= 90) return 'bg-blue-50 text-blue-700';
++                if (t >= 82) return 'bg-indigo-50 text-indigo-700';
++                if (t >= 75) return 'bg-amber-50 text-amber-700';
++                return 'bg-rose-50 text-rose-700';
++            },
++
++            onSubmit(e) {
++                if (this.incompleteCriteria().length > 0) {
++                    e.preventDefault();
++                    this.showIncompleteWarning = true;
++                    window.scrollTo({ top: 0, behavior: 'smooth' });
++                } else {
++                    this.showIncompleteWarning = false;
++                }
++            }
++        }
++    }
++</script>
+diff --git a/resources/views/supervisor/evaluations/partials/form-summary.blade.php b/resources/views/supervisor/evaluations/partials/form-summary.blade.php
+new file mode 100644
+index 0000000..d11d238
+--- /dev/null
++++ b/resources/views/supervisor/evaluations/partials/form-summary.blade.php
+@@ -0,0 +1,17 @@
++{{-- resources/views/supervisor/evaluations/partials/form-summary.blade.php
++     Live per-area totals + total out of 100. Needs the evaluationForm() Alpine scope. --}}
++
++@foreach ($form->loadedAreas() as $area)
++    <div class="flex items-center justify-between gap-3 text-sm">
++        <span class="text-slate-500 truncate">{{ $area->title }}</span>
++        <span class="font-semibold text-slate-800 whitespace-nowrap"
++              x-text="areaTotal({{ $area->id }}) + ' / {{ $area->points() + 0 }}'"></span>
++    </div>
++@endforeach
++
++@if ($form->isScaled())
++    <div class="flex items-center justify-between text-xs text-slate-400 pt-1">
++        <span>Raw points</span>
++        <span x-text="rawTotal() + ' / {{ $form->totalPoints() + 0 }}'"></span>
++    </div>
++@endif
+diff --git a/resources/views/supervisor/evaluations/review.blade.php b/resources/views/supervisor/evaluations/review.blade.php
+index d9771da..25573d5 100644
+--- a/resources/views/supervisor/evaluations/review.blade.php
++++ b/resources/views/supervisor/evaluations/review.blade.php
+@@ -11,7 +11,6 @@
+ </head>
+ 
+ @php
+-    $areas  = config('evaluation_form.areas');
+     $passed = $breakdown['result'] === 'passed';
+     $others = $evaluation->otherEvaluatorResults;
+     $count  = $others->count() + 1;
+@@ -81,12 +80,7 @@ class="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-400 hov
+                     <a href="{{ route('supervisor.evaluations.edit', $evaluation->id) }}" class="text-xs font-bold text-indigo-600 hover:underline">Edit scores</a>
+                 </div>
+                 <div class="p-6 space-y-3">
+-                    @foreach ($areas as $area)
+-                        <div class="flex items-center justify-between text-sm">
+-                            <span class="text-slate-500">{{ $area['short'] }}</span>
+-                            <span class="font-semibold text-slate-800">{{ $evaluation->sumCriteriaPublic($area['start'], $area['end']) }} / {{ $area['points'] }}</span>
+-                        </div>
+-                    @endforeach
++                    @include('supervisor.evaluations.partials.area-scores', ['evaluation' => $evaluation])
+                     <div class="pt-3 mt-1 border-t border-slate-100 flex items-center justify-between">
+                         <span class="text-sm font-bold text-slate-700">Total</span>
+                         <span class="text-xl font-extrabold text-blue-600">{{ number_format($breakdown['supervisor_total'], 2) }} / 100</span>
+diff --git a/resources/views/supervisor/evaluations/show.blade.php b/resources/views/supervisor/evaluations/show.blade.php
+index 1c4497d..617cef8 100644
+--- a/resources/views/supervisor/evaluations/show.blade.php
++++ b/resources/views/supervisor/evaluations/show.blade.php
+@@ -11,7 +11,7 @@
+ </head>
+ 
+ @php
+-    $areas = config('evaluation_form.areas');
++    $num = 0;
+ 
+     $total = (float) ($evaluation->supervisor_total_score ?? 0);
+     $descriptive = match (true) {
+@@ -128,20 +128,20 @@ class="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-400 hov
+                 <p>Ratings shown below reflect the points given in each area out of the maximum score.</p>
+             </div>
+ 
+-            @foreach ($areas as $area)
+-                @php $areaScore = $evaluation->sumCriteriaPublic($area['start'], $area['end']); @endphp
++            @php $scoreMap = $evaluation->scoreMap(); @endphp
++            @foreach ($evaluation->areaScores() as $row)
+                 <div class="bg-white rounded-2xl border border-slate-100 shadow-sm shadow-blue-50 overflow-hidden">
+                     <div class="flex items-center justify-between px-6 py-4 bg-slate-50 border-b border-slate-100">
+-                        <h3 class="text-sm font-bold text-slate-800">{{ $area['title'] }}</h3>
+-                        <span class="text-xs font-bold text-slate-500">{{ $areaScore }} / {{ $area['points'] }} pts</span>
++                        <h3 class="text-sm font-bold text-slate-800">{{ $row['area']->title }}</h3>
++                        <span class="text-xs font-bold text-slate-500">{{ $row['score'] + 0 }} / {{ $row['points'] + 0 }} pts</span>
+                     </div>
+                     <div class="divide-y divide-slate-50">
+-                        @foreach ($area['criteria'] as $num => $label)
++                        @foreach ($row['area']->criteria as $criterion)
+                             @include('supervisor.evaluations.partials.criterion-row-readonly', [
+-                                'num'   => $num,
+-                                'label' => $label,
+-                                'max'   => $area['max'],
+-                                'value' => $evaluation->{"criterion_{$num}_score"},
++                                'num'   => ++$num,
++                                'label' => $criterion->text,
++                                'max'   => (float) $row['area']->max_score,
++                                'value' => $scoreMap[$criterion->id] ?? null,
+                             ])
+                         @endforeach
+                     </div>
+@@ -215,14 +215,7 @@ class="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-400 hov
+                         <h3 class="text-sm font-bold text-slate-800">Supervisor Score</h3>
+                     </div>
+                     <div class="p-6 space-y-3">
+-                        @foreach ($areas as $area)
+-                            <div class="flex items-center justify-between text-sm">
+-                                <span class="text-slate-500">{{ $area['short'] }}</span>
+-                                <span class="font-semibold text-slate-800">
+-                                    {{ $evaluation->sumCriteriaPublic($area['start'], $area['end']) }} / {{ $area['points'] }}
+-                                </span>
+-                            </div>
+-                        @endforeach
++                        @include('supervisor.evaluations.partials.area-scores', ['evaluation' => $evaluation])
+ 
+                         <div class="pt-3 mt-1 border-t border-slate-100 flex items-center justify-between">
+                             <span class="text-sm font-bold text-slate-700">Total</span>
+diff --git a/routes/web.php b/routes/web.php
+index 5b5e1d3..aa0fbc5 100644
+--- a/routes/web.php
++++ b/routes/web.php
+@@ -39,6 +39,7 @@
+ use App\Http\Controllers\Supervisor\InternshipPassingRequestController;
+ use App\Http\Controllers\Supervisor\EvaluatorAccessCodeController;
+ use App\Http\Controllers\Supervisor\FieldStudySchoolGradeController;
++use App\Http\Controllers\Supervisor\EvaluationFormController;
+ use App\Http\Controllers\Supervisor\SupervisorReportController;
+ use App\Http\Controllers\Supervisor\SupervisorSurpriseVisitController;
+ 
+@@ -429,6 +430,19 @@
+         // ── Surprise visit requests from the coordinator ──
+         Route::get('surprise-visits', [SupervisorSurpriseVisitController::class, 'index'])->name('surprise-visits.index');
+ 
++        // ── Evaluation Form editor (one form shared by all supervisors; only supervisors can edit) ──
++        Route::prefix('evaluation-form')
++            ->name('evaluation-form.')
++            ->group(function () {
++                Route::get('/', [EvaluationFormController::class, 'index'])->name('index');
++                Route::post('/draft', [EvaluationFormController::class, 'startDraft'])->name('draft.start');
++                Route::get('/draft', [EvaluationFormController::class, 'editDraft'])->name('draft');
++                Route::put('/draft', [EvaluationFormController::class, 'saveDraft'])->name('draft.save');
++                Route::delete('/draft', [EvaluationFormController::class, 'discardDraft'])->name('draft.discard');
++                Route::get('/versions/{version}', [EvaluationFormController::class, 'show'])->name('versions.show');
++                Route::patch('/versions/{version}/name', [EvaluationFormController::class, 'rename'])->name('versions.rename');
++            });
++
+         // ── Evaluations (Internship only) ──
+         Route::get(
+             'observation-schedules/{observationSchedule}/students/{student}/evaluate',
+diff --git a/tests/Feature/EvaluationFormTest.php b/tests/Feature/EvaluationFormTest.php
+new file mode 100644
+index 0000000..ec2c820
+--- /dev/null
++++ b/tests/Feature/EvaluationFormTest.php
+@@ -0,0 +1,257 @@
++<?php
++
++namespace Tests\Feature;
++
++use App\Models\Evaluation;
++use App\Models\EvaluationFormVersion;
++use App\Models\User;
++use Illuminate\Foundation\Testing\RefreshDatabase;
++use Illuminate\Support\Facades\DB;
++use Tests\TestCase;
++
++/**
++ * Supervisor-editable Internship evaluation form.
++ * Needs MySQL/MariaDB (some older migrations use MySQL-only SQL).
++ */
++class EvaluationFormTest extends TestCase
++{
++    use RefreshDatabase;
++
++    private User $supUser;
++    private int $supervisorId;
++
++    protected function setUp(): void
++    {
++        parent::setUp();
++        $this->withoutVite();
++
++        $this->supUser    = $this->user('supervisor');
++        $this->supervisorId = DB::table('supervisors')->insertGetId([
++            'user_id' => $this->supUser->id, 'first_name' => 'Sam', 'last_name' => 'Sup',
++            'created_at' => now(), 'updated_at' => now(),
++        ]);
++    }
++
++    private function user(string $role): User
++    {
++        $id = DB::table('users')->insertGetId([
++            'name' => ucfirst($role) . ' User', 'email' => $role . uniqid() . '@test.local',
++            'password' => bcrypt('x'), 'role' => $role, 'created_at' => now(), 'updated_at' => now(),
++        ]);
++
++        return User::find($id);
++    }
++
++    /** A student with an open Internship deployment and a completed observation. Returns [studentId, observationId]. */
++    private function internshipStudent(): array
++    {
++        $u = $this->user('student');
++        $n = uniqid();
++
++        $studentId = DB::table('students')->insertGetId([
++            'user_id' => $u->id, 'student_number' => "S$n", 'reference_number' => "R$n",
++            'first_name' => 'Ina', 'last_name' => 'Intern', 'program' => 'BSEd', 'program_type' => 'Internship',
++            'created_at' => now(), 'updated_at' => now(),
++        ]);
++        $schoolId = DB::table('partner_schools')->insertGetId([
++            'school_name' => 'Test School', 'address' => 'Somewhere', 'created_at' => now(), 'updated_at' => now(),
++        ]);
++        DB::table('deployments')->insert([
++            'student_id' => $studentId, 'partner_school_id' => $schoolId, 'supervisor_id' => $this->supervisorId,
++            'program' => 'Internship', 'status' => 'deployed', 'created_at' => now(), 'updated_at' => now(),
++        ]);
++        $obsId = DB::table('observation_schedules')->insertGetId([
++            'student_id' => $studentId, 'supervisor_id' => $this->supervisorId, 'observation_date' => now()->toDateString(),
++            'venue' => 'Room 1', 'program' => 'Internship', 'status' => 'completed', 'created_at' => now(), 'updated_at' => now(),
++        ]);
++
++        return [$studentId, $obsId];
++    }
++
++    private function editorPayload(EvaluationFormVersion $v, callable $change): string
++    {
++        $data = $v->toEditorArray();
++        $data = $change($data);
++
++        return json_encode($data);
++    }
++
++    private function scoreAll(EvaluationFormVersion $form, callable $score): array
++    {
++        $scores = [];
++        foreach ($form->loadedAreas() as $a) {
++            foreach ($a->criteria as $c) {
++                $scores[$c->id] = $score((float) $a->max_score);
++            }
++        }
++
++        return $scores;
++    }
++
++    public function test_migration_creates_version_one_with_27_questions(): void
++    {
++        $v = EvaluationFormVersion::current();
++
++        $this->assertNotNull($v);
++        $this->assertSame(27, $v->allCriteria()->count());
++        $this->assertEquals(100, $v->totalPoints());
++        $this->assertFalse($v->isScaled());
++    }
++
++    public function test_only_supervisors_can_open_or_change_the_form(): void
++    {
++        $coord = $this->user('coordinator');
++
++        $this->actingAs($coord)->get(route('supervisor.evaluation-form.index'))->assertForbidden();
++        $this->actingAs($coord)->post(route('supervisor.evaluation-form.draft.start'))->assertForbidden();
++        $this->actingAs($coord)->patch(route('supervisor.evaluation-form.versions.rename', EvaluationFormVersion::current()), ['name' => 'x'])->assertForbidden();
++
++        $this->actingAs($this->supUser)->get(route('supervisor.evaluation-form.index'))
++            ->assertOk()->assertSee('Teaching Skills and Competencies of a Student Teacher');
++    }
++
++    public function test_full_flow_draft_publish_and_old_evaluations_keep_their_form(): void
++    {
++        $v1 = EvaluationFormVersion::current()->load('areas.criteria');
++        [$studentId, $obsId] = $this->internshipStudent();
++
++        // 1. An evaluation started on v1 (in progress, not confirmed).
++        $this->actingAs($this->supUser)
++            ->get(route('supervisor.evaluations.create', [$obsId, $studentId]))
++            ->assertOk()->assertSee('Area I: Communication Skills');
++
++        $this->actingAs($this->supUser)->post(route('supervisor.evaluations.store'), [
++            'observation_schedule_id'    => $obsId,
++            'student_id'                 => $studentId,
++            'evaluation_form_version_id' => $v1->id,
++            'evaluation_date'            => now()->toDateString(),
++            'scores'                     => $this->scoreAll($v1, fn ($max) => $max), // perfect
++        ])->assertRedirect()->assertSessionHasNoErrors();
++
++        $old = Evaluation::latest('id')->first();
++        $this->assertEquals($v1->id, $old->evaluation_form_version_id);
++        $this->assertEquals(100, (float) $old->supervisor_total_score);
++        $this->assertTrue($old->isComplete());
++
++        // 2. Start a draft, rename it, add a question (total 105), save.
++        $this->actingAs($this->supUser)->post(route('supervisor.evaluation-form.draft.start'))
++            ->assertRedirect(route('supervisor.evaluation-form.draft'));
++        $draft = EvaluationFormVersion::draft();
++        $this->assertNotNull($draft);
++        $this->actingAs($this->supUser)->get(route('supervisor.evaluation-form.draft'))->assertOk()->assertSee('Edit Evaluation Form');
++
++        $payload = $this->editorPayload($draft, function ($d) {
++            $d['name'] = 'Revised Curriculum 2027';
++            $d['areas'][0]['criteria'][] = ['text' => 'Uses technology appropriately.'];
++            return $d;
++        });
++
++        $this->actingAs($this->supUser)->put(route('supervisor.evaluation-form.draft.save'), [
++            'payload' => $payload, 'stamp' => (string) $draft->updated_at->timestamp, 'action' => 'save',
++        ])->assertRedirect(route('supervisor.evaluation-form.draft'))->assertSessionHasNoErrors();
++
++        $draft->refresh();
++        $this->assertSame('Revised Curriculum 2027', $draft->name);
++        $this->assertTrue($draft->isDraft());
++        $this->assertEquals($v1->id, EvaluationFormVersion::current()->id, 'draft must not be used yet');
++
++        // 3. Publishing with an empty question is refused.
++        $bad = $this->editorPayload($draft->fresh(), function ($d) { $d['areas'][1]['criteria'][] = ['text' => '']; return $d; });
++        $this->actingAs($this->supUser)->put(route('supervisor.evaluation-form.draft.save'), [
++            'payload' => $bad, 'stamp' => (string) $draft->updated_at->timestamp, 'action' => 'publish',
++        ])->assertSessionHasErrors();
++        $this->assertTrue($draft->fresh()->isDraft());
++
++        // 4. Publish.
++        $draft->refresh();
++        $this->actingAs($this->supUser)->put(route('supervisor.evaluation-form.draft.save'), [
++            'payload' => $this->editorPayload($draft->load('areas.criteria'), fn ($d) => $d),
++            'stamp' => (string) $draft->updated_at->timestamp, 'action' => 'publish',
++        ])->assertRedirect(route('supervisor.evaluation-form.index'))->assertSessionHasNoErrors();
++
++        $v2 = EvaluationFormVersion::current()->load('areas.criteria');
++        $this->assertSame('Revised Curriculum 2027', $v2->name);
++        $this->assertNotEquals($v1->id, $v2->id);
++        $this->assertSame(28, $v2->allCriteria()->count());
++        $this->assertEquals(105, $v2->totalPoints());
++        $this->assertTrue($v2->isScaled());
++
++        // 5. The in-progress evaluation still uses v1 (edit page + update).
++        $this->actingAs($this->supUser)->get(route('supervisor.evaluations.edit', $old))
++            ->assertOk()->assertSee('Teaching Skills and Competencies of a Student Teacher')->assertDontSee('Uses technology appropriately.');
++
++        $this->actingAs($this->supUser)->put(route('supervisor.evaluations.update', $old), [
++            'evaluation_date' => now()->toDateString(),
++            'scores'          => $this->scoreAll($v1, fn ($max) => $max - 1),
++        ])->assertRedirect()->assertSessionHasNoErrors();
++        $old->refresh();
++        $this->assertEquals($v1->id, $old->evaluation_form_version_id);
++        $this->assertEquals(73, (float) $old->supervisor_total_score); // 100 - 27
++
++        $this->actingAs($this->supUser)->get(route('supervisor.evaluations.show', $old))->assertOk()->assertSee('Area V: Lesson Planning');
++
++        // 6. A new evaluation uses v2 and the total is scaled to 100.
++        [$s2, $o2] = $this->internshipStudent();
++        $this->actingAs($this->supUser)->get(route('supervisor.evaluations.create', [$o2, $s2]))
++            ->assertOk()->assertSee('Uses technology appropriately.')->assertSee('scaled to 100');
++
++        // Old form id in the page -> refused (form changed while filling in).
++        $this->actingAs($this->supUser)->post(route('supervisor.evaluations.store'), [
++            'observation_schedule_id' => $o2, 'student_id' => $s2, 'evaluation_form_version_id' => $v1->id,
++            'evaluation_date' => now()->toDateString(), 'scores' => $this->scoreAll($v2, fn ($m) => $m),
++        ])->assertSessionHasErrors('evaluation_form_version_id');
++
++        $this->actingAs($this->supUser)->post(route('supervisor.evaluations.store'), [
++            'observation_schedule_id' => $o2, 'student_id' => $s2, 'evaluation_form_version_id' => $v2->id,
++            'evaluation_date' => now()->toDateString(), 'scores' => $this->scoreAll($v2, fn ($m) => $m / 2),
++        ])->assertRedirect()->assertSessionHasNoErrors();
++
++        $new = Evaluation::latest('id')->first();
++        $this->assertEquals($v2->id, $new->evaluation_form_version_id);
++        $this->assertEquals(50, (float) $new->supervisor_total_score); // 52.5 / 105 * 100
++
++        // Review + confirm on the new form, then the coordinator sees the area scores.
++        $this->actingAs($this->supUser)->get(route('supervisor.evaluations.review', [$new, 'acknowledged' => 1]))
++            ->assertOk()->assertSee('Revised Curriculum 2027')->assertSee('scaled to 100');
++        $this->actingAs($this->supUser)->post(route('supervisor.evaluations.confirm', $new), ['acknowledge_no_others' => 1])
++            ->assertRedirect(route('supervisor.evaluations.show', $new));
++        $this->assertNotNull($new->fresh()->confirmed_at);
++        $this->assertEquals(50, (float) $new->fresh()->supervisor_total_score);
++
++        $coord = $this->user('coordinator');
++        DB::table('coordinators')->insert(['user_id' => $coord->id, 'first_name' => 'Cora', 'last_name' => 'Coord', 'created_at' => now(), 'updated_at' => now()]);
++        $this->actingAs($coord)->get(route('coordinator.grades.internship.show', $s2))
++            ->assertOk()->assertSee('Revised Curriculum 2027')->assertSee('Area I: Communication Skills');
++
++        // A score above the max is rejected.
++        [$s3, $o3] = $this->internshipStudent();
++        $tooHigh = $this->scoreAll($v2, fn ($m) => $m);
++        $tooHigh[array_key_first($tooHigh)] = 99;
++        $this->actingAs($this->supUser)->post(route('supervisor.evaluations.store'), [
++            'observation_schedule_id' => $o3, 'student_id' => $s3, 'evaluation_form_version_id' => $v2->id,
++            'evaluation_date' => now()->toDateString(), 'scores' => $tooHigh,
++        ])->assertSessionHasErrors();
++
++        // 7. Version pages and rename.
++        $this->actingAs($this->supUser)->get(route('supervisor.evaluation-form.versions.show', $v1))->assertOk()->assertSee('Older version');
++        $this->actingAs($this->supUser)->patch(route('supervisor.evaluation-form.versions.rename', $v1), ['name' => 'Old Curriculum'])
++            ->assertSessionHasNoErrors();
++        $this->assertSame('Old Curriculum', $v1->fresh()->name);
++        $this->assertSame(27, $v1->fresh()->allCriteria()->count(), 'published questions never change');
++    }
++
++    public function test_stale_draft_save_is_rejected_and_discard_works(): void
++    {
++        $this->actingAs($this->supUser)->post(route('supervisor.evaluation-form.draft.start'));
++        $draft = EvaluationFormVersion::draft();
++
++        $this->actingAs($this->supUser)->put(route('supervisor.evaluation-form.draft.save'), [
++            'payload' => $this->editorPayload($draft, fn ($d) => $d), 'stamp' => '12345', 'action' => 'save',
++        ])->assertSessionHas('error');
++
++        $this->actingAs($this->supUser)->delete(route('supervisor.evaluation-form.draft.discard'))
++            ->assertRedirect(route('supervisor.evaluation-form.index'));
++        $this->assertNull(EvaluationFormVersion::draft());
++        $this->assertNotNull(EvaluationFormVersion::current());
++    }
++}

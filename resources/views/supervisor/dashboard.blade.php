@@ -15,22 +15,22 @@
     $actionCards = [
         [
             'count' => $overdueObservations,
-            'label' => 'Overdue observations',
+            'label' => 'Overdue visits',
             'hint'  => 'Scheduled date has passed. Complete or cancel them.',
             'url'   => route('supervisor.observations.index'),
             'color' => 'rose',
         ],
                 [
             'count' => $pendingSurpriseVisits,
-            'label' => 'Surprise visit requests',
+            'label' => 'Visit requests',
             'hint'  => 'The coordinator asked you to visit a partner school.',
             'url'   => route('supervisor.surprise-visits.index'),
             'color' => 'indigo',
         ],
         [
             'count' => $evaluationsToStart,
-            'label' => 'Evaluations to start',
-            'hint'  => 'Final observation is completed but not evaluated.',
+            'label' => 'Ready to evaluate',
+            'hint'  => 'Final observation date has arrived. Click Evaluate.',
             'url'   => route('supervisor.evaluations.index'),
             'color' => 'amber',
         ],
@@ -156,13 +156,13 @@
             <div class="flex items-center justify-between px-6 py-4 border-b border-slate-100">
                 <div>
                     <h2 class="text-base font-bold text-slate-800">Upcoming Observations</h2>
-                    <p class="text-xs text-slate-400 mt-0.5">Your next scheduled visits.</p>
+                    <p class="text-xs text-slate-400 mt-0.5">Your next visits and final observations.</p>
                 </div>
                 <a href="{{ route('supervisor.observations.index') }}" class="text-xs font-bold text-blue-600 hover:underline">View all</a>
             </div>
 
             @forelse ($upcomingObservations as $obs)
-                <a href="{{ route('supervisor.observations.show', $obs) }}"
+                <a href="{{ $obs->is_internship ? route('supervisor.evaluations.index') : route('supervisor.observations.show', $obs) }}"
                    class="flex items-center justify-between gap-3 px-6 py-3.5 border-b border-slate-50 last:border-0 hover:bg-blue-50/40 transition-colors">
                     <div class="leading-tight">
                         <p class="text-sm font-semibold text-slate-800">{{ $obs->student?->full_name ?? 'Unknown Student' }}</p>
@@ -173,10 +173,12 @@
                             @endif
                         </p>
                     </div>
-                    @if ($obs->program === 'Internship')
-                        <span class="px-2.5 py-1 rounded-full bg-indigo-50 text-indigo-700 text-[11px] font-semibold whitespace-nowrap">Final observation</span>
+                    @if ($obs->is_internship)
+                        <span class="px-2.5 py-1 rounded-full bg-indigo-50 text-indigo-700 text-[11px] font-semibold whitespace-nowrap">Final Observation</span>
+                    @elseif ($obs->program === 'Internship')
+                        <span class="px-2.5 py-1 rounded-full bg-violet-50 text-violet-700 text-[11px] font-semibold whitespace-nowrap">Internship (Visit)</span>
                     @else
-                        <span class="px-2.5 py-1 rounded-full bg-blue-50 text-blue-700 text-[11px] font-semibold whitespace-nowrap">Visit</span>
+                        <span class="px-2.5 py-1 rounded-full bg-blue-50 text-blue-700 text-[11px] font-semibold whitespace-nowrap">Field Study (Visit)</span>
                     @endif
                 </a>
             @empty
@@ -225,12 +227,12 @@
 
     </div>
 
-    {{-- ── Surprise visit history ── --}}
+    {{-- ── Visit history ── --}}
     <div class="bg-white rounded-2xl border border-slate-100 shadow-sm shadow-blue-50 overflow-hidden">
         <div class="flex items-center justify-between px-6 py-4 border-b border-slate-100">
             <div>
-                <h2 class="text-base font-bold text-slate-800">Surprise Visit History</h2>
-                <p class="text-xs text-slate-400 mt-0.5">Your latest completed Field Study visits.</p>
+                <h2 class="text-base font-bold text-slate-800">Visit History</h2>
+                <p class="text-xs text-slate-400 mt-0.5">Your latest completed visits.</p>
             </div>
             <a href="{{ route('supervisor.observations.history') }}" class="text-xs font-bold text-blue-600 hover:underline">View all</a>
         </div>

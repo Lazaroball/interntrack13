@@ -69,6 +69,10 @@ class EvaluatorSubmissionController extends Controller
         $code    = $this->code($request);
         $profile = $this->profile($request);
 
+        if (! $profile->evaluator_type) {
+            return redirect()->route('evaluator.profile')->with('info', 'Please choose if you are a University or a Cooperating school evaluator.');
+        }
+
         return view('evaluator.form', [
             'code'    => $code,
             'profile' => $profile,
@@ -140,6 +144,7 @@ class EvaluatorSubmissionController extends Controller
                     'deployment_id'            => $deployment->id,
                     'evaluator_access_code_id' => $code->id,
                     'evaluator_profile_id'     => $fresh->id,
+                    'evaluator_type'           => $fresh->evaluator_type ?? EvaluatorAccessCode::TYPE_SCHOOL,
                     'evaluator_name'           => $fresh->name,
                     'evaluator_role'           => $fresh->role,
                     'evaluator_school'         => $fresh->school,

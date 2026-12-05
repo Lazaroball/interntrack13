@@ -5,6 +5,10 @@ namespace App\Http\Controllers\Supervisor;
 use App\Http\Controllers\Controller;
 use App\Models\Deployment;
 use App\Models\Evaluation;
+use App\Models\EvaluationFormVersion;
+use App\Models\EvaluationScore;
+use App\Models\EvaluatorAccessCode;
+use App\Services\EvaluatorProgress;
 use App\Models\ObservationSchedule;
 use App\Models\Student;
 use App\Models\Supervisor;
@@ -14,14 +18,6 @@ use Illuminate\Support\Facades\DB;
 
 class SupervisorEvaluationController extends Controller
 {
-    protected array $areaCriterionCaps = [
-        ['start' => 1,  'end' => 5,  'max' => 5],
-        ['start' => 6,  'end' => 9,  'max' => 5],
-        ['start' => 10, 'end' => 19, 'max' => 3],
-        ['start' => 20, 'end' => 24, 'max' => 2],
-        ['start' => 25, 'end' => 27, 'max' => 5],
-    ];
-
     protected function currentSupervisor(): Supervisor
     {
         $supervisor = Supervisor::where('user_id', Auth::id())->first();
@@ -47,12 +43,17 @@ class SupervisorEvaluationController extends Controller
         return $deployment;
     }
 
+    /**
+     * The Evaluate button opens on the scheduled date of the final observation.
+     * There is no separate "complete" step: saving the evaluation completes it.
+     */
     protected function isObservationScheduleEvaluable(ObservationSchedule $o, Supervisor $supervisor, int $studentId): bool
     {
         return $o->supervisor_id === $supervisor->id
             && $o->student_id === $studentId
-            && $o->program === ObservationSchedule::PROGRAM_INTERNSHIP
-            && $o->status === ObservationSchedule::STATUS_COMPLETED;
+            && $o->is_internship
+            && $o->status !== ObservationSchedule::STATUS_CANCELLED
+            && $o->isDue();
     }
 
     protected function assertObservationScheduleIsEvaluable(ObservationSchedule $o, Supervisor $supervisor, int $studentId): void
@@ -64,51 +65,86 @@ class SupervisorEvaluationController extends Controller
         );
 
         abort_unless(
-            $o->program === ObservationSchedule::PROGRAM_INTERNSHIP,
+            $o->is_internship,
             422,
-            'Only the Internship final observation is evaluated. Field Study visits are not graded.'
+            'Only the Internship Final Observation is evaluated.'
+        );
+
+        abort_if(
+            $o->status === ObservationSchedule::STATUS_CANCELLED,
+            422,
+            'This final observation was cancelled. Schedule it again on the Evaluation page.'
         );
 
         abort_unless(
-            $o->status === ObservationSchedule::STATUS_COMPLETED,
+            $o->isDue(),
             422,
-            'This observation is not marked as completed yet. Evaluations can only be submitted for completed observations.'
+            'The evaluation opens on the final observation date (' . $o->observation_date?->format('M d, Y') . ').'
         );
     }
 
-    protected function criterionValidationRules(): array
+    /** The published form used for new evaluations. */
+    protected function currentForm(): ?EvaluationFormVersion
     {
-        $rules = [];
+        return EvaluationFormVersion::current()?->load('areas.criteria');
+    }
 
-        foreach ($this->areaCriterionCaps as $area) {
-            for ($i = $area['start']; $i <= $area['end']; $i++) {
-                $rules["criterion_{$i}_score"] = ['required', 'numeric', 'min:0', 'max:' . $area['max']];
+    /** One rule per question: scores[<criterion id>] between 0 and the area's max. */
+    protected function criterionValidationRules(EvaluationFormVersion $form): array
+    {
+        $rules = ['scores' => ['required', 'array']];
+
+        foreach ($form->loadedAreas() as $area) {
+            foreach ($area->criteria as $c) {
+                $rules["scores.{$c->id}"] = ['required', 'numeric', 'min:0', 'max:' . (float) $area->max_score];
             }
         }
 
         return $rules;
     }
 
-    protected function baseValidationRules(): array
+    protected function criterionValidationMessages(EvaluationFormVersion $form): array
+    {
+        $messages = [];
+        $n = 0;
+
+        foreach ($form->allCriteria() as $c) {
+            $n++;
+            $messages["scores.{$c->id}.required"] = "Question {$n} needs a score.";
+            $messages["scores.{$c->id}.numeric"]  = "Question {$n} must be a number.";
+            $messages["scores.{$c->id}.min"]      = "Question {$n} cannot be below 0.";
+            $messages["scores.{$c->id}.max"]      = "Question {$n} is above its maximum score.";
+        }
+
+        return $messages;
+    }
+
+    protected function baseValidationRules(EvaluationFormVersion $form): array
     {
         return array_merge([
             'evaluation_date' => ['required', 'date'],
             'comments'        => ['nullable', 'string'],
-        ], $this->criterionValidationRules());
+        ], $this->criterionValidationRules($form));
     }
 
-    protected function computeSupervisorTotal(array $validated): float
+    /** Replace this evaluation's scores with the validated ones, then store the total. */
+    protected function saveScores(Evaluation $evaluation, EvaluationFormVersion $form, array $scores): void
     {
-        $evaluation = new Evaluation();
+        $ids = $form->allCriteria()->pluck('id');
 
-        foreach ($this->areaCriterionCaps as $area) {
-            for ($i = $area['start']; $i <= $area['end']; $i++) {
-                $key = "criterion_{$i}_score";
-                $evaluation->{$key} = $validated[$key];
-            }
+        $evaluation->scores()->whereNotIn('evaluation_form_criterion_id', $ids)->delete();
+
+        foreach ($ids as $id) {
+            EvaluationScore::updateOrCreate(
+                ['evaluation_id' => $evaluation->id, 'evaluation_form_criterion_id' => $id],
+                ['score' => $scores[$id]]
+            );
         }
 
-        return $evaluation->calculateSupervisorTotal();
+        $evaluation->unsetRelation('scores');
+        $evaluation->setRelation('formVersion', $form);
+
+        $evaluation->forceFill(['supervisor_total_score' => $evaluation->calculateSupervisorTotal()])->save();
     }
 
     protected function ownedEvaluation(Evaluation $evaluation, Supervisor $supervisor): void
@@ -116,18 +152,19 @@ class SupervisorEvaluationController extends Controller
         abort_unless($evaluation->supervisor_id === $supervisor->id, 403);
     }
 
-    public function index()
+    /** One row per Internship student of this supervisor, with the final observation and evaluation. */
+    protected function evaluationRows(Supervisor $supervisor)
     {
-        $supervisor = $this->currentSupervisor();
-
         $deployments = Deployment::where('supervisor_id', $supervisor->id)
             ->where('program', 'Internship')
             ->where('status', '!=', 'cancelled')
             ->with(['student', 'partnerSchool'])
+            ->latest('id')
             ->get()
-            ->filter(fn ($d) => $d->student);
+            ->filter(fn ($d) => $d->student)
+            ->unique('student_id');
 
-        $rows = $deployments->map(function ($deployment) use ($supervisor) {
+        return $deployments->map(function ($deployment) use ($supervisor) {
             $student = $deployment->student;
 
             $observationSchedule = ObservationSchedule::where('student_id', $student->id)
@@ -137,17 +174,24 @@ class SupervisorEvaluationController extends Controller
                 ->latest('id')
                 ->first();
 
-            $evaluation  = null;
-            $isEvaluable = false;
-
-            if ($observationSchedule) {
-                $evaluation = Evaluation::where('observation_schedule_id', $observationSchedule->id)
+            $evaluation = $observationSchedule
+                ? Evaluation::where('observation_schedule_id', $observationSchedule->id)
                     ->where('student_id', $student->id)
                     ->where('supervisor_id', $supervisor->id)
-                    ->first();
+                    ->first()
+                : null;
 
-                $isEvaluable = $this->isObservationScheduleEvaluable($observationSchedule, $supervisor, $student->id);
-            }
+            $isEvaluable = $observationSchedule
+                && $this->isObservationScheduleEvaluable($observationSchedule, $supervisor, $student->id);
+
+            // Not scheduled -> Scheduled -> Evaluate -> Saved -> Confirmed
+            $stage = match (true) {
+                $evaluation?->isLocked()       => 'confirmed',
+                $evaluation !== null           => 'saved',
+                $observationSchedule === null  => 'not_scheduled',
+                $isEvaluable                   => 'evaluate',
+                default                        => 'scheduled',
+            };
 
             return [
                 'student'             => $student,
@@ -156,12 +200,55 @@ class SupervisorEvaluationController extends Controller
                 'evaluation'          => $evaluation,
                 'isEvaluable'         => $isEvaluable,
                 'isLocked'            => $evaluation?->isLocked() ?? false,
+                'stage'               => $stage,
                 'finalGrade'          => $evaluation?->final_grade,
                 'result'              => $evaluation?->result,
             ];
-        });
+        })->values();
+    }
 
-        return view('supervisor.evaluations.index', ['rows' => $rows]);
+    /** Students still in progress (not confirmed yet). */
+    public function index()
+    {
+        $supervisor = $this->currentSupervisor();
+
+        $all  = $this->evaluationRows($supervisor);
+        $rows = $all->reject(fn ($r) => $r['stage'] === 'confirmed')
+            ->sortBy(fn ($r) => array_search($r['stage'], ['evaluate', 'saved', 'scheduled', 'not_scheduled'], true))
+            ->values();
+
+        // Evaluator codes of upcoming / today's Final Observation sessions (shown with a QR code).
+        $sessionCodes = EvaluatorAccessCode::with(['students:id,first_name,last_name', 'profiles'])
+            ->where('supervisor_id', $supervisor->id)
+            ->whereNotNull('session_date')
+            ->usable()
+            ->orderBy('session_date')
+            ->get();
+
+        $schools = \App\Models\PartnerSchool::withTrashed()
+            ->whereIn('id', $sessionCodes->pluck('partner_school_id')->filter())
+            ->pluck('school_name', 'id');
+
+        return view('supervisor.evaluations.index', [
+            'rows'           => $rows,
+            'confirmedCount' => $all->where('stage', 'confirmed')->count(),
+            'progress'       => EvaluatorProgress::forStudents($rows->pluck('student.id')),
+            'sessionCodes'   => $sessionCodes,
+            'schoolNames'    => $schools,
+        ]);
+    }
+
+    /** Evaluation History: confirmed evaluations. */
+    public function history()
+    {
+        $supervisor = $this->currentSupervisor();
+
+        $rows = $this->evaluationRows($supervisor)
+            ->where('stage', 'confirmed')
+            ->sortByDesc(fn ($r) => $r['evaluation']->confirmed_at)
+            ->values();
+
+        return view('supervisor.evaluations.history', ['rows' => $rows]);
     }
 
     public function create(ObservationSchedule $observationSchedule, Student $student)
@@ -184,7 +271,15 @@ class SupervisorEvaluationController extends Controller
                     ->with('info', 'An evaluation for this observation already exists. You can edit it here.');
         }
 
+        $form = $this->currentForm();
+
+        if (! $form) {
+            return redirect()->route('supervisor.evaluation-form.index')
+                ->with('error', 'There is no published evaluation form yet. Publish one first.');
+        }
+
         return view('supervisor.evaluations.create', [
+            'form'                => $form,
             'observationSchedule' => $observationSchedule,
             'student'             => $student,
             'supervisor'          => $supervisor,
@@ -192,7 +287,6 @@ class SupervisorEvaluationController extends Controller
             'cooperatingSchool'   => $deployment->partnerSchool?->school_name,
             'major'               => $student->program,
             'block'               => $student->block,
-            'areaCriterionCaps'   => $this->areaCriterionCaps,
         ]);
     }
 
@@ -200,10 +294,29 @@ class SupervisorEvaluationController extends Controller
     {
         $supervisor = $this->currentSupervisor();
 
-        $validated = $request->validate(array_merge($this->baseValidationRules(), [
+        $form = $this->currentForm();
+
+        if (! $form) {
+            return redirect()->route('supervisor.evaluation-form.index')
+                ->with('error', 'There is no published evaluation form yet. Publish one first.');
+        }
+
+        // The form was republished (or updated) while this page was open: its questions changed.
+        $sentIds  = array_map('intval', array_keys((array) $request->input('scores', [])));
+        $formIds  = $form->allCriteria()->pluck('id')->all();
+        $outdated = (int) $request->input('evaluation_form_version_id') !== $form->id
+            || array_diff($sentIds, $formIds) !== [];
+
+        if ($outdated) {
+            return back()->withInput()->withErrors([
+                'evaluation_form_version_id' => 'The evaluation form was updated while you were filling it in. Please reload the page and enter the scores again.',
+            ]);
+        }
+
+        $validated = $request->validate(array_merge($this->baseValidationRules($form), [
             'observation_schedule_id' => ['required', 'exists:observation_schedules,id'],
             'student_id'              => ['required', 'exists:students,id'],
-        ]));
+        ]), $this->criterionValidationMessages($form));
 
         $deployment = $this->openInternshipDeployment($supervisor, (int) $validated['student_id']);
         $student    = Student::findOrFail($validated['student_id']);
@@ -223,17 +336,31 @@ class SupervisorEvaluationController extends Controller
             ]);
         }
 
-        $supervisorTotal = $this->computeSupervisorTotal($validated);
+        $evaluation = DB::transaction(function () use ($validated, $supervisor, $deployment, $student, $observationSchedule, $form) {
+            $evaluation = Evaluation::create([
+                'observation_schedule_id'    => $validated['observation_schedule_id'],
+                'student_id'                 => $validated['student_id'],
+                'evaluation_date'            => $validated['evaluation_date'],
+                'comments'                   => $validated['comments'] ?? null,
+                'evaluation_form_version_id' => $form->id,
+                'supervisor_id'              => $supervisor->id,
+                'deployment_id'              => $deployment->id,
+                'block'                      => $observationSchedule->block ?? $student->block,
+                'cooperating_school'         => $deployment->partnerSchool?->school_name,
+                'major'                      => $student->program,
+            ]);
 
-        $evaluation = DB::transaction(function () use ($validated, $supervisor, $supervisorTotal, $deployment, $student, $observationSchedule) {
-            return Evaluation::create(array_merge($validated, [
-                'supervisor_id'          => $supervisor->id,
-                'deployment_id'          => $deployment->id,
-                'block'                  => $observationSchedule->block ?? $student->block,
-                'cooperating_school'     => $deployment->partnerSchool?->school_name,
-                'major'                  => $student->program,
-                'supervisor_total_score' => $supervisorTotal,
-            ]));
+            $this->saveScores($evaluation, $form, $validated['scores']);
+
+            // No separate "complete" step: saving the evaluation completes the final observation.
+            if ($observationSchedule->status === ObservationSchedule::STATUS_SCHEDULED) {
+                $observationSchedule->update([
+                    'status'       => ObservationSchedule::STATUS_COMPLETED,
+                    'completed_at' => now(),
+                ]);
+            }
+
+            return $evaluation;
         });
 
         return redirect()
@@ -246,11 +373,10 @@ class SupervisorEvaluationController extends Controller
         $supervisor = $this->currentSupervisor();
         $this->ownedEvaluation($evaluation, $supervisor);
 
-        $evaluation->load(['student', 'supervisor', 'observationSchedule', 'otherEvaluatorResults', 'deployment.partnerSchool']);
+        $evaluation->load(['student', 'supervisor', 'observationSchedule', 'otherEvaluatorResults', 'deployment.partnerSchool', 'formVersion.areas.criteria', 'scores']);
 
         return view('supervisor.evaluations.show', [
             'evaluation'        => $evaluation,
-            'areaCriterionCaps' => $this->areaCriterionCaps,
             'breakdown'         => $evaluation->breakdown(),
             'isLocked'          => $evaluation->isLocked(),
             'cooperatingSchool' => $evaluation->cooperating_school ?? $evaluation->deployment?->partnerSchool?->school_name,
@@ -269,12 +395,14 @@ class SupervisorEvaluationController extends Controller
                 ->with('error', 'This evaluation is confirmed and can no longer be edited.');
         }
 
-        $evaluation->load(['student', 'observationSchedule', 'deployment.partnerSchool']);
+        $evaluation->load(['student', 'observationSchedule', 'deployment.partnerSchool', 'formVersion.areas.criteria', 'scores']);
+
+        abort_unless($evaluation->formVersion, 500, 'This evaluation has no evaluation form.');
 
         return view('supervisor.evaluations.edit', [
             'evaluation'        => $evaluation,
+            'form'              => $evaluation->formVersion,
             'supervisor'        => $supervisor,
-            'areaCriterionCaps' => $this->areaCriterionCaps,
             'cooperatingSchool' => $evaluation->cooperating_school ?? $evaluation->deployment?->partnerSchool?->school_name,
             'major'             => $evaluation->major ?? $evaluation->student?->program,
         ]);
@@ -291,12 +419,19 @@ class SupervisorEvaluationController extends Controller
                 ->with('error', 'This evaluation is confirmed and can no longer be edited.');
         }
 
-        $validated = $request->validate($this->baseValidationRules());
+        // In-progress evaluations keep the form they were started with.
+        $form = $evaluation->form();
+        abort_unless($form, 500, 'This evaluation has no evaluation form.');
 
-        $supervisorTotal = $this->computeSupervisorTotal($validated);
+        $validated = $request->validate($this->baseValidationRules($form), $this->criterionValidationMessages($form));
 
-        DB::transaction(function () use ($evaluation, $validated, $supervisorTotal) {
-            $evaluation->update(array_merge($validated, ['supervisor_total_score' => $supervisorTotal]));
+        DB::transaction(function () use ($evaluation, $validated, $form) {
+            $evaluation->update([
+                'evaluation_date' => $validated['evaluation_date'],
+                'comments'        => $validated['comments'] ?? null,
+            ]);
+
+            $this->saveScores($evaluation, $form, $validated['scores']);
         });
 
         return redirect()
@@ -318,10 +453,10 @@ class SupervisorEvaluationController extends Controller
         if (! $evaluation->isComplete()) {
             return redirect()
                 ->route('supervisor.evaluations.edit', $evaluation->id)
-                ->with('error', 'All 27 criteria must be scored before confirming.');
+                ->with('error', 'Every question must be scored before confirming.');
         }
 
-        $evaluation->load(['student', 'observationSchedule', 'otherEvaluatorResults', 'deployment.partnerSchool']);
+        $evaluation->load(['student', 'observationSchedule', 'otherEvaluatorResults', 'deployment.partnerSchool', 'formVersion.areas.criteria', 'scores']);
 
         $breakdown    = $evaluation->breakdown();
         $acknowledged = $request->boolean('acknowledged');
@@ -373,7 +508,7 @@ class SupervisorEvaluationController extends Controller
                 ->with('info', 'This evaluation was already confirmed.'),
 
             'incomplete' => redirect()->route('supervisor.evaluations.edit', $evaluation->id)
-                ->with('error', 'All 27 criteria must be scored before confirming.'),
+                ->with('error', 'Every question must be scored before confirming.'),
 
             'needs_ack' => redirect()->route('supervisor.evaluations.review', $evaluation->id)
                 ->with('error', 'Please confirm that you want to submit without other evaluators.'),

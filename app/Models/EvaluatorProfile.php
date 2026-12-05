@@ -6,7 +6,13 @@ use Illuminate\Database\Eloquent\Model;
 
 class EvaluatorProfile extends Model
 {
-    protected $fillable = ['evaluator_access_code_id', 'name', 'name_key', 'role', 'school', 'last_login_at'];
+    protected $fillable = ['evaluator_access_code_id', 'evaluator_type', 'name', 'name_key', 'role', 'school', 'last_login_at'];
+
+    /** "University evaluator" / "Cooperating school evaluator". */
+    public function getTypeLabelAttribute(): string
+    {
+        return EvaluatorAccessCode::typeLabel($this->evaluator_type);
+    }
 
     protected $casts = ['last_login_at' => 'datetime'];
 

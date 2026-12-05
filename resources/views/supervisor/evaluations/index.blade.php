@@ -8,6 +8,7 @@
     <title>Supervisor Evaluations – InternTrack</title>
     @vite(['resources/css/app.css', 'resources/js/app.js'])
     <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.x.x/dist/cdn.min.js"></script>
+    <style>[x-cloak]{display:none!important}</style>
 </head>
 
 <body class="min-h-screen bg-slate-50 text-slate-900 antialiased">
@@ -16,10 +17,25 @@
 
 <main class="max-w-screen-xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-6">
 
-    <div>
-        <p class="text-[11px] font-bold tracking-[0.2em] uppercase text-blue-500 mb-0.5">Supervisor</p>
-        <h1 class="text-2xl font-extrabold text-slate-800 leading-tight">Internship Evaluations</h1>
-        <p class="text-sm text-slate-400 mt-0.5">Evaluate your Internship students once their final observation is completed. Field Study visits are not graded.</p>
+    <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+        <div>
+            <p class="text-[11px] font-bold tracking-[0.2em] uppercase text-blue-500 mb-0.5">Supervisor</p>
+            <h1 class="text-2xl font-extrabold text-slate-800 leading-tight">Final Observation & Evaluation</h1>
+            <p class="text-sm text-slate-400 mt-0.5">Internship students who are not done yet. Schedule the Final Observation; the Evaluate button opens on that date. Confirmed evaluations move to Evaluation History.</p>
+        </div>
+        <div class="flex items-center gap-2.5">
+            <a href="{{ route('supervisor.evaluations.history') }}"
+               class="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl border-2 border-slate-200 hover:bg-slate-100 text-slate-600 text-sm font-semibold transition-all duration-150 whitespace-nowrap">
+                Evaluation History
+                @if ($confirmedCount > 0)
+                    <span class="px-1.5 py-0.5 rounded-md bg-slate-100 text-slate-500 text-[11px] font-bold">{{ $confirmedCount }}</span>
+                @endif
+            </a>
+            <a href="{{ route('supervisor.final-observations.create') }}"
+               class="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold transition-all duration-150 shadow-sm shadow-blue-200 whitespace-nowrap">
+                Schedule Final Observation & Evaluation
+            </a>
+        </div>
     </div>
 
     @foreach (['success' => 'emerald', 'info' => 'blue', 'error' => 'rose'] as $key => $color)
@@ -29,6 +45,8 @@
             </div>
         @endif
     @endforeach
+
+    @include('supervisor.evaluations.partials.session-codes')
 
     {{-- ── Client-side Search and Filters ── --}}
     {{-- Pure JS filter over the already-scoped list. Filter options are built from the listed students. --}}
@@ -103,10 +121,9 @@
                             <th class="text-left px-4 py-3 text-[11px] font-bold uppercase tracking-widest text-slate-400">Block</th>
                             <th class="text-left px-4 py-3 text-[11px] font-bold uppercase tracking-widest text-slate-400">Cooperating School</th>
                             <th class="text-left px-4 py-3 text-[11px] font-bold uppercase tracking-widest text-slate-400 whitespace-nowrap">Final Observation</th>
-                            <th class="text-left px-4 py-3 text-[11px] font-bold uppercase tracking-widest text-slate-400 whitespace-nowrap">Evaluation</th>
+                            <th class="text-left px-4 py-3 text-[11px] font-bold uppercase tracking-widest text-slate-400">Status</th>
+                            <th class="text-left px-4 py-3 text-[11px] font-bold uppercase tracking-widest text-slate-400">Evaluators</th>
                             <th class="text-left px-4 py-3 text-[11px] font-bold uppercase tracking-widest text-slate-400 whitespace-nowrap">My Score</th>
-                            <th class="text-left px-4 py-3 text-[11px] font-bold uppercase tracking-widest text-slate-400 whitespace-nowrap">Final Grade</th>
-                            <th class="text-left px-4 py-3 text-[11px] font-bold uppercase tracking-widest text-slate-400">Result</th>
                             <th class="text-right px-6 py-3 text-[11px] font-bold uppercase tracking-widest text-slate-400">Actions</th>
                         </tr>
                     </thead>
@@ -117,8 +134,7 @@
                                 $deployment          = $row['deployment'];
                                 $observationSchedule = $row['observationSchedule'];
                                 $evaluation          = $row['evaluation'];
-                                $isEvaluable         = $row['isEvaluable'];
-                                $isLocked            = $row['isLocked'];
+                                $stage               = $row['stage'];
                             @endphp
 
                             <tr class="hover:bg-blue-50/40 transition-colors duration-100"
@@ -146,89 +162,90 @@
 
                                 <td class="px-4 py-4 text-slate-700">{{ $deployment->partnerSchool->school_name ?? '—' }}</td>
 
-                                {{-- Final observation --}}
+                                {{-- Final observation date & time --}}
                                 <td class="px-4 py-4 whitespace-nowrap">
-                                    @if (! $observationSchedule)
-                                        <span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-slate-100 text-slate-500 text-[11px] font-semibold">Not scheduled</span>
-                                    @else
-                                        <p class="text-slate-700 font-medium text-xs mb-1">{{ $observationSchedule->observation_date->format('M d, Y') }}</p>
-                                        @if ($observationSchedule->status === 'completed')
-                                            <span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-700 text-[11px] font-semibold">Completed</span>
-                                        @else
-                                            <span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-amber-50 text-amber-700 text-[11px] font-semibold capitalize">{{ $observationSchedule->status }}</span>
-                                        @endif
-                                    @endif
-                                </td>
-
-                                {{-- Evaluation state --}}
-                                <td class="px-4 py-4 whitespace-nowrap">
-                                    @if (! $evaluation)
-                                        <span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-slate-100 text-slate-500 text-[11px] font-semibold">Not started</span>
-                                    @elseif ($isLocked)
-                                        <span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-700 text-[11px] font-semibold">Confirmed</span>
-                                    @else
-                                        <span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-amber-50 text-amber-700 text-[11px] font-semibold">Draft</span>
-                                    @endif
-                                </td>
-
-                                <td class="px-4 py-4 whitespace-nowrap text-slate-700 font-semibold">
-                                    {{ $evaluation?->supervisor_total_score ?? '—' }}
-                                </td>
-
-                                <td class="px-4 py-4 whitespace-nowrap text-slate-800 font-bold">
-                                    {{ $isLocked ? number_format((float) $row['finalGrade'], 2) : '—' }}
-                                </td>
-
-                                <td class="px-4 py-4 whitespace-nowrap">
-                                    @if ($isLocked && $row['result'] === 'passed')
-                                        <span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-700 text-[11px] font-bold">
-                                            <span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>Passed
-                                        </span>
-                                    @elseif ($isLocked && $row['result'] === 'failed')
-                                        <span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-rose-50 text-rose-700 text-[11px] font-bold">
-                                            <span class="w-1.5 h-1.5 rounded-full bg-rose-500"></span>Failed
-                                        </span>
+                                    @if ($observationSchedule)
+                                        <p class="text-slate-700 font-medium text-xs">{{ $observationSchedule->observation_date->format('M d, Y') }}</p>
+                                        <p class="text-[11px] text-slate-400">{{ $observationSchedule->observation_time ? \Carbon\Carbon::parse($observationSchedule->observation_time)->format('h:i A') : '' }}</p>
                                     @else
                                         <span class="text-slate-400">—</span>
                                     @endif
                                 </td>
 
+                                {{-- Not scheduled -> Scheduled -> Evaluate -> Saved --}}
+                                <td class="px-4 py-4 whitespace-nowrap">
+                                    @switch ($stage)
+                                        @case ('not_scheduled')
+                                            <span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-slate-100 text-slate-500 text-[11px] font-semibold">Not scheduled</span>
+                                            @break
+                                        @case ('scheduled')
+                                            <span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-blue-50 text-blue-700 text-[11px] font-semibold"><span class="w-1.5 h-1.5 rounded-full bg-blue-500"></span>Scheduled</span>
+                                            <p class="text-[11px] text-slate-400 mt-1">Evaluate opens {{ $observationSchedule->observation_date->format('M d') }}</p>
+                                            @break
+                                        @case ('evaluate')
+                                            <span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-indigo-50 text-indigo-700 text-[11px] font-semibold"><span class="w-1.5 h-1.5 rounded-full bg-indigo-500"></span>Evaluate</span>
+                                            @break
+                                        @case ('saved')
+                                            <span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-amber-50 text-amber-700 text-[11px] font-semibold"><span class="w-1.5 h-1.5 rounded-full bg-amber-500"></span>Saved</span>
+                                            <p class="text-[11px] text-slate-400 mt-1">Not confirmed yet</p>
+                                            @break
+                                    @endswitch
+                                </td>
+
+                                <td class="px-4 py-4">
+                                    @include('partials.evaluator-progress', ['p' => $progress[$student->id] ?? null, 'showNames' => true])
+                                </td>
+
+                                <td class="px-4 py-4 whitespace-nowrap text-slate-700 font-semibold">
+                                    {{ $evaluation?->supervisor_total_score !== null ? number_format((float) $evaluation->supervisor_total_score, 2) : '—' }}
+                                </td>
+
                                 {{-- Actions --}}
                                 <td class="px-6 py-4 whitespace-nowrap text-right">
                                     <div class="inline-flex items-center gap-2">
-                                        @if (! $evaluation)
-                                            @if ($isEvaluable)
-                                                <a href="{{ route('supervisor.evaluations.create', ['observationSchedule' => $observationSchedule->id, 'student' => $student->id]) }}"
-                                                   class="inline-flex items-center justify-center px-3 py-1.5 rounded-lg text-xs font-bold bg-blue-50 text-blue-700 border border-blue-200/60 hover:bg-blue-600 hover:text-white hover:border-blue-600 transition-all duration-150">
-                                                    Start Evaluation
-                                                </a>
-                                            @elseif (! $observationSchedule)
-                                                <a href="{{ route('supervisor.observations.create') }}"
-                                                   class="inline-flex items-center px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-500 bg-slate-50 border border-slate-100 hover:bg-slate-100">
-                                                    Schedule Final Observation
-                                                </a>
-                                            @else
-                                                <a href="{{ route('supervisor.observations.show', $observationSchedule) }}"
-                                                   class="inline-flex items-center px-3 py-1.5 rounded-lg text-xs font-semibold text-amber-600 bg-amber-50 border border-amber-100 hover:bg-amber-100">
-                                                    Awaiting Completed Observation
-                                                </a>
-                                            @endif
-                                        @else
+                                        @if ($stage === 'not_scheduled')
+                                            <a href="{{ route('supervisor.final-observations.create') }}"
+                                               class="inline-flex items-center justify-center px-3 py-1.5 rounded-lg text-xs font-bold bg-blue-50 text-blue-700 border border-blue-200/60 hover:bg-blue-600 hover:text-white hover:border-blue-600 transition-all duration-150">
+                                                Schedule
+                                            </a>
+                                        @endif
+
+                                        @if ($stage === 'evaluate')
+                                            <a href="{{ route('supervisor.evaluations.create', ['observationSchedule' => $observationSchedule->id, 'student' => $student->id]) }}"
+                                               class="inline-flex items-center justify-center px-3 py-1.5 rounded-lg text-xs font-bold bg-blue-600 text-white border border-blue-600 hover:bg-blue-700 transition-all duration-150 shadow-sm shadow-blue-200">
+                                                Evaluate
+                                            </a>
+                                        @endif
+
+                                        @if (in_array($stage, ['scheduled', 'evaluate'], true))
+                                            <a href="{{ route('supervisor.final-observations.edit', $observationSchedule) }}"
+                                               class="inline-flex items-center justify-center px-3 py-1.5 rounded-lg text-xs font-bold bg-indigo-50 text-indigo-700 border border-indigo-200/60 hover:bg-indigo-600 hover:text-white hover:border-indigo-600 transition-all duration-150">
+                                                Reschedule
+                                            </a>
+                                            <form action="{{ route('supervisor.final-observations.cancel', $observationSchedule) }}" method="POST"
+                                                  onsubmit="return confirm('Cancel the final observation of {{ addslashes($student->full_name) }}? You can schedule it again.');">
+                                                @csrf
+                                                @method('PATCH')
+                                                <button type="submit"
+                                                        class="inline-flex items-center justify-center px-3 py-1.5 rounded-lg text-xs font-bold bg-rose-50 text-rose-600 border border-rose-200/60 hover:bg-rose-600 hover:text-white hover:border-rose-600 transition-all duration-150">
+                                                    Cancel
+                                                </button>
+                                            </form>
+                                        @endif
+
+                                        @if ($stage === 'saved')
                                             <a href="{{ route('supervisor.evaluations.show', $evaluation->id) }}"
                                                class="inline-flex items-center justify-center px-3 py-1.5 rounded-lg text-xs font-bold bg-blue-50 text-blue-700 border border-blue-200/60 hover:bg-blue-600 hover:text-white hover:border-blue-600 transition-all duration-150">
                                                 View
                                             </a>
-
-                                            @unless ($isLocked)
-                                                <a href="{{ route('supervisor.evaluations.edit', $evaluation->id) }}"
-                                                   class="inline-flex items-center justify-center px-3 py-1.5 rounded-lg text-xs font-bold bg-indigo-50 text-indigo-700 border border-indigo-200/60 hover:bg-indigo-600 hover:text-white hover:border-indigo-600 transition-all duration-150">
-                                                    Edit
-                                                </a>
-                                                <a href="{{ route('supervisor.evaluations.review', $evaluation->id) }}"
-                                                   class="inline-flex items-center justify-center px-3 py-1.5 rounded-lg text-xs font-bold bg-emerald-50 text-emerald-700 border border-emerald-200/60 hover:bg-emerald-600 hover:text-white hover:border-emerald-600 transition-all duration-150">
-                                                    Confirm
-                                                </a>
-                                            @endunless
+                                            <a href="{{ route('supervisor.evaluations.edit', $evaluation->id) }}"
+                                               class="inline-flex items-center justify-center px-3 py-1.5 rounded-lg text-xs font-bold bg-indigo-50 text-indigo-700 border border-indigo-200/60 hover:bg-indigo-600 hover:text-white hover:border-indigo-600 transition-all duration-150">
+                                                Edit
+                                            </a>
+                                            <a href="{{ route('supervisor.evaluations.review', $evaluation->id) }}"
+                                               class="inline-flex items-center justify-center px-3 py-1.5 rounded-lg text-xs font-bold bg-emerald-50 text-emerald-700 border border-emerald-200/60 hover:bg-emerald-600 hover:text-white hover:border-emerald-600 transition-all duration-150">
+                                                Confirm
+                                            </a>
                                         @endif
                                     </div>
                                 </td>
@@ -240,7 +257,8 @@
             </div>
         @else
             <div class="text-center py-16 px-6">
-                <p class="text-slate-500 text-sm font-medium">You have no Internship students yet.</p>
+                <p class="text-slate-500 text-sm font-medium">No Internship students left to evaluate.</p>
+                <p class="text-xs text-slate-400 mt-1">Confirmed evaluations are in Evaluation History.</p>
             </div>
         @endif
 

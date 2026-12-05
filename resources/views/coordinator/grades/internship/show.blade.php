@@ -10,7 +10,6 @@
 </head>
 
 @php
-       $areas     = config('evaluation_form.areas');
     $w         = config('grading.weights.internship', ['evaluators' => 0.6, 'activities' => 0.4]);
     $completed = (bool) $student->internship_completed_at;
     $final     = (bool) $evaluation?->isFinal();
@@ -65,6 +64,12 @@
                 <div class="bg-white rounded-2xl border border-slate-100 shadow-sm p-10 text-center">
                     <p class="text-sm font-semibold text-slate-600">No evaluation yet.</p>
                     <p class="text-xs text-slate-400 mt-1">The supervisor has not started the final evaluation.</p>
+                    @if ($progress && $progress['has_code'])
+                        <div class="mt-4 inline-block text-left">
+                            <p class="text-[11px] font-bold uppercase tracking-widest text-slate-400 mb-1">Evaluators so far</p>
+                            @include('partials.evaluator-progress', ['p' => $progress, 'showNames' => true])
+                        </div>
+                    @endif
                 </div>
             @else
 
@@ -86,10 +91,7 @@
                         <span class="text-sm font-extrabold text-blue-600">{{ number_format((float) $evaluation->supervisor_total_score, 2) }} / 100</span>
                     </div>
                     <div class="p-6 space-y-3">
-                        @foreach ($areas as $area)
-                            <div class="flex items-center justify-between text-sm"><span class="text-slate-500">{{ $area['short'] }}</span>
-                                <span class="font-semibold text-slate-800">{{ $evaluation->sumCriteriaPublic($area['start'], $area['end']) }} / {{ $area['points'] }}</span></div>
-                        @endforeach
+                        @include('supervisor.evaluations.partials.area-scores', ['evaluation' => $evaluation])
                         @if ($evaluation->comments)
                             <div class="pt-3 mt-1 border-t border-slate-100"><p class="text-[10px] font-bold uppercase tracking-widest text-slate-400 mb-1">Supervisor Comments</p>
                                 <p class="text-sm text-slate-600 whitespace-pre-line">{{ $evaluation->comments }}</p></div>
@@ -102,6 +104,7 @@
                     <div class="px-6 py-4 bg-slate-50 border-b border-slate-100">
                         <h2 class="text-sm font-bold text-slate-800">Other Evaluators ({{ $results->count() }})</h2>
                         <p class="text-xs text-slate-400 mt-0.5">Each grade is shown with the photo the evaluator submitted.</p>
+                        <div class="mt-2">@include('partials.evaluator-progress', ['p' => $progress, 'showNames' => true])</div>
                     </div>
 
                     @forelse ($results as $result)
@@ -114,6 +117,7 @@
                                     @endif
                                     <div class="leading-tight">
                                         <p class="text-sm font-semibold text-slate-800">{{ $result->evaluator_name }}</p>
+                                        <p class="text-[11px] font-bold text-indigo-600">{{ $result->type_label }}</p>
                                         <p class="text-xs text-slate-400">{{ $result->evaluator_role ?: 'No role' }}{{ $result->evaluator_school ? ' · ' . $result->evaluator_school : '' }}</p>
                                         @if ($result->remarks)<p class="text-xs text-slate-500 mt-1">“{{ $result->remarks }}”</p>@endif
                                     </div>

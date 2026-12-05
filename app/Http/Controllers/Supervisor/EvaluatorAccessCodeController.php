@@ -195,11 +195,35 @@ class EvaluatorAccessCodeController extends Controller
         ]);
     }
 
-    /** PATCH /supervisor/evaluator-codes/{evaluatorAccessCode}/capacity */
+    /**
+     * PATCH /supervisor/evaluator-codes/{evaluatorAccessCode}/capacity
+     * Either university_evaluators + school_evaluators (session codes), or max_evaluators (older codes).
+     */
     public function capacity(Request $request, EvaluatorAccessCode $evaluatorAccessCode)
     {
         $supervisor = $this->supervisor($request);
         abort_unless($evaluatorAccessCode->supervisor_id === $supervisor->id, 403);
+
+        if ($request->has('university_evaluators') || $request->has('school_evaluators')) {
+            $uniUsed    = $evaluatorAccessCode->joinedCount(EvaluatorAccessCode::TYPE_UNIVERSITY);
+            $schoolUsed = $evaluatorAccessCode->joinedCount(EvaluatorAccessCode::TYPE_SCHOOL);
+
+            $data = $request->validate([
+                'university_evaluators' => ['required', 'integer', 'min:' . $uniUsed, 'max:' . self::MAX_EVALUATORS],
+                'school_evaluators'     => ['required', 'integer', 'min:' . $schoolUsed, 'max:' . self::MAX_EVALUATORS],
+            ], [
+                'university_evaluators.min' => "{$uniUsed} University evaluators already joined. The limit cannot go below that.",
+                'school_evaluators.min'     => "{$schoolUsed} Cooperating school evaluators already joined. The limit cannot go below that.",
+            ]);
+
+            if ((int) $data['university_evaluators'] + (int) $data['school_evaluators'] < 1) {
+                return back()->with('error', 'Allow at least one evaluator.');
+            }
+
+            $evaluatorAccessCode->setLimits((int) $data['university_evaluators'], (int) $data['school_evaluators']);
+
+            return back()->with('success', 'Evaluator limits updated.');
+        }
 
         $used = $evaluatorAccessCode->profiles()->count();
 
@@ -208,7 +232,12 @@ class EvaluatorAccessCodeController extends Controller
             ['max_evaluators.min' => "{$used} evaluators already joined. The limit cannot go below that."]
         );
 
-        $evaluatorAccessCode->update(['max_evaluators' => $data['max_evaluators']]);
+        // Older codes: one shared limit (each kind may use all of it).
+        $evaluatorAccessCode->forceFill([
+            'max_evaluators'            => $data['max_evaluators'],
+            'max_university_evaluators' => $data['max_evaluators'],
+            'max_school_evaluators'     => $data['max_evaluators'],
+        ])->save();
 
         return back()->with('success', 'Evaluator limit updated.');
     }

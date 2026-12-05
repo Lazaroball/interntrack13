@@ -5,7 +5,7 @@
 <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Observation Schedules – InternTrack</title>
+    <title>Observation – InternTrack</title>
     <link rel="icon" href="{{ asset('images/CTE.jpg') }}">
     @vite(['resources/css/app.css', 'resources/js/app.js'])
     <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.x.x/dist/cdn.min.js"></script>
@@ -13,10 +13,9 @@
 
 @php
     $tabs = [
-        ['label' => 'All',                          'value' => null],
-        ['label' => 'Field Study Visits',           'value' => 'Field Study'],
-        ['label' => 'Internship Final',             'value' => 'Internship'],
-        ['label' => 'Internship Surprise Visits',   'value' => 'surprise'],
+        ['label' => 'All',                 'value' => null],
+        ['label' => 'Field Study Visit',   'value' => 'Field Study'],
+        ['label' => 'Internship Visit',    'value' => 'Internship'],
     ];
 @endphp
 
@@ -29,24 +28,24 @@
     <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
             <p class="text-[11px] font-bold tracking-[0.2em] uppercase text-blue-500 mb-0.5">Supervisor</p>
-            <h1 class="text-2xl font-extrabold text-slate-800 leading-tight">Observation Schedules</h1>
-            <p class="text-sm text-slate-400 mt-0.5">Surprise visits (not graded) and the Internship final observation</p>
+            <h1 class="text-2xl font-extrabold text-slate-800 leading-tight">Observation</h1>
+            <p class="text-sm text-slate-400 mt-0.5">Upcoming and overdue visits. Completed and cancelled visits are in History.</p>
         </div>
 
         <div class="flex items-center gap-2.5">
             <a href="{{ route('supervisor.observations.history') }}"
                class="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl border-2 border-slate-200 hover:bg-slate-100 text-slate-600 text-sm font-semibold transition-all duration-150">
-                Visit History
+                History
             </a>
             <a href="{{ route('supervisor.observations.create') }}"
                class="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold transition-all duration-150 shadow-sm shadow-blue-200 focus:outline-none focus:ring-2 focus:ring-blue-400 focus:ring-offset-1">
                 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round" class="w-4 h-4"><line x1="12" y1="5" x2="12" y2="19" /><line x1="5" y1="12" x2="19" y2="12" /></svg>
-                Schedule
+                Schedule a Visit
             </a>
         </div>
     </div>
 
-    @foreach (['success' => 'emerald', 'error' => 'rose'] as $key => $color)
+    @foreach (['success' => 'emerald', 'info' => 'blue', 'error' => 'rose'] as $key => $color)
         @if (session($key))
             <div class="flex items-center gap-2.5 px-4 py-3 rounded-xl bg-{{ $color }}-50 border border-{{ $color }}-200 text-{{ $color }}-700 text-sm font-medium">
                 {{ session($key) }}
@@ -94,9 +93,8 @@
                     <tbody class="divide-y divide-slate-50">
                         @foreach ($observations as $observation)
                             @php
-                                $canModify    = $observation->status === 'scheduled';
-                                // true only for the graded final observation
-                                $isInternship = $observation->is_internship;
+                                $canModify = $observation->status === 'scheduled';
+                                $isOverdue = $observation->observation_date->lt(today());
                             @endphp
                             <tr class="hover:bg-blue-50/40 transition-colors duration-100">
 
@@ -113,12 +111,13 @@
                                 </td>
 
                                 <td class="px-4 py-4 whitespace-nowrap">
-                                    @if ($isInternship)
-                                        <span class="px-2.5 py-1 rounded-full bg-indigo-50 text-indigo-700 text-[11px] font-semibold">Final observation</span>
-                                    @elseif ($observation->program === 'Internship')
-                                        <span class="px-2.5 py-1 rounded-full bg-violet-50 text-violet-700 text-[11px] font-semibold">Surprise visit · Internship</span>
+                                    @if ($observation->program === 'Internship')
+                                        <span class="px-2.5 py-1 rounded-full bg-violet-50 text-violet-700 text-[11px] font-semibold">Internship (Visit)</span>
                                     @else
-                                        <span class="px-2.5 py-1 rounded-full bg-blue-50 text-blue-700 text-[11px] font-semibold">Visit</span>
+                                        <span class="px-2.5 py-1 rounded-full bg-blue-50 text-blue-700 text-[11px] font-semibold">Field Study (Visit)</span>
+                                    @endif
+                                    @if ($observation->surprise_visit_request_id)
+                                        <p class="text-[10px] text-slate-400 mt-1">Coordinator request</p>
                                     @endif
                                 </td>
 
@@ -133,12 +132,12 @@
                                 <td class="px-4 py-4 text-slate-700">{{ $observation->venue }}</td>
 
                                 <td class="px-4 py-4 whitespace-nowrap">
-                                    @if ($observation->status === 'completed')
-                                        <span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-700 text-[11px] font-semibold"><span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>{{ $observation->status_label }}</span>
-                                    @elseif ($observation->status === 'cancelled')
-                                        <span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-slate-100 text-slate-500 text-[11px] font-semibold"><span class="w-1.5 h-1.5 rounded-full bg-slate-400"></span>{{ $observation->status_label }}</span>
+                                    @if ($isOverdue)
+                                        <span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-amber-50 text-amber-700 text-[11px] font-semibold"><span class="w-1.5 h-1.5 rounded-full bg-amber-500"></span>Overdue</span>
+                                    @elseif ($observation->observation_date->isToday())
+                                        <span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-700 text-[11px] font-semibold"><span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>Today</span>
                                     @else
-                                        <span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-blue-50 text-blue-700 text-[11px] font-semibold"><span class="w-1.5 h-1.5 rounded-full bg-blue-500"></span>{{ $observation->status_label }}</span>
+                                        <span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-blue-50 text-blue-700 text-[11px] font-semibold"><span class="w-1.5 h-1.5 rounded-full bg-blue-500"></span>Upcoming</span>
                                     @endif
                                 </td>
 
@@ -158,11 +157,7 @@
 
                                             {{-- Complete: visits ask for an optional note --}}
                                             <form action="{{ route('supervisor.observations.complete', $observation) }}" method="POST"
-                                                  @if ($isInternship)
-                                                      onsubmit="return confirm('Mark this final observation as completed?');"
-                                                  @else
-                                                      onsubmit="const n = prompt('Optional note for this visit (leave empty for none):', ''); if (n === null) return false; this.note.value = n; return true;"
-                                                  @endif>
+                                                  onsubmit="const n = prompt('Optional note for this visit (leave empty for none):', ''); if (n === null) return false; this.note.value = n; return true;">
                                                 @csrf
                                                 @method('PATCH')
                                                 <input type="hidden" name="note" value="">
@@ -173,7 +168,7 @@
                                             </form>
 
                                             <form action="{{ route('supervisor.observations.cancel', $observation) }}" method="POST"
-                                                  onsubmit="return confirm('Cancel this observation?');">
+                                                  onsubmit="return confirm('Cancel this visit? It moves to History.');">
                                                 @csrf
                                                 @method('PATCH')
                                                 <button type="submit"
@@ -197,10 +192,10 @@
             @endif
         @else
             <div class="text-center py-16 px-6">
-                <p class="text-slate-500 text-sm font-medium mb-4">No observations scheduled yet.</p>
+                <p class="text-slate-500 text-sm font-medium mb-4">No upcoming visits. Completed and cancelled visits are in History.</p>
                 <a href="{{ route('supervisor.observations.create') }}"
                    class="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold transition-all duration-150 shadow-sm shadow-blue-200">
-                    Schedule
+                    Schedule a Visit
                 </a>
             </div>
         @endif

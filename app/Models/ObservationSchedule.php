@@ -108,11 +108,33 @@ class ObservationSchedule extends Model
                      ->where('is_surprise', false);
     }
 
-    /** Internship surprise visits (not graded). */
+    /**
+     * Internship visits (not graded). Stored with is_surprise = true: scheduled by the
+     * supervisor or from a coordinator's surprise visit request.
+     */
     public function scopeInternshipSurprise($query)
     {
         return $query->where('program', self::PROGRAM_INTERNSHIP)
                      ->where('is_surprise', true);
+    }
+
+    /** Alias: Internship visits (not graded). */
+    public function scopeInternshipVisits($query)
+    {
+        return $this->scopeInternshipSurprise($query);
+    }
+
+    /** Visits only (Field Study and Internship visits). The Internship final observation is excluded. */
+    public function scopeVisits($query)
+    {
+        return $query->where(fn ($q) => $q->where('program', self::PROGRAM_FIELD_STUDY)
+            ->orWhere(fn ($q) => $q->where('program', self::PROGRAM_INTERNSHIP)->where('is_surprise', true)));
+    }
+
+    /** Completed or cancelled: shown in History. */
+    public function scopeClosed($query)
+    {
+        return $query->whereIn('status', [self::STATUS_COMPLETED, self::STATUS_CANCELLED]);
     }
 
     /*
@@ -125,6 +147,28 @@ class ObservationSchedule extends Model
     public function getIsInternshipAttribute(): bool
     {
         return $this->program === self::PROGRAM_INTERNSHIP && ! $this->is_surprise;
+    }
+
+    /** A visit (Field Study or Internship), never graded. */
+    public function getIsVisitAttribute(): bool
+    {
+        return ! $this->is_internship;
+    }
+
+    /** "Field Study (Visit)", "Internship (Visit)" or "Final Observation". */
+    public function getTypeLabelAttribute(): string
+    {
+        if ($this->is_internship) {
+            return 'Final Observation';
+        }
+
+        return $this->program === self::PROGRAM_INTERNSHIP ? 'Internship (Visit)' : 'Field Study (Visit)';
+    }
+
+    /** The scheduled date has arrived (the Evaluate button opens on this day). */
+    public function isDue(): bool
+    {
+        return $this->observation_date !== null && $this->observation_date->lte(today());
     }
 
     public function getIsFieldStudyAttribute(): bool

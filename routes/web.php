@@ -35,10 +35,12 @@ use App\Http\Controllers\SupervisorDashboardController;
 use App\Http\Controllers\Supervisor\SupervisorStudentController;
 use App\Http\Controllers\Supervisor\ObservationScheduleController;
 use App\Http\Controllers\Supervisor\SupervisorEvaluationController;
+use App\Http\Controllers\Supervisor\FinalObservationController;
 use App\Http\Controllers\Supervisor\OtherEvaluatorResultController;
 use App\Http\Controllers\Supervisor\InternshipPassingRequestController;
 use App\Http\Controllers\Supervisor\EvaluatorAccessCodeController;
 use App\Http\Controllers\Supervisor\FieldStudySchoolGradeController;
+use App\Http\Controllers\Supervisor\EvaluationFormController;
 use App\Http\Controllers\Supervisor\SupervisorReportController;
 use App\Http\Controllers\Supervisor\SupervisorSurpriseVisitController;
 
@@ -429,19 +431,45 @@ Route::middleware(['auth', 'role:supervisor'])
         // ── Surprise visit requests from the coordinator ──
         Route::get('surprise-visits', [SupervisorSurpriseVisitController::class, 'index'])->name('surprise-visits.index');
 
+        // ── Evaluation Form editor (one form shared by all supervisors; only supervisors can edit) ──
+        Route::prefix('evaluation-form')
+            ->name('evaluation-form.')
+            ->group(function () {
+                Route::get('/', [EvaluationFormController::class, 'index'])->name('index');
+                Route::post('/draft', [EvaluationFormController::class, 'startDraft'])->name('draft.start');
+                Route::get('/draft', [EvaluationFormController::class, 'editDraft'])->name('draft');
+                Route::put('/draft', [EvaluationFormController::class, 'saveDraft'])->name('draft.save');
+                Route::delete('/draft', [EvaluationFormController::class, 'discardDraft'])->name('draft.discard');
+                Route::get('/versions/{version}', [EvaluationFormController::class, 'show'])->name('versions.show');
+                Route::patch('/versions/{version}/name', [EvaluationFormController::class, 'rename'])->name('versions.rename');
+                Route::post('/versions/{version}/activate', [EvaluationFormController::class, 'activate'])->name('versions.activate');
+            });
+
         // ── Evaluations (Internship only) ──
         Route::get(
             'observation-schedules/{observationSchedule}/students/{student}/evaluate',
             [SupervisorEvaluationController::class, 'create']
         )->name('evaluations.create');
 
-        Route::get('evaluations', [SupervisorEvaluationController::class, 'index'])->name('evaluations.index');
+                Route::get('evaluations', [SupervisorEvaluationController::class, 'index'])->name('evaluations.index');
+        Route::get('evaluations/history', [SupervisorEvaluationController::class, 'history'])->name('evaluations.history'); // BEFORE {evaluation}
         Route::post('evaluations', [SupervisorEvaluationController::class, 'store'])->name('evaluations.store');
         Route::get('evaluations/{evaluation}', [SupervisorEvaluationController::class, 'show'])->name('evaluations.show');
         Route::get('evaluations/{evaluation}/edit', [SupervisorEvaluationController::class, 'edit'])->name('evaluations.edit');
         Route::put('evaluations/{evaluation}', [SupervisorEvaluationController::class, 'update'])->name('evaluations.update');
         Route::get('evaluations/{evaluation}/review', [SupervisorEvaluationController::class, 'review'])->name('evaluations.review');
         Route::post('evaluations/{evaluation}/confirm', [SupervisorEvaluationController::class, 'confirm'])->name('evaluations.confirm');
+        // ── Final Observation & Evaluation (Internship): schedule, reschedule, cancel ──
+        Route::prefix('final-observations')
+            ->name('final-observations.')
+            ->group(function () {
+                Route::get('/create', [FinalObservationController::class, 'create'])->name('create');
+                Route::post('/', [FinalObservationController::class, 'store'])->name('store');
+                Route::get('/{observation}/edit', [FinalObservationController::class, 'edit'])->name('edit');
+                Route::put('/{observation}', [FinalObservationController::class, 'update'])->name('update');
+                Route::patch('/{observation}/cancel', [FinalObservationController::class, 'cancel'])->name('cancel');
+            });
+
 
         // ── Evaluator codes: one code per program + block, you pick the students ──
         Route::get('evaluator-codes', [EvaluatorAccessCodeController::class, 'blocks'])->name('evaluator-codes.index');

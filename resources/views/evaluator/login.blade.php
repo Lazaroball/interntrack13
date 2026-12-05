@@ -37,6 +37,7 @@
                 <label for="code" class="block text-xs font-bold uppercase tracking-widest text-slate-400 mb-1.5">Access Code</label>
                 <input type="text" name="code" id="code" required maxlength="32" autofocus autocomplete="off"
                        autocapitalize="characters" spellcheck="false" placeholder="XXXXX-XXXXX"
+                       value="{{ strtoupper((string) old('code', request()->query('code', ''))) }}"
                        oninput="this.value = this.value.toUpperCase()"
                        class="w-full px-4 py-3 rounded-xl border-2 border-slate-200 bg-white text-center text-xl font-mono font-bold tracking-[0.2em] text-slate-800
                               outline-none transition-all duration-200 focus:ring-2 focus:ring-blue-300 focus:border-blue-400" />

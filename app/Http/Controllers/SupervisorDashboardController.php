@@ -40,17 +40,18 @@ class SupervisorDashboardController extends Controller
 
         $today = now()->toDateString();
 
-        // Scheduled observations whose date has passed and were never completed.
+        // Scheduled visits whose date has passed and were never completed or cancelled.
         $overdueObservations = ObservationSchedule::where('supervisor_id', $supervisor->id)
+            ->visits()
             ->scheduled()
             ->whereDate('observation_date', '<', $today)
             ->count();
 
-        // Completed Internship final observations that have no evaluation yet.
-        // (internship() excludes surprise visits, which are not graded.)
+        // Final observations that are due (date reached) and have no evaluation yet.
         $evaluationsToStart = ObservationSchedule::where('supervisor_id', $supervisor->id)
             ->internship()
-            ->completed()
+            ->notCancelled()
+            ->whereDate('observation_date', '<=', $today)
             ->whereDoesntHave('evaluation')
             ->count();
 
@@ -116,8 +117,7 @@ class SupervisorDashboardController extends Controller
 
         $recentVisits = ObservationSchedule::with('student')
             ->where('supervisor_id', $supervisor->id)
-            ->where(fn ($q) => $q->where('program', ObservationSchedule::PROGRAM_FIELD_STUDY)
-                                  ->orWhere('is_surprise', true))
+            ->visits()
             ->completed()
             ->latest('completed_at')
             ->limit(5)

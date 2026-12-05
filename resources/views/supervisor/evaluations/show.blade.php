@@ -11,7 +11,7 @@
 </head>
 
 @php
-    $areas = config('evaluation_form.areas');
+    $num = 0;
 
     $total = (float) ($evaluation->supervisor_total_score ?? 0);
     $descriptive = match (true) {
@@ -128,20 +128,20 @@
                 <p>Ratings shown below reflect the points given in each area out of the maximum score.</p>
             </div>
 
-            @foreach ($areas as $area)
-                @php $areaScore = $evaluation->sumCriteriaPublic($area['start'], $area['end']); @endphp
+            @php $scoreMap = $evaluation->scoreMap(); @endphp
+            @foreach ($evaluation->areaScores() as $row)
                 <div class="bg-white rounded-2xl border border-slate-100 shadow-sm shadow-blue-50 overflow-hidden">
                     <div class="flex items-center justify-between px-6 py-4 bg-slate-50 border-b border-slate-100">
-                        <h3 class="text-sm font-bold text-slate-800">{{ $area['title'] }}</h3>
-                        <span class="text-xs font-bold text-slate-500">{{ $areaScore }} / {{ $area['points'] }} pts</span>
+                        <h3 class="text-sm font-bold text-slate-800">{{ $row['area']->title }}</h3>
+                        <span class="text-xs font-bold text-slate-500">{{ $row['score'] + 0 }} / {{ $row['points'] + 0 }} pts</span>
                     </div>
                     <div class="divide-y divide-slate-50">
-                        @foreach ($area['criteria'] as $num => $label)
+                        @foreach ($row['area']->criteria as $criterion)
                             @include('supervisor.evaluations.partials.criterion-row-readonly', [
-                                'num'   => $num,
-                                'label' => $label,
-                                'max'   => $area['max'],
-                                'value' => $evaluation->{"criterion_{$num}_score"},
+                                'num'   => ++$num,
+                                'label' => $criterion->text,
+                                'max'   => (float) $row['area']->max_score,
+                                'value' => $scoreMap[$criterion->id] ?? null,
                             ])
                         @endforeach
                     </div>
@@ -215,14 +215,7 @@
                         <h3 class="text-sm font-bold text-slate-800">Supervisor Score</h3>
                     </div>
                     <div class="p-6 space-y-3">
-                        @foreach ($areas as $area)
-                            <div class="flex items-center justify-between text-sm">
-                                <span class="text-slate-500">{{ $area['short'] }}</span>
-                                <span class="font-semibold text-slate-800">
-                                    {{ $evaluation->sumCriteriaPublic($area['start'], $area['end']) }} / {{ $area['points'] }}
-                                </span>
-                            </div>
-                        @endforeach
+                        @include('supervisor.evaluations.partials.area-scores', ['evaluation' => $evaluation])
 
                         <div class="pt-3 mt-1 border-t border-slate-100 flex items-center justify-between">
                             <span class="text-sm font-bold text-slate-700">Total</span>

@@ -209,6 +209,7 @@ class GradeController extends Controller
             ->pluck('block');
 
         return view('coordinator.grades.internship.index', [
+            'progress' => \App\Services\EvaluatorProgress::forStudents($students->pluck('id')),
             'students' => $students,   // paginator (for links)
             'rows'     => $rows,
             'blocks'   => $blocks,
@@ -256,6 +257,7 @@ class GradeController extends Controller
         $blocker = $student->internshipPassBlocker();
 
         return view('coordinator.grades.internship.show', [
+            'progress'   => \App\Services\EvaluatorProgress::forStudents([$student->id])[$student->id] ?? null,
             'student'    => $student,
             'evaluation' => $evaluation,
             'breakdown'  => $evaluation?->breakdown(),

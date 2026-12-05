@@ -6,9 +6,10 @@
     $links = [
         ['label' => 'Dashboard',            'route' => 'supervisor.dashboard',                         'active' => 'supervisor.dashboard'],
         ['label' => 'Students',             'route' => 'supervisor.students.index',                    'active' => 'supervisor.students.*'],
-        ['label' => 'Observation',          'route' => 'supervisor.observations.index',                'active' => 'supervisor.observations.*', 'except' => 'supervisor.observations.history'],
+        ['label' => 'Observation',          'route' => 'supervisor.observations.index',                'active' => 'supervisor.observations.*'],
         ['label' => 'Reports',              'route' => 'supervisor.reports.index',                     'active' => 'supervisor.reports.*'],
-        ['label' => 'Evaluation',           'route' => 'supervisor.evaluations.index',                 'active' => 'supervisor.evaluations.*'],
+        ['label' => 'Evaluation',           'route' => 'supervisor.evaluations.index',                 'active' => ['supervisor.evaluations.*', 'supervisor.final-observations.*']],
+        ['label' => 'Evaluation Form',      'route' => 'supervisor.evaluation-form.index',             'active' => 'supervisor.evaluation-form.*'],
         ['label' => 'Field Study Forms',    'route' => 'supervisor.field-study-forms.index',           'active' => 'supervisor.field-study-forms.*'],
         ['label' => 'Internship Passing',   'route' => 'supervisor.internship-passing-requests.index', 'active' => 'supervisor.internship-passing-requests.*'],
     ];

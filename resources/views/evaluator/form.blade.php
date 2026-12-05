@@ -24,8 +24,9 @@
     <div>
         <p class="text-[11px] font-bold tracking-[0.2em] uppercase text-blue-500 mb-0.5">Final Teaching Demonstration</p>
         <h1 class="text-2xl font-extrabold text-slate-800">Students to grade</h1>
-        <p class="text-sm text-slate-400 mt-0.5">{{ $profile->name }} · {{ $profile->role }} · {{ $profile->school }}</p>
+        <p class="text-sm text-slate-400 mt-0.5">{{ $profile->name }} · {{ $profile->type_label }} · {{ $profile->role }} · {{ $profile->school }}
             · <a href="{{ route('evaluator.profile') }}" class="text-blue-600 hover:underline">edit details</a></p>
+        <p class="text-xs text-slate-400 mt-1">Grade every student below. A check mark means you are done with that student.</p>
     </div>
 
     @if (session('success'))<div class="px-4 py-3 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-700 text-sm font-semibold">{{ session('success') }}</div>@endif
@@ -41,7 +42,7 @@
                         @if ($r['deployment']?->partnerSchool) · {{ $r['deployment']->partnerSchool->school_name }}@endif</p>
                 </div>
                 <div class="flex items-center gap-3">
-                    @if ($res)<span class="px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-700 text-[11px] font-semibold">Grade {{ number_format((float) $res->final_grade, 2) }}</span>@endif
+                    @if ($res)<span class="px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-700 text-[11px] font-semibold">✓ Grade {{ number_format((float) $res->final_grade, 2) }}</span>@endif
                     @if ($r['locked'])
                         <span class="px-2.5 py-1 rounded-full bg-slate-100 text-slate-500 text-[11px] font-semibold">Locked</span>
                     @else

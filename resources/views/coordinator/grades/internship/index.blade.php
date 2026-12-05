@@ -81,6 +81,7 @@
                             <th class="text-left px-4 py-3 text-[11px] font-bold uppercase tracking-widest text-slate-400">Block</th>
                             <th class="text-left px-4 py-3 text-[11px] font-bold uppercase tracking-widest text-slate-400">Cooperating School</th>
                             <th class="text-left px-4 py-3 text-[11px] font-bold uppercase tracking-widest text-slate-400">Supervisor</th>
+                            <th class="text-left px-4 py-3 text-[11px] font-bold uppercase tracking-widest text-slate-400">Evaluators</th>
                             <th class="text-left px-4 py-3 text-[11px] font-bold uppercase tracking-widest text-slate-400 whitespace-nowrap">Supervisor Score</th>
                             <th class="text-left px-4 py-3 text-[11px] font-bold uppercase tracking-widest text-slate-400 whitespace-nowrap">Final Grade</th>
                             <th class="text-left px-4 py-3 text-[11px] font-bold uppercase tracking-widest text-slate-400">Status</th>
@@ -107,6 +108,9 @@
                                 <td class="px-4 py-4 whitespace-nowrap text-slate-700">{{ $student->block ? 'Block ' . $student->block : '—' }}</td>
                                 <td class="px-4 py-4 text-slate-700">{{ $deployment?->partnerSchool?->school_name ?? '—' }}</td>
                                 <td class="px-4 py-4 text-slate-700 whitespace-nowrap">{{ $deployment?->supervisor?->full_name ?? '—' }}</td>
+                                <td class="px-4 py-4">
+                                    @include('partials.evaluator-progress', ['p' => $progress[$student->id] ?? null])
+                                </td>
                                 <td class="px-4 py-4 whitespace-nowrap font-semibold text-slate-700">
                                     {{ $confirmed ? number_format((float) $evaluation->supervisor_total_score, 2) : '—' }}
                                 </td>

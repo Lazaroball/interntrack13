@@ -5,7 +5,7 @@
 <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Schedule Observation – InternTrack</title>
+    <title>{{ ($mode ?? 'visit') === 'final' ? 'Schedule Final Observation & Evaluation' : 'Schedule Visit' }} – InternTrack</title>
     <link rel="icon" href="{{ asset('images/CTE.jpg') }}">
     @vite(['resources/css/app.css', 'resources/js/app.js'])
     <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.x.x/dist/cdn.min.js"></script>
@@ -15,8 +15,15 @@
     $inputClass = 'w-full px-3.5 py-2.5 rounded-xl border-2 border-slate-200 bg-white text-sm text-slate-700 outline-none transition-all duration-200 focus:ring-2 focus:ring-blue-300 focus:border-blue-400 disabled:bg-slate-50 disabled:text-slate-400';
     $labelClass = 'block text-xs font-bold uppercase tracking-widest text-slate-400 mb-1.5';
 
-    $isSurpriseRequest = isset($surpriseRequest) && $surpriseRequest;
+    // $mode: 'visit' (Observation page) or 'final' (Final Observation & Evaluation, Internship only)
+    $isFinal           = ($mode ?? 'visit') === 'final';
+    $isSurpriseRequest = ! $isFinal && isset($surpriseRequest) && $surpriseRequest;
     $lockedSchool      = $isSurpriseRequest ? (string) $surpriseRequest->partner_school_id : '';
+    $formAction        = $isFinal ? route('supervisor.final-observations.store') : route('supervisor.observations.store');
+    $backUrl           = $isFinal
+        ? route('supervisor.evaluations.index')
+        : ($isSurpriseRequest ? route('supervisor.surprise-visits.index') : route('supervisor.observations.index'));
+    $initialStage      = $isFinal ? 'Internship' : (string) old('stage', '');
 @endphp
 
 <body class="min-h-screen bg-slate-50 text-slate-900 antialiased">
@@ -26,9 +33,9 @@
 <main class="max-w-screen-xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-6"
       x-data="{
           students: {{ \Illuminate\Support\Js::from($students) }},
-          surprise: {{ $isSurpriseRequest ? 'true' : 'false' }},
+          isFinal: {{ $isFinal ? 'true' : 'false' }},
           lockedSchool: {{ \Illuminate\Support\Js::from($lockedSchool) }},
-          stage: {{ \Illuminate\Support\Js::from((string) old('stage', '')) }},
+          stage: {{ \Illuminate\Support\Js::from($initialStage) }},
           school: {{ \Illuminate\Support\Js::from((string) old('partner_school_id', $lockedSchool)) }},
           major: {{ \Illuminate\Support\Js::from((string) old('major', '')) }},
           block: {{ \Illuminate\Support\Js::from((string) old('block', '')) }},
@@ -41,8 +48,8 @@
               this.$watch('block', () => { this.selected = []; });
           },
 
-          // Only the graded final observation. A surprise visit is never graded.
-          get isInternship() { return this.stage === 'Internship' && !this.surprise; },
+          // Only the Final Observation page limits one per student.
+          get isInternship() { return this.isFinal; },
 
           get stageStudents() {
               return this.students.filter(s => s.stage === this.stage);
@@ -74,7 +81,7 @@
               if (!this.stage || !this.school || !this.major || !this.block) return [];
               return this.majorStudents.filter(s => this.block === '__all__' || s.block === this.block);
           },
-          get selectable() { return this.list.filter(s => !s.already_scheduled); },
+          get selectable() { return this.list.filter(s => !(this.isFinal && s.already_scheduled)); },
 
           selectAll() { this.selected = this.selectable.map(s => String(s.id)); },
           clearAll()  { this.selected = []; },
@@ -85,9 +92,15 @@
     <div>
         <p class="text-[11px] font-bold tracking-[0.2em] uppercase text-blue-500 mb-0.5">Supervisor</p>
         <h1 class="text-2xl font-extrabold text-slate-800 leading-tight">
-            {{ $isSurpriseRequest ? 'Schedule Surprise Visit' : 'Schedule Observation' }}
+            {{ $isFinal ? 'Schedule Final Observation & Evaluation' : 'Schedule Visit' }}
         </h1>
-        <p class="text-sm text-slate-400 mt-0.5">Schedule a whole block at once: pick the stage, partner school, program and block, then check the students</p>
+        <p class="text-sm text-slate-400 mt-0.5">
+            @if ($isFinal)
+                Internship students. Pick the partner school, program and block, then check the students. The Evaluate button opens on the scheduled date.
+            @else
+                Schedule a whole block at once: pick the stage, partner school, program and block, then check the students
+            @endif
+        </p>
     </div>
 
     @if ($errors->any())
@@ -103,10 +116,9 @@
 
     @if ($isSurpriseRequest)
         <div class="max-w-3xl px-5 py-4 rounded-2xl bg-indigo-50 border border-indigo-200 text-sm text-indigo-800">
-            <p class="font-bold">Surprise visit requested by the coordinator</p>
+            <p class="font-bold">Visit requested by the coordinator</p>
             <p class="mt-0.5">{{ $surpriseRequest->partnerSchool?->school_name }}</p>
             <p class="mt-2 whitespace-pre-line text-indigo-700">{{ $surpriseRequest->note }}</p>
-            <p class="mt-2 text-[11px] font-semibold text-indigo-500">Surprise visits are not graded, for Field Study and Internship.</p>
         </div>
     @endif
 
@@ -114,10 +126,10 @@
 
         @if ($students->isEmpty())
             <div class="px-4 py-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-700 text-sm">
-                You have no active assigned students to schedule an observation for.
+                {{ $isFinal ? 'You have no active Internship students.' : 'You have no active assigned students to schedule a visit for.' }}
             </div>
         @else
-        <form method="POST" action="{{ route('supervisor.observations.store') }}" class="space-y-5">
+        <form method="POST" action="{{ $formAction }}" class="space-y-5">
             @csrf
 
             @if ($isSurpriseRequest)
@@ -126,19 +138,21 @@
 
             {{-- Stage / Partner School / Program / Block --}}
             <div class="grid grid-cols-1 sm:grid-cols-2 gap-5">
-                <div>
-                    <label for="stage" class="{{ $labelClass }}">Stage</label>
-                    <select name="stage" id="stage" required x-model="stage" class="{{ $inputClass }}">
-                        <option value="" disabled>Select stage…</option>
-                        @if ($isSurpriseRequest)
-                            <option value="Field Study">Field Study (Surprise visit)</option>
-                            <option value="Internship">Internship (Surprise visit)</option>
-                        @else
+                @if ($isFinal)
+                    <div>
+                        <label class="{{ $labelClass }}">Stage</label>
+                        <input type="text" value="Internship (Final Observation & Evaluation)" disabled class="{{ $inputClass }}">
+                    </div>
+                @else
+                    <div>
+                        <label for="stage" class="{{ $labelClass }}">Stage</label>
+                        <select name="stage" id="stage" required x-model="stage" class="{{ $inputClass }}">
+                            <option value="" disabled>Select stage…</option>
                             <option value="Field Study">Field Study (Visit)</option>
-                            <option value="Internship">Internship (Final observation)</option>
-                        @endif
-                    </select>
-                </div>
+                            <option value="Internship">Internship (Visit)</option>
+                        </select>
+                    </div>
+                @endif
 
                 <div>
                     <label for="partner_school_id" class="{{ $labelClass }}">Partner School</label>
@@ -174,7 +188,7 @@
             </div>
 
             <p x-show="isInternship" x-cloak class="text-[11px] text-indigo-600 font-semibold">
-                Only Internship students are listed. Only one final observation is allowed per student.
+                Only one Final Observation is allowed per student.
             </p>
 
             {{-- Students --}}
@@ -232,7 +246,7 @@
             {{-- Date / Time --}}
             <div class="grid grid-cols-1 sm:grid-cols-2 gap-5">
                 <div>
-                    <label for="observation_date" class="{{ $labelClass }}">Observation Date</label>
+                    <label for="observation_date" class="{{ $labelClass }}">{{ $isFinal ? 'Final Observation Date' : 'Visit Date' }}</label>
                     <input type="date" name="observation_date" id="observation_date"
                            value="{{ old('observation_date') }}" min="{{ now()->toDateString() }}" required
                            class="{{ $inputClass }}" />
@@ -240,8 +254,8 @@
 
                 <div>
                     <label for="observation_time" class="{{ $labelClass }}">
-                        Observation Time
-                        <span x-show="! isInternship" class="normal-case font-medium text-slate-400">(optional for visits)</span>
+                        {{ $isFinal ? 'Time' : 'Visit Time' }}
+                        <span x-show="! isInternship" class="normal-case font-medium text-slate-400">(optional)</span>
                     </label>
                     <input type="time" name="observation_time" id="observation_time"
                            value="{{ old('observation_time') }}" :required="isInternship"
@@ -251,13 +265,38 @@
 
             <p class="text-[11px] text-slate-400">The venue is filled automatically with each student's cooperating school.</p>
 
+            @if ($isFinal)
+                {{-- Evaluator code for this session (school + date) --}}
+                <div class="rounded-xl border border-indigo-100 bg-indigo-50/50 p-4 space-y-3">
+                    <div>
+                        <p class="text-xs font-bold uppercase tracking-widest text-indigo-500">Evaluators for this session</p>
+                        <p class="text-[11px] text-slate-500 mt-0.5">
+                            An evaluator code is made for this school and date. Evaluators join with it on their phones on the observation day
+                            and send their total grade with a photo of their signed form. You can change the numbers later on the Evaluation page.
+                        </p>
+                    </div>
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                        <div>
+                            <label for="university_evaluators" class="{{ $labelClass }}">University evaluators</label>
+                            <input type="number" name="university_evaluators" id="university_evaluators" min="0" max="30" required
+                                   value="{{ old('university_evaluators', 1) }}" class="{{ $inputClass }}" />
+                        </div>
+                        <div>
+                            <label for="school_evaluators" class="{{ $labelClass }}">Cooperating school evaluators</label>
+                            <input type="number" name="school_evaluators" id="school_evaluators" min="0" max="30" required
+                                   value="{{ old('school_evaluators', 3) }}" class="{{ $inputClass }}" />
+                        </div>
+                    </div>
+                </div>
+            @endif
+
             {{-- Remarks --}}
             <div>
                 <label for="remarks" class="{{ $labelClass }}">
                     Remarks <span class="normal-case font-medium text-slate-400">(optional)</span>
                 </label>
                 <textarea name="remarks" id="remarks" rows="3" maxlength="2000"
-                          placeholder="Any notes for this observation…"
+                          placeholder="{{ $isFinal ? 'Any notes for the final observation…' : 'Any notes for this visit…' }}"
                           class="{{ $inputClass }} placeholder-slate-400 resize-none">{{ old('remarks') }}</textarea>
             </div>
 
@@ -267,7 +306,7 @@
                     <span x-text="selected.length > 1 ? 'Schedule ' + selected.length + ' students' : 'Schedule'"></span>
                 </button>
 
-                <a href="{{ $isSurpriseRequest ? route('supervisor.surprise-visits.index') : route('supervisor.observations.index') }}"
+                <a href="{{ $backUrl }}"
                    class="px-5 py-2.5 rounded-xl border-2 border-slate-200 hover:bg-slate-100 text-slate-600 text-sm font-semibold transition-all duration-150">
                     Cancel
                 </a>

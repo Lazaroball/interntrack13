@@ -1,0 +1,31 @@
+Add these to routes/web.php
+==========================
+
+1) At the top, next to the other "use App\Http\Controllers\Supervisor\..." lines:
+
+use App\Http\Controllers\Supervisor\FinalObservationController;
+
+
+2) In the Supervisor routes, right AFTER this existing line:
+
+        Route::get('evaluations', [SupervisorEvaluationController::class, 'index'])->name('evaluations.index');
+
+   add:
+
+        Route::get('evaluations/history', [SupervisorEvaluationController::class, 'history'])->name('evaluations.history'); // BEFORE {evaluation}
+
+        // ── Final Observation & Evaluation (Internship): schedule, reschedule, cancel ──
+        Route::prefix('final-observations')
+            ->name('final-observations.')
+            ->group(function () {
+                Route::get('/create', [FinalObservationController::class, 'create'])->name('create');
+                Route::post('/', [FinalObservationController::class, 'store'])->name('store');
+                Route::get('/{observation}/edit', [FinalObservationController::class, 'edit'])->name('edit');
+                Route::put('/{observation}', [FinalObservationController::class, 'update'])->name('update');
+                Route::patch('/{observation}/cancel', [FinalObservationController::class, 'cancel'])->name('cancel');
+            });
+
+   The "evaluations/history" line must come BEFORE the
+   Route::get('evaluations/{evaluation}', ...) line.
+
+3) Then run:  php artisan optimize:clear

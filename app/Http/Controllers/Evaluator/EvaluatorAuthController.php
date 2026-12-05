@@ -11,6 +11,7 @@ use Illuminate\Support\Facades\DB;
 
 class EvaluatorAuthController extends Controller
 {
+    /** ?code=XXXXX-XXXXX (from the QR code) fills the code in. */
     public function showLogin(Request $request)
     {
         if ($request->session()->has(EnsureEvaluatorSession::SESSION_KEY)
@@ -63,6 +64,7 @@ class EvaluatorAuthController extends Controller
     public function saveProfile(Request $request)
     {
         $validated = $request->validate([
+            'evaluator_type'   => ['required', 'in:' . EvaluatorAccessCode::TYPE_UNIVERSITY . ',' . EvaluatorAccessCode::TYPE_SCHOOL],
             'evaluator_name'   => ['required', 'string', 'max:150'],
             'evaluator_role'   => ['required', 'string', 'max:100'],
             'evaluator_school' => ['required', 'string', 'max:255'],
@@ -72,7 +74,9 @@ class EvaluatorAuthController extends Controller
         $name = trim(preg_replace('/\s+/', ' ', $validated['evaluator_name']));
         $key  = EvaluatorProfile::keyFor($name);
 
-        $profile = DB::transaction(function () use ($code, $name, $key, $validated) {
+        $type = $validated['evaluator_type'];
+
+        $profile = DB::transaction(function () use ($code, $name, $key, $validated, $type) {
             // Lock the code row so two people cannot take the last slot at the same time.
             $locked = EvaluatorAccessCode::whereKey($code->id)->lockForUpdate()->firstOrFail();
 
@@ -80,7 +84,7 @@ class EvaluatorAuthController extends Controller
                 ->where('name_key', $key)->first();
 
             if (! $profile) {
-                if (! $locked->hasRoom()) {
+                if (! $locked->hasRoom($type)) {
                     return null;
                 }
 
@@ -88,9 +92,14 @@ class EvaluatorAuthController extends Controller
                     'evaluator_access_code_id' => $locked->id,
                     'name_key'                 => $key,
                 ]);
+            } elseif ($profile->evaluator_type !== $type
+                && $locked->joinedCount($type) >= $locked->maxFor($type)) {
+                // Switching kind needs room in the other kind.
+                return null;
             }
 
             $profile->fill([
+                'evaluator_type' => $type,
                 'name'          => $name,
                 'role'          => trim($validated['evaluator_role']),
                 'school'        => trim($validated['evaluator_school']),
@@ -103,8 +112,12 @@ class EvaluatorAuthController extends Controller
         });
 
         if (! $profile) {
+            $code->refresh();
+            $limit = $code->maxFor($type);
+            $label = $type === EvaluatorAccessCode::TYPE_UNIVERSITY ? 'University' : 'Cooperating school';
+
             return back()->withInput()->withErrors([
-                'evaluator_name' => "This code has reached its limit of {$code->max_evaluators} evaluators. Ask the supervisor to raise the limit or generate a new code.",
+                'evaluator_type' => "This session already has its {$limit} {$label} " . ($limit === 1 ? 'evaluator' : 'evaluators') . '. Ask the supervisor to raise the limit.',
             ]);
         }
 
