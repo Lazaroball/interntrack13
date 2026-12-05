@@ -10,7 +10,7 @@
 </head>
 
 @php
-    $w         = config('grading.weights.internship', ['evaluators' => 0.6, 'activities' => 0.4]);
+    $w         = \App\Models\GradingWeight::forStudent($student, 'internship'); // this student's batch
     $completed = (bool) $student->internship_completed_at;
     $final     = (bool) $evaluation?->isFinal();
     $supConf   = (bool) $evaluation?->isConfirmed();

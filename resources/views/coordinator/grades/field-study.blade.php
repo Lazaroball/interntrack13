@@ -25,7 +25,8 @@
         <p class="text-[11px] font-bold tracking-[0.2em] uppercase text-blue-500 mb-0.5">Coordinator</p>
         <h1 class="text-2xl font-extrabold text-slate-800 leading-tight">Field Study Grades</h1>
         <p class="text-sm text-slate-500 mt-0.5">
-            Field Study 1 is 100% activities. Field Study 2 is 50% activities and 50% the school's Total Points.
+            @php($fw = \App\Models\GradingWeight::weightsFor(null)['field_study_2'])
+            Field Study 1 is 100% activities. Field Study 2 is {{ \App\Models\GradingWeight::pct($fw['activities']) }}% activities and {{ \App\Models\GradingWeight::pct($fw['school']) }}% the school's Total Points (this school year; see Grading System for other batches).
             Total Grade is the average of both. Passing grade is {{ $passing }}.
         </p>
     </div>

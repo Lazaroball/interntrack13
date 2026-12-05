@@ -209,7 +209,7 @@ class Evaluation extends Model
         $demo     = round((float) $others->concat([$supervisorTotal])->avg(), 2);
         $actGrade = $this->activitySummary()['grade'] ?? null;
 
-        $w       = config('grading.weights.internship', ['evaluators' => 0.6, 'activities' => 0.4]);
+        $w       = $this->gradingWeights();
         $final   = $actGrade !== null
             ? round($demo * $w['evaluators'] + $actGrade * $w['activities'], 2)
             : $demo;
@@ -230,6 +230,15 @@ class Evaluation extends Model
         ];
     }
 
+    /** Internship percentages of this student's batch (school year of the deployment). */
+    public function gradingWeights(): array
+    {
+        $schoolYear = $this->deployment?->school_year
+            ?: ($this->student ? Activity::schoolYearFor($this->student, 'Internship') : null);
+
+        return GradingWeight::weightsFor($schoolYear)['internship'];
+    }
+
     /** Stored values once the supervisor confirmed, live preview before. */
     public function breakdown(): array
     {
@@ -243,6 +252,7 @@ class Evaluation extends Model
             'others_average'   => $this->other_evaluators_average !== null ? (float) $this->other_evaluators_average : null,
             'demo_average'     => $this->demo_average !== null ? (float) $this->demo_average : (float) $this->final_grade,
             'activities_grade' => $this->activities_grade !== null ? (float) $this->activities_grade : null,
+            'weights'          => $this->gradingWeights(),
             'provisional'      => $this->activities_grade === null,
             'final_grade'      => (float) $this->final_grade,
             'passing_grade'    => (float) $this->passing_grade,

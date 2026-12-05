@@ -457,7 +457,7 @@ public function getCurrentSchoolIdAttribute(): ?int
             $e = $this->releasedInternshipEvaluation()->load('otherEvaluatorResults');
             $b = $e->breakdown();
 
-            $w       = config('grading.weights.internship', ['evaluators' => 0.6, 'activities' => 0.4]);
+            $w       = $b['weights'] ?? GradingWeight::forStudent($this, 'internship');
             $demo    = (float) $b['demo_average'];
             $act     = $b['activities_grade'] ?? Activity::summaryFor($this, 'Internship')['grade'];
             $final   = $act !== null ? round($demo * $w['evaluators'] + $act * $w['activities'], 2) : null;
@@ -530,7 +530,7 @@ public function getCurrentSchoolIdAttribute(): ?int
         }
 
         $passing = (float) config('grading.passing_grade', 75);
-        $w       = config("grading.weights.field_study_{$level}", ['activities' => 1.0]);
+        $w       = GradingWeight::forStudent($this, "field_study_{$level}");
         $school  = null;
         $final   = $activities;
 

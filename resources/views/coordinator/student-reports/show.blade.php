@@ -318,7 +318,8 @@
             @if ($r['is_internship'])
                 @php($ib = $g['internship'])
                 <div>
-                    <p class="text-[11px] font-bold uppercase tracking-widest text-slate-500 mb-2">Internship (evaluators 60% + activities 40%)</p>
+                    @php($iw = \App\Models\GradingWeight::forStudent($s, 'internship'))
+                    <p class="text-[11px] font-bold uppercase tracking-widest text-slate-500 mb-2">Internship (evaluation {{ \App\Models\GradingWeight::pct($iw['evaluators']) }}% + activities {{ \App\Models\GradingWeight::pct($iw['activities']) }}%)</p>
                     @if ($ib && ($ib['evaluation'] ?? null))
                         <dl class="grid grid-cols-2 md:grid-cols-5 gap-3">
                             @foreach (['Supervisor total' => $ib['supervisor_total'] ?? null, 'Evaluators average' => $ib['demo_average'] ?? null, 'Activities grade' => $ib['activities_grade'] ?? null, 'Final grade' => $ib['final_grade'] ?? null] as $k => $v)

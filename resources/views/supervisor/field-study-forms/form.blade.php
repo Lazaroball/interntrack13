@@ -90,7 +90,7 @@
                     <li>You copy the Total Points and Comment / Feedback here and photograph the signed form.</li>
                     <li>The coordinator checks the signatures on the photo.</li>
                 </ol>
-                <p class="mt-2">The school grade counts 50% of the Field Study 2 final grade.</p>
+                <p class="mt-2">The school grade counts {{ \App\Models\GradingWeight::pct(\App\Models\GradingWeight::weightsFor(null)['field_study_2']['school']) }}% of the Field Study 2 final grade (this school year).</p>
             </div>
         </div>
 

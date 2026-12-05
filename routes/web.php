@@ -29,6 +29,7 @@ use App\Http\Controllers\Coordinator\InternshipPassingController as CoordinatorI
 use App\Http\Controllers\Coordinator\SurpriseVisitRequestController;
 use App\Http\Controllers\StaffNotificationController;
 use App\Http\Controllers\Coordinator\StudentReportController;
+use App\Http\Controllers\Coordinator\GradingSystemController;
 
 // Supervisor
 use App\Http\Controllers\SupervisorDashboardController;
@@ -191,6 +192,13 @@ Route::middleware(['auth', 'role:coordinator'])
             });
 
             
+
+        // ── Grading System: percentages per batch (school year). Only new batches can change. ──
+        Route::get('/grading-system', [GradingSystemController::class, 'index'])->name('grading-system.index');
+        Route::put('/grading-system/{schoolYear}', [GradingSystemController::class, 'update'])
+            ->where('schoolYear', '\d{4}-\d{4}')->name('grading-system.update');
+        Route::delete('/grading-system/{schoolYear}', [GradingSystemController::class, 'destroy'])
+            ->where('schoolYear', '\d{4}-\d{4}')->name('grading-system.destroy');
 
         // ── Internship final evaluation: confirm, reopen, correct an evaluator grade ──
         Route::prefix('internship-evaluations')

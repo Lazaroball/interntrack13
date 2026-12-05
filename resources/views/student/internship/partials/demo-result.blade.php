@@ -6,6 +6,10 @@
     $dr_fin = $dr_ev && $dr_ev->isFinal();
     $dr_b   = $dr_sup ? $dr_ev->breakdown() : null;
     $dr_res = $dr_sup ? $dr_ev->otherEvaluatorResults()->orderBy('id')->get() : collect();
+    // Percentages of this student's batch (were wrongly shown as 50 / 50 before).
+    $dr_w   = $dr_ev ? $dr_ev->gradingWeights() : \App\Models\GradingWeight::forStudent($student, 'internship');
+    $dr_pe  = \App\Models\GradingWeight::pct($dr_w['evaluators']);
+    $dr_pa  = \App\Models\GradingWeight::pct($dr_w['activities']);
 @endphp
 
 <div class="bg-white rounded-2xl border border-slate-100 shadow-sm shadow-blue-50 overflow-hidden">
@@ -40,21 +44,21 @@
             @endforeach
 
             <div class="rounded-xl bg-blue-50 border border-blue-100 px-4 py-3 flex items-center justify-between">
-                <span class="text-sm font-semibold text-blue-800">Demo grade (average of {{ $dr_res->count() + 1 }}) · 50%</span>
+                <span class="text-sm font-semibold text-blue-800">Demo grade (average of {{ $dr_res->count() + 1 }}) · {{ $dr_pe }}%</span>
                 <span class="text-xl font-extrabold text-blue-700">{{ number_format($dr_b['demo_average'], 2) }}</span>
             </div>
 
             @if ($dr_fin)
                 @php $dr_pass = $dr_b['result'] === 'passed'; @endphp
                 <div class="rounded-xl border px-4 py-3 space-y-1 {{ $dr_pass ? 'bg-emerald-50 border-emerald-200' : 'bg-rose-50 border-rose-200' }}">
-                    <div class="flex items-center justify-between text-xs text-slate-600"><span>Activities grade · 50%</span><span class="font-semibold">{{ $dr_b['activities_grade'] !== null ? number_format($dr_b['activities_grade'], 2) : '—' }}</span></div>
+                    <div class="flex items-center justify-between text-xs text-slate-600"><span>Activities grade · {{ $dr_pa }}%</span><span class="font-semibold">{{ $dr_b['activities_grade'] !== null ? number_format($dr_b['activities_grade'], 2) : '—' }}</span></div>
                     <div class="flex items-center justify-between">
                         <span class="text-sm font-bold text-slate-800">Final grade</span>
                         <span class="text-2xl font-extrabold {{ $dr_pass ? 'text-emerald-700' : 'text-rose-700' }}">{{ number_format($dr_b['final_grade'], 2) }} · {{ strtoupper($dr_b['result']) }}</span>
                     </div>
                 </div>
             @else
-                <p class="text-xs text-slate-400">Your final grade (50% demo + 50% activities) shows after the coordinator confirms it.</p>
+                <p class="text-xs text-slate-400">Your final grade ({{ $dr_pe }}% demo + {{ $dr_pa }}% activities) shows after the coordinator confirms it.</p>
             @endif
         </div>
     @endif

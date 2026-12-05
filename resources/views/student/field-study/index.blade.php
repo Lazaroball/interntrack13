@@ -92,7 +92,8 @@
             @if ($schoolForm->remarks)
                 <p class="text-sm text-slate-600 mt-3 whitespace-pre-line">“{{ $schoolForm->remarks }}”</p>
             @endif
-            <p class="text-xs text-slate-400 mt-3">Counts 50% of your Field Study 2 final grade. The other 50% is the coordinator's university grade.</p>
+            @php($fw = \App\Models\GradingWeight::forStudent($student, 'field_study_2'))
+            <p class="text-xs text-slate-400 mt-3">Counts {{ \App\Models\GradingWeight::pct($fw['school']) }}% of your Field Study 2 final grade. The other {{ \App\Models\GradingWeight::pct($fw['activities']) }}% is your activities grade.</p>
         @elseif ($schoolForm && $schoolForm->submitted_at)
             <p class="text-sm text-slate-500">Your grading form was submitted. The coordinator is checking it. The grade shows here once it is confirmed.</p>
         @else
