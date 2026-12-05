@@ -95,7 +95,7 @@
             @php($fw = \App\Models\GradingWeight::forStudent($student, 'field_study_2'))
             <p class="text-xs text-slate-400 mt-3">Counts {{ \App\Models\GradingWeight::pct($fw['school']) }}% of your Field Study 2 final grade. The other {{ \App\Models\GradingWeight::pct($fw['activities']) }}% is your activities grade.</p>
         @elseif ($schoolForm && $schoolForm->submitted_at)
-            <p class="text-sm text-slate-500">Your grading form was submitted. The coordinator is checking it. The grade shows here once it is confirmed.</p>
+            <p class="text-sm text-slate-500">Your grading form was submitted. Your Supervising Teacher is checking it. The grade shows here once it is confirmed.</p>
         @else
             <p class="text-sm text-slate-400 italic">Your Cooperating Teacher has not submitted your grading form yet.</p>
         @endif

@@ -19,8 +19,8 @@ use Illuminate\Support\Str;
 
 /**
  * The Cooperating Teacher submits the Field Study school grade (Total Points +
- * photo of the signed form). Can edit or delete until the coordinator confirms.
- * If the coordinator returns the form, the teacher fixes it and resubmits.
+ * photo of the signed form). Can edit or delete until the Supervising Teacher confirms.
+ * If the Supervising Teacher returns the form, the teacher fixes it and resubmits.
  * Any Field Study student at the school can be graded, FS1 or FS2.
  */
 class TeacherFieldStudyFormController extends Controller
@@ -181,7 +181,7 @@ class TeacherFieldStudyFormController extends Controller
         ActivityLog::record('Submitted grading form', 'Field Study', "Submitted the school grade of {$student->full_name}.", $student);
 
         return redirect()->route('teacher.field-study.form', $student)
-            ->with('success', 'The grading form was submitted. The coordinator will check it against the photo. You can still edit or delete it until it is confirmed.');
+            ->with('success', 'The grading form was submitted. The Supervising Teacher will check it against the photo. You can still edit or delete it until it is confirmed.');
     }
 
     /** PUT /teacher/field-study/{student}  (only while NOT confirmed; also resubmits a returned form) */
@@ -218,7 +218,7 @@ class TeacherFieldStudyFormController extends Controller
                 }
 
                 if ($form->confirmed_at) {
-                    throw new DomainException('The coordinator already confirmed this grade, so it can no longer be edited.');
+                    throw new DomainException('The Supervising Teacher already confirmed this grade, so it can no longer be edited.');
                 }
 
                 $wasReturned = $form->returned_at !== null;
@@ -298,13 +298,13 @@ class TeacherFieldStudyFormController extends Controller
             ActivityLog::record('Resubmitted grading form', 'Field Study', "Fixed and resubmitted the school grade of {$student->full_name}.", $student);
 
             return redirect()->route('teacher.field-study.form', $student)
-                ->with('success', 'The grading form was resubmitted. The coordinator will check it again.');
+                ->with('success', 'The grading form was resubmitted. The Supervising Teacher will check it again.');
         }
 
         ActivityLog::record('Edited grading form', 'Field Study', "Edited the school grade of {$student->full_name}.", $student);
 
         return redirect()->route('teacher.field-study.form', $student)
-            ->with('success', 'The grading form was updated. The coordinator will check the new version.');
+            ->with('success', 'The grading form was updated. The Supervising Teacher will check the new version.');
     }
 
     /** DELETE /teacher/field-study/{student}  (only while NOT confirmed) */
@@ -322,7 +322,7 @@ class TeacherFieldStudyFormController extends Controller
                 }
 
                 if ($form->confirmed_at) {
-                    throw new DomainException('The coordinator already confirmed this grade, so it can no longer be deleted.');
+                    throw new DomainException('The Supervising Teacher already confirmed this grade, so it can no longer be deleted.');
                 }
 
                 FieldStudySchoolGradeRevision::log($form, 'deleted_by_teacher', [

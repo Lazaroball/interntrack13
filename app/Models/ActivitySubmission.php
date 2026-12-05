@@ -16,7 +16,7 @@ class ActivitySubmission extends Model
     protected $fillable = [
         'activity_id', 'student_id', 'week_number', 'day_of_week',
         'file_path', 'original_name', 'status', 'remarks',
-        'submitted_at', 'reviewed_at', 'reviewed_by',
+        'submitted_at', 'reviewed_at', 'reviewed_by', 'reviewed_by_supervising_teacher_id',
                 'offline_queued_at', 'client_uuid',
     ];
 

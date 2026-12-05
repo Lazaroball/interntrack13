@@ -42,14 +42,14 @@
 @endphp
 
 <body class="min-h-screen bg-slate-50 text-slate-900 antialiased">
-@include('coordinator.partials.navbar')
+@include($navbar ?? 'coordinator.partials.navbar')
 
 <main class="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-6">
 
     {{-- Header --}}
     <div class="flex items-center justify-between gap-3">
         <div>
-            <p class="text-[11px] font-bold tracking-[0.2em] uppercase text-blue-500 mb-0.5">Coordinator · {{ $label }} Activities</p>
+            <p class="text-[11px] font-bold tracking-[0.2em] uppercase text-blue-500 mb-0.5">{{ $roleLabel ?? 'Coordinator' }} · {{ $label }} Activities</p>
             <h1 class="text-2xl font-extrabold text-slate-800 leading-tight">{{ $student->full_name }}</h1>
             <p class="text-sm text-slate-400 mt-0.5">
                 {{ $student->student_number ?? '—' }} &middot; {{ $student->program ?? '—' }}
@@ -57,7 +57,7 @@
                 @if ($period->isConfigured()) &middot; {{ $period->start_date->format('M d') }} – {{ $period->endDate()?->format('M d, Y') }} @endif
             </p>
         </div>
-        <a href="{{ route('coordinator.activities.students', array_filter(['stage' => $stage, 'level' => $level])) }}"
+        <a href="{{ route(($rp ?? 'coordinator.activities') . '.students', array_filter(['stage' => $stage, 'level' => $level])) }}"
            class="px-4 py-2 rounded-xl border-2 border-slate-200 hover:bg-slate-100 text-slate-600 text-sm font-semibold">Back to List</a>
     </div>
 
@@ -65,11 +65,15 @@
     <div class="flex flex-wrap items-center gap-2">
         @foreach ([['Field Study', 1, 'Field Study 1'], ['Field Study', 2, 'Field Study 2'], ['Internship', null, 'Internship']] as [$st, $lv, $txt])
             @continue(! $student->isOnActivityStage($st, $lv))
-            <a href="{{ route('coordinator.activities.student', array_filter(['student' => $student->id, 'stage' => $st, 'level' => $lv])) }}"
+            <a href="{{ route(($rp ?? 'coordinator.activities') . '.student', array_filter(['student' => $student->id, 'stage' => $st, 'level' => $lv])) }}"
                class="px-4 py-1.5 rounded-full text-xs font-semibold transition-colors
                       {{ $stage === $st && $level === $lv ? 'bg-blue-600 text-white' : 'border-2 border-slate-200 hover:bg-slate-100 text-slate-600' }}">{{ $txt }}</a>
         @endforeach
     </div>
+
+    @if (! empty($viewOnlyNote))
+        <div class="px-4 py-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-800 text-sm font-medium">{{ $viewOnlyNote }}</div>
+    @endif
 
     @if (session('success'))
         <div class="px-4 py-3 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-700 text-sm font-semibold">{{ session('success') }}</div>
@@ -178,7 +182,7 @@
                             </button>
                             <div x-show="open" x-cloak class="divide-y divide-slate-50 border-t border-slate-100">
                                 @foreach ($whole as $row)
-                                    @include('coordinator.activities.partials.row', ['row' => $row, 'student' => $student, 'stage' => $stage, 'level' => $level, 'locked' => $locked])
+                                    @include('coordinator.activities.partials.row', ['row' => $row, 'student' => $student, 'stage' => $stage, 'level' => $level, 'locked' => $locked, 'canGrade' => $canGrade ?? true, 'rp' => $rp ?? 'coordinator.activities'])
                                 @endforeach
                             </div>
                         </div>
@@ -204,7 +208,7 @@
                             </button>
                             <div x-show="open" x-cloak class="divide-y divide-slate-50 border-t border-slate-100">
                                 @foreach ($dayRows as $row)
-                                    @include('coordinator.activities.partials.row', ['row' => $row, 'student' => $student, 'stage' => $stage, 'level' => $level, 'locked' => $locked])
+                                    @include('coordinator.activities.partials.row', ['row' => $row, 'student' => $student, 'stage' => $stage, 'level' => $level, 'locked' => $locked, 'canGrade' => $canGrade ?? true, 'rp' => $rp ?? 'coordinator.activities'])
                                 @endforeach
                             </div>
                         </div>
@@ -214,8 +218,8 @@
         </div>
     @endif
 
-    {{-- Extra activity for this student only --}}
-    @unless ($locked)
+    {{-- Extra activity for this student only (the coordinator creates activities) --}}
+    @if (! $locked && ($isCoordinator ?? true))
         <div x-data="{ open: false }" class="bg-white rounded-2xl border border-slate-100 p-6">
             <button type="button" @click="open = !open" class="text-sm font-bold text-blue-600 hover:underline">+ Add an activity for this student only</button>
             <form x-show="open" x-cloak method="POST" action="{{ route('coordinator.activities.extra', $student) }}" class="mt-4 grid grid-cols-1 sm:grid-cols-6 gap-3">
@@ -232,7 +236,7 @@
                 <div class="sm:col-span-6"><button class="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold">Add Activity</button></div>
             </form>
         </div>
-    @endunless
+    @endif
 </main>
 
 {{-- In-page file viewer --}}

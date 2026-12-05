@@ -1,5 +1,5 @@
 {{-- resources/views/coordinator/activities/partials/row.blade.php
-     Needs $row (Activity::buildWeeks), $student, $stage, $level, $locked. --}}
+     Needs $row (Activity::buildWeeks), $student, $stage, $level, $locked; optional $canGrade, $rp. --}}
 @php
     $a   = $row['activity'];
     $sc  = $row['score'];
@@ -7,7 +7,8 @@
     $max = (float) $a->max_points;
     $k   = $a->id . '-' . $row['week'] . '-' . $row['day'];
 
-    $canScore = ! $locked && $row['opened'];
+    $rp       = $rp ?? 'coordinator.activities';
+    $canScore = ! $locked && $row['opened'] && ($canGrade ?? true);
     $hasFile  = $sub && $sub->file_path;
     $fmt      = fn ($n) => rtrim(rtrim(number_format((float) $n, 2), '0'), '.');
 
@@ -23,8 +24,8 @@
         'title'       => $a->name . ' · Week ' . $row['week'] . ' · ' . \App\Models\RequirementSchedule::dayLabel($row['day']),
         'name'        => $sub->display_name,
         'ext'         => strtolower(pathinfo((string) $sub->file_path, PATHINFO_EXTENSION)),
-        'url'         => route('coordinator.activities.submissions.file', $sub),
-        'downloadUrl' => route('coordinator.activities.submissions.file', ['submission' => $sub, 'download' => 1]),
+        'url'         => route($rp . '.submissions.file', $sub),
+        'downloadUrl' => route($rp . '.submissions.file', ['submission' => $sub, 'download' => 1]),
         'canReview'   => false,
         'status'      => $meta[0],
     ] : null;
@@ -71,7 +72,7 @@
 
     {{-- Grade box --}}
     @if ($canScore)
-        <form id="g-{{ $k }}" method="POST" action="{{ route('coordinator.activities.score', $student) }}" class="hidden">
+        <form id="g-{{ $k }}" method="POST" action="{{ route($rp . '.score', $student) }}" class="hidden">
             @csrf
             <input type="hidden" name="stage" value="{{ $stage }}">
             @if ($level)<input type="hidden" name="level" value="{{ $level }}">@endif
@@ -99,7 +100,7 @@
             <button type="submit" form="g-{{ $k }}"
                     class="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold">Save grade</button>
             @if ($hasFile && $sub->status !== 'rejected')
-                <button type="submit" form="g-{{ $k }}" formaction="{{ route('coordinator.activities.submissions.send-back', $sub) }}"
+                <button type="submit" form="g-{{ $k }}" formaction="{{ route($rp . '.submissions.send-back', $sub) }}"
                         class="px-4 py-2 rounded-xl border-2 border-red-200 text-red-600 hover:bg-red-50 text-xs font-semibold">Send back</button>
             @endif
         </div>
@@ -110,6 +111,8 @@
             @if (filled($sc->remarks))<span class="text-emerald-800"> · {{ $sc->remarks }}</span>@endif
         </div>
     @elseif (! $row['opened'])
-        <p class="mt-3 text-xs text-slate-400 italic">Not open yet. You can grade it from {{ $row['date']?->format('M d') }}.</p>
+        <p class="mt-3 text-xs text-slate-400 italic">Not open yet{{ ($canGrade ?? true) ? '. You can grade it from ' . $row['date']?->format('M d') : ' (opens ' . $row['date']?->format('M d') . ')' }}.</p>
+    @elseif (! ($canGrade ?? true))
+        <p class="mt-3 text-xs text-slate-400 italic">Not graded yet.</p>
     @endif
 </div>

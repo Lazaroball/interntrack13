@@ -8,7 +8,7 @@ class ActivityScore extends Model
 {
     protected $fillable = [
         'activity_id', 'student_id', 'week_number', 'day_of_week',
-        'earned_points', 'remarks', 'checked_at', 'checked_by',
+        'earned_points', 'remarks', 'checked_at', 'checked_by', 'checked_by_supervising_teacher_id',
     ];
 
     protected $casts = [

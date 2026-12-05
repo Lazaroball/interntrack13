@@ -51,7 +51,7 @@
                 {{-- Status banner --}}
                 @if ($confirmed)
                     <div class="px-4 py-3 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-700 text-sm">
-                        Confirmed by the coordinator on {{ $form->confirmed_at->format('M d, Y · h:i A') }}.
+                        Confirmed{{ $form->confirmer_name ? ' by ' . $form->confirmer_name : '' }} on {{ $form->confirmed_at->format('M d, Y · h:i A') }}.
                         This grade is final and can no longer be edited or deleted.
                     </div>
                     @if ($correction)
@@ -64,13 +64,13 @@
                     @endif
                 @elseif ($returned)
                     <div class="px-4 py-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-sm space-y-1">
-                        <p class="font-bold">The coordinator returned this form for changes ({{ $form->returned_at->format('M d, Y · h:i A') }}).</p>
+                        <p class="font-bold">{{ $form->returner_name ?: 'The Supervising Teacher' }} returned this form for changes ({{ $form->returned_at->format('M d, Y · h:i A') }}).</p>
                         <p>Reason: {{ $form->return_reason }}</p>
                         <p class="text-rose-600">Fix it below and save to send it back for checking.</p>
                     </div>
                 @else
                     <div class="px-4 py-3 rounded-xl bg-blue-50 border border-blue-200 text-blue-700 text-sm">
-                        Submitted on {{ $form->submitted_at->format('M d, Y · h:i A') }}. Waiting for the coordinator to check it.
+                        Submitted on {{ $form->submitted_at->format('M d, Y · h:i A') }}. Waiting for the Supervising Teacher to check it.
                         You can edit or delete it until it is confirmed.
                     </div>
                 @endif
@@ -165,7 +165,7 @@
 
                     <label class="flex items-start gap-2 text-sm text-slate-600">
                         <input type="checkbox" name="confirm" value="1" x-model="confirmed" class="mt-1 rounded border-slate-300">
-                        <span>I confirm the Total Points match the paper form. The coordinator will check it. I can edit or delete it until it is confirmed.</span>
+                        <span>I confirm the Total Points match the paper form. The Supervising Teacher will check it. I can edit or delete it until it is confirmed.</span>
                     </label>
 
                     <div class="flex items-center gap-3 pt-1">

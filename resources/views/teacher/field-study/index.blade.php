@@ -8,7 +8,7 @@
         <h1 class="text-2xl font-extrabold text-slate-800 leading-tight">Field Study Grading Form</h1>
         <p class="text-sm text-slate-400 mt-1">
             The form opens on the date the supervisor set for your school.
-            You can edit or delete a submitted form until the coordinator confirms it. If the coordinator returns it, fix it and send it again.
+            You can edit or delete a submitted form until the Supervising Teacher confirms it. If the Supervising Teacher returns it, fix it and send it again.
         </p>
     </div>
 

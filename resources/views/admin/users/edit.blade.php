@@ -43,6 +43,7 @@
                                 $roleBadge = match ($user->role) {
                                     'coordinator'         => ['Coordinator',         'bg-purple-50 text-purple-700 border-purple-200'],
                                     'program_head'        => ['Program Head',        'bg-emerald-50 text-emerald-700 border-emerald-200'],
+                                    'supervising_teacher' => ['Supervising Teacher', 'bg-teal-50 text-teal-700 border-teal-200'],
                                     'cooperating_teacher' => ['Cooperating Teacher', 'bg-amber-50 text-amber-700 border-amber-200'],
                                     default               => ['Supervisor',          'bg-blue-50 text-blue-700 border-blue-200'],
                                 };
@@ -180,6 +181,7 @@
                                         <option value="supervisor"          @selected(old('role', $user->role) === 'supervisor')>Supervisor</option>
                                         <option value="program_head"        @selected(old('role', $user->role) === 'program_head')>Program Head</option>
                                         <option value="cooperating_teacher" @selected(old('role', $user->role) === 'cooperating_teacher')>Cooperating Teacher</option>
+                                        <option value="supervising_teacher" @selected(old('role', $user->role) === 'supervising_teacher')>Supervising Teacher</option>
                                     </select>
                                     <div class="pointer-events-none absolute inset-y-0 right-3 flex items-center">
                                         <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none"
@@ -197,7 +199,7 @@
                            {{-- Program Head: title + programs --}}
 @include('admin.users.partials.program-head-fields', [
     'catalog'  => $catalog,
-    'selected' => old('programs', $user->programHead?->programList() ?? []),
+    'selected' => old('programs', $user->programHead?->programList() ?? $user->supervisingTeacher?->programList() ?? []),
     'title'    => old('program_title', $user->programHead?->program_title),
 ])
 

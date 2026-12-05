@@ -40,6 +40,69 @@ class ActivityController extends Controller
     |--------------------------------------------------------------------------
     */
 
+    /*
+    |--------------------------------------------------------------------------
+    | Who grades what (the Supervising Teacher version overrides these)
+    |--------------------------------------------------------------------------
+    | Field Study 1 and 2 are graded by the program's Supervising Teacher; the
+    | coordinator only views them. The coordinator grades Internship.
+    */
+
+    /** Route name prefix of these pages. */
+    protected function rp(): string
+    {
+        return 'coordinator.activities';
+    }
+
+    /** Can this user grade activities of this stage? */
+    protected function canGrade(string $stage): bool
+    {
+        return $stage === 'Internship';
+    }
+
+    /** Limit the student list (the coordinator sees everyone). */
+    protected function scopeStudents($query)
+    {
+        return $query;
+    }
+
+    /** May this user open this student? (the coordinator may open everyone) */
+    protected function authorizeStudent(Student $student): void
+    {
+    }
+
+    /** Who graded, for activity_scores (score) or activity_submissions (review). */
+    protected function graderFill(Request $request, bool $forSubmission = false): array
+    {
+        $id = optional($request->user()->coordinator)->id;
+
+        return $forSubmission ? ['reviewed_by' => $id] : ['checked_by' => $id];
+    }
+
+    /** Extra variables for the shared views. */
+    protected function viewContext(string $stage, ?Student $student = null): array
+    {
+        $st = $student ? \App\Models\SupervisingTeacher::forProgram($student->program) : null;
+
+        return [
+            'rp'        => $this->rp(),
+            'canGrade'  => $this->canGrade($stage),
+            'navbar'    => 'coordinator.partials.navbar',
+            'roleLabel' => 'Coordinator',
+            'isCoordinator' => true,
+            'viewOnlyNote'  => $this->canGrade($stage) ? null
+                : 'View only. Field Study activities are graded by the program\'s Supervising Teacher'
+                    . ($student ? ($st ? " ({$st->full_name})." : '. No Supervising Teacher is assigned to ' . ($student->program ?: 'this program') . ' yet.') : '.'),
+        ];
+    }
+
+    protected function cannotGrade(string $stage)
+    {
+        return back()->with('error', $stage === 'Internship'
+            ? 'Internship activities are graded by the coordinator. You can only view them.'
+            : 'Field Study activities are graded by the Supervising Teacher. You can only view them.');
+    }
+
     /** Activities use their OWN stage dates, never the Requirement dates. */
     protected function periodFor(string $schoolYear, string $key): StagePeriod
     {
@@ -51,7 +114,7 @@ class ActivityController extends Controller
         return 'Activities';
     }
 
-    private function programCode(?string $program): string
+    protected function programCode(?string $program): string
     {
         $raw = trim((string) $program);
         $key = mb_strtolower(preg_replace('/\s+/u', ' ', str_replace(['–', '—'], '-', $raw)));
@@ -59,12 +122,12 @@ class ActivityController extends Controller
         return self::PROGRAM_ALIASES[$key] ?? $raw;
     }
 
-    private function stage(Request $r): string
+    protected function stage(Request $r): string
     {
         return $r->query('stage', $r->input('stage')) === 'Internship' ? 'Internship' : 'Field Study';
     }
 
-    private function level(Request $r, string $stage): ?int
+    protected function level(Request $r, string $stage): ?int
     {
         if ($stage === 'Internship') {
             return null;
@@ -73,13 +136,13 @@ class ActivityController extends Controller
         return (int) $r->query('level', $r->input('level')) === 2 ? 2 : 1;
     }
 
-    private function locked(Student $s, string $stage, ?int $level): bool
+    protected function locked(Student $s, string $stage, ?int $level): bool
     {
         return $s->activitiesLocked($stage, $level);
     }
 
     /** A student can only be opened / graded in the stage and level they are actually in. */
-    private function guardStage(Student $s, string $stage, ?int $level): void
+    protected function guardStage(Student $s, string $stage, ?int $level): void
     {
         abort_unless(
             $s->isOnActivityStage($stage, $level),
@@ -88,7 +151,7 @@ class ActivityController extends Controller
         );
     }
 
-    private function baseRules(Request $r): array
+    protected function baseRules(Request $r): array
     {
         return [
             'stage'          => ['required', 'in:Field Study,Internship'],
@@ -100,13 +163,13 @@ class ActivityController extends Controller
         ];
     }
 
-    private function passingDefault(int|float $max): int
+    protected function passingDefault(int|float $max): int
     {
         return (int) round((float) $max * (float) config('grading.passing_grade', 75) / 100);
     }
 
     /** The week dropdown options of each stage (Activity dates). */
-    private function periodLimits(): array
+    protected function periodLimits(): array
     {
         return ActivityPeriod::allFor(StagePeriod::currentSchoolYear())->map(fn (StagePeriod $p) => [
             'label' => $p->label(),
@@ -115,7 +178,7 @@ class ActivityController extends Controller
     }
 
     /** Recompute whatever depends on the activity points of this student. */
-    private function refreshGrades(Request $request, Student $student, string $stage, ?int $level): void
+    protected function refreshGrades(Request $request, Student $student, string $stage, ?int $level): void
     {
         if ($stage === 'Field Study') {
             $student->syncFieldStudyResult($level ?? 1, $request->user()->id);
@@ -129,7 +192,7 @@ class ActivityController extends Controller
     }
 
     /** Weeks + rows of one student for the grading page and the save step. */
-    private function weeksFor(Student $student, string $stage, ?int $level): array
+    protected function weeksFor(Student $student, string $stage, ?int $level): array
     {
         $period = ActivityPeriod::resolve(
             Activity::schoolYearFor($student, $stage),
@@ -471,7 +534,7 @@ class ActivityController extends Controller
 
         $statusColumn = $stage === 'Internship' ? 'internship_status' : 'field_study_status';
 
-        $all = Student::query()
+        $all = $this->scopeStudents(Student::query())
             ->whereNull('archived_at')
             ->onActivityStage($stage, $level, $show === 'all')
             ->when($show === 'accepted', fn ($q) => $q->where($statusColumn, 'accepted'))
@@ -575,7 +638,7 @@ class ActivityController extends Controller
             'stage', 'level', 'show', 'students', 'summaries',
             'programs', 'programStats', 'selectedProgram',
             'blocks', 'blockStats', 'selectedBlock', 'allStats', 'scopeStats'
-        ));
+        ) + $this->viewContext($stage));
     }
 
     /*
@@ -587,15 +650,16 @@ class ActivityController extends Controller
    public function student(Request $request, Student $student)
 {
     abort_if($student->archived_at !== null, 404);
+    $this->authorizeStudent($student);
 
     $stage = $this->stage($request);
     $level = $this->level($request, $stage);
 
-    // Wrong stage for this student: send the coordinator to the right tab.
+    // Wrong stage for this student: send the user to the right tab.
     if (! $student->isOnActivityStage($stage, $level)) {
         $right = $student->active_stage;
 
-        return redirect()->route('coordinator.activities.student', array_filter([
+        return redirect()->route($this->rp() . '.student', array_filter([
             'student' => $student->id,
             'stage'   => $right,
             'level'   => $right === 'Field Study' ? ($student->current_field_study_level ?? 2) : null,
@@ -628,7 +692,7 @@ class ActivityController extends Controller
         'fs1'        => $fs1,
         'fs2'        => $fs2,
         'fsTotal'    => $fsTotal,
-    ]);
+    ] + $this->viewContext($stage, $student));
 }
 
     /**
@@ -638,9 +702,14 @@ class ActivityController extends Controller
     public function scoreSlot(Request $request, Student $student)
     {
         abort_if($student->archived_at !== null, 404);
+        $this->authorizeStudent($student);
 
         $stage = $this->stage($request);
         $level = $this->level($request, $stage);
+
+        if (! $this->canGrade($stage)) {
+            return $this->cannotGrade($stage);
+        }
 
         $this->guardStage($student, $stage, $level);
 
@@ -652,7 +721,7 @@ class ActivityController extends Controller
             'remarks'     => ['nullable', 'string', 'max:1000'],
         ], ['points.integer' => 'Points must be a whole number (no decimals).']);
 
-        $back = fn () => redirect()->route('coordinator.activities.student', array_filter([
+        $back = fn () => redirect()->route($this->rp() . '.student', array_filter([
             'student' => $student->id, 'stage' => $stage, 'level' => $level, 'week' => $v['week_number'],
         ]));
 
@@ -685,29 +754,31 @@ class ActivityController extends Controller
             'activity_id' => $v['activity_id'], 'student_id' => $student->id,
             'week_number' => $v['week_number'], 'day_of_week' => $v['day_of_week'],
         ];
-        $sub = $row['submission'];
-        $cid = optional($request->user()->coordinator)->id;
+        $sub      = $row['submission'];
+        $scoreBy  = $this->graderFill($request);
+        $reviewBy = $this->graderFill($request, true);
 
-        DB::transaction(function () use ($points, $match, $sub, $cid, $v) {
+        DB::transaction(function () use ($points, $match, $sub, $scoreBy, $reviewBy, $v) {
             if ($points === null) {
                 ActivityScore::where($match)->delete();
 
                 if ($sub && $sub->status === ActivitySubmission::STATUS_APPROVED) {
-                    $sub->update(['status' => ActivitySubmission::STATUS_PENDING, 'reviewed_at' => null, 'reviewed_by' => null]);
+                    $sub->update(['status' => ActivitySubmission::STATUS_PENDING, 'reviewed_at' => null, 'reviewed_by' => null, 'reviewed_by_supervising_teacher_id' => null]);
                 }
 
                 return;
             }
 
-            ActivityScore::firstOrNew($match)->fill([
+            ActivityScore::firstOrNew($match)->fill(array_merge([
                 'earned_points' => (int) $points,
                 'remarks'       => filled($v['remarks'] ?? null) ? trim($v['remarks']) : null,
                 'checked_at'    => now(),
-                'checked_by'    => $cid,
-            ])->save();
+                'checked_by'    => null,
+                'checked_by_supervising_teacher_id' => null,
+            ], $scoreBy))->save();
 
             if ($sub && $sub->status !== ActivitySubmission::STATUS_APPROVED) {
-                $sub->update(['status' => ActivitySubmission::STATUS_APPROVED, 'reviewed_at' => now(), 'reviewed_by' => $cid]);
+                $sub->update(array_merge(['status' => ActivitySubmission::STATUS_APPROVED, 'reviewed_at' => now()], $reviewBy));
             }
         });
 
@@ -722,9 +793,14 @@ class ActivityController extends Controller
     public function saveScores(Request $request, Student $student)
     {
         abort_if($student->archived_at !== null, 404);
+        $this->authorizeStudent($student);
 
         $stage = $this->stage($request);
         $level = $this->level($request, $stage);
+
+        if (! $this->canGrade($stage)) {
+            return $this->cannotGrade($stage);
+        }
 
         $this->guardStage($student, $stage, $level);
 
@@ -757,9 +833,10 @@ class ActivityController extends Controller
             throw ValidationException::withMessages($errors);
         }
 
-        $coordinatorId = optional($request->user()->coordinator)->id;
+        $scoreBy  = $this->graderFill($request);
+        $reviewBy = $this->graderFill($request, true);
 
-        DB::transaction(function () use ($rows, $request, $student, $coordinatorId) {
+        DB::transaction(function () use ($rows, $request, $student, $scoreBy, $reviewBy) {
             foreach ($rows as $row) {
                 $a    = $row['activity'];
                 $name = "scores.{$a->id}.{$row['week']}.{$row['day']}";
@@ -777,7 +854,7 @@ class ActivityController extends Controller
                     ActivityScore::where($match)->delete();
 
                     if ($sub && $sub->status === ActivitySubmission::STATUS_APPROVED) {
-                        $sub->update(['status' => ActivitySubmission::STATUS_PENDING, 'reviewed_at' => null, 'reviewed_by' => null]);
+                        $sub->update(['status' => ActivitySubmission::STATUS_PENDING, 'reviewed_at' => null, 'reviewed_by' => null, 'reviewed_by_supervising_teacher_id' => null]);
                     }
 
                     continue;
@@ -787,11 +864,11 @@ class ActivityController extends Controller
                 $score = ActivityScore::firstOrNew($match);
 
                 if (! $score->exists || (int) $score->earned_points !== $new) {
-                    $score->fill(['earned_points' => $new, 'checked_at' => now(), 'checked_by' => $coordinatorId])->save();
+                    $score->fill(array_merge(['earned_points' => $new, 'checked_at' => now(), 'checked_by' => null, 'checked_by_supervising_teacher_id' => null], $scoreBy))->save();
                 }
 
                 if ($sub && $sub->status !== ActivitySubmission::STATUS_APPROVED) {
-                    $sub->update(['status' => ActivitySubmission::STATUS_APPROVED, 'reviewed_at' => now(), 'reviewed_by' => $coordinatorId]);
+                    $sub->update(array_merge(['status' => ActivitySubmission::STATUS_APPROVED, 'reviewed_at' => now()], $reviewBy));
                 }
             }
         });
@@ -814,6 +891,12 @@ class ActivityController extends Controller
         $activity = $submission->activity;
         $student  = $submission->student;
 
+        $this->authorizeStudent($student);
+
+        if (! $this->canGrade($activity->stage)) {
+            return $this->cannotGrade($activity->stage);
+        }
+
         if ($this->locked($student, $activity->stage, $activity->level)) {
             return back()->with('error', 'This stage is already completed. Nothing can be changed.');
         }
@@ -822,7 +905,9 @@ class ActivityController extends Controller
             return back()->with('error', 'This file was already sent back. Wait for the student to resubmit it.');
         }
 
-        DB::transaction(function () use ($submission, $data, $request) {
+        $reviewBy = $this->graderFill($request, true);
+
+        DB::transaction(function () use ($submission, $data, $reviewBy) {
             ActivityScore::where([
                 'activity_id' => $submission->activity_id,
                 'student_id'  => $submission->student_id,
@@ -830,18 +915,19 @@ class ActivityController extends Controller
                 'day_of_week' => $submission->day_of_week,
             ])->delete();
 
-            $submission->update([
+            $submission->update(array_merge([
                 'status'      => ActivitySubmission::STATUS_REJECTED,
                 'remarks'     => trim($data['remarks']),
                 'reviewed_at' => now(),
-                'reviewed_by' => optional($request->user()->coordinator)->id,
-            ]);
+                'reviewed_by' => null,
+                'reviewed_by_supervising_teacher_id' => null,
+            ], $reviewBy));
         });
 
         $this->refreshGrades($request, $student, $activity->stage, $activity->level);
 
         return redirect()
-            ->route('coordinator.activities.student', array_filter([
+            ->route($this->rp() . '.student', array_filter([
                 'student' => $student->id, 'stage' => $activity->stage,
                 'level' => $activity->level, 'week' => $submission->week_number,
             ]))
@@ -851,6 +937,7 @@ class ActivityController extends Controller
     public function file(Request $request, ActivitySubmission $submission)
     {
         abort_if(empty($submission->file_path), 404, 'No file submitted.');
+        $this->authorizeStudent($submission->student);
         abort_unless(Storage::disk('local')->exists($submission->file_path), 404, 'File not found.');
 
         if ($request->boolean('download')) {

@@ -54,6 +54,11 @@ use App\Http\Controllers\ProgramHead\ProgramHeadDashboardController;
 use App\Http\Controllers\ProgramHead\ProgramHeadImportController;
 use App\Http\Controllers\ProgramHead\ProgramHeadStudentController;   // <-- add
 
+// Supervising Teacher
+use App\Http\Controllers\SupervisingTeacher\StudentController as StStudentController;
+use App\Http\Controllers\SupervisingTeacher\ActivityController as StActivityController;
+use App\Http\Controllers\SupervisingTeacher\FieldStudyFormController as StFieldStudyFormController;
+
 // Student
 use App\Http\Controllers\Student\StudentDashboardController;
 use App\Http\Controllers\Student\StudentProfileController;
@@ -591,6 +596,41 @@ Route::middleware(['auth', 'role:program_head'])
     });
 /*
 |--------------------------------------------------------------------------
+| Supervising Teacher Routes (one per program; own programs only)
+|--------------------------------------------------------------------------
+| Field Study 1 and 2: grades the activities and confirms / returns the
+| Cooperating Teacher form. Internship: view only.
+*/
+
+Route::middleware(['auth', 'role:supervising_teacher'])
+    ->prefix('supervising-teacher')
+    ->name('supervising-teacher.')
+    ->group(function () {
+        Route::get('/', fn () => redirect()->route('supervising-teacher.students.index'))->name('dashboard');
+
+        Route::get('/students', [StStudentController::class, 'index'])->name('students.index');
+        Route::get('/students/{student}', [StStudentController::class, 'show'])->whereNumber('student')->name('students.show');
+
+        Route::prefix('activities')->name('activities.')->group(function () {
+            Route::get('/', [StActivityController::class, 'students'])->name('students');
+            Route::get('/students/{student}', [StActivityController::class, 'student'])->name('student');
+            Route::post('/students/{student}/score', [StActivityController::class, 'scoreSlot'])->name('score');
+            Route::post('/students/{student}/scores', [StActivityController::class, 'saveScores'])->name('scores');
+            Route::post('/submissions/{submission}/send-back', [StActivityController::class, 'reject'])->name('submissions.send-back');
+            Route::get('/submissions/{submission}/file', [StActivityController::class, 'file'])->name('submissions.file');
+        });
+
+        Route::prefix('field-study-forms')->name('field-study-forms.')->group(function () {
+            Route::get('/', [StFieldStudyFormController::class, 'index'])->name('index');
+            Route::get('/{student}', [StFieldStudyFormController::class, 'show'])->name('show');
+            Route::post('/{student}/confirm', [StFieldStudyFormController::class, 'confirm'])->name('confirm');
+            Route::post('/{student}/return', [StFieldStudyFormController::class, 'returnForChanges'])->name('return');
+            Route::get('/{student}/photo', [StFieldStudyFormController::class, 'photo'])->name('photo');
+        });
+    });
+
+/*
+|--------------------------------------------------------------------------
 | Student Routes
 |--------------------------------------------------------------------------
 */
@@ -798,6 +838,7 @@ Route::middleware('auth')->get('/dashboard', function () {
         'program_head'        => redirect()->route('program-head.dashboard'),
         'student'             => redirect()->route('student.dashboard'),
         'cooperating_teacher' => redirect()->route('teacher.dashboard'),
+        'supervising_teacher' => redirect()->route('supervising-teacher.students.index'),
         default               => abort(403),
     };
 })->name('dashboard');

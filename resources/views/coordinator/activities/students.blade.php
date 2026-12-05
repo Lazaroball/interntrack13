@@ -16,23 +16,31 @@
 
 <body class="min-h-screen bg-slate-50 text-slate-900 antialiased">
 
-@include('coordinator.partials.navbar')
+@include($navbar ?? 'coordinator.partials.navbar')
 
 <main class="max-w-screen-xl mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-6">
 
     <div class="flex flex-wrap items-center justify-between gap-4">
         <div>
-            <p class="text-[11px] font-bold tracking-[0.2em] uppercase text-blue-500 mb-0.5">Coordinator</p>
+            <p class="text-[11px] font-bold tracking-[0.2em] uppercase text-blue-500 mb-0.5">{{ $roleLabel ?? 'Coordinator' }}</p>
             <h1 class="text-2xl font-extrabold text-slate-800 leading-tight">Student Activities</h1>
-            <p class="text-sm text-slate-400 mt-0.5">Check what students submitted in {{ $label }} and give their grades.</p>
+            <p class="text-sm text-slate-400 mt-0.5">
+                {{ ($canGrade ?? true) ? 'Check what students submitted in ' . $label . ' and give their grades.' : 'See what students submitted in ' . $label . ' and their grades.' }}
+            </p>
         </div>
-        <div class="flex items-center gap-3">
-            <a href="{{ route('coordinator.activities.index') }}"
-               class="px-4 py-2 rounded-xl border-2 border-slate-200 hover:bg-slate-100 text-slate-600 text-sm font-semibold">Manage Activities</a>
-            <a href="{{ route('coordinator.activities.create', array_filter(['stage' => $stage, 'level' => $level])) }}"
-               class="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold">+ Add Activity</a>
-        </div>
+        @if ($isCoordinator ?? true)
+            <div class="flex items-center gap-3">
+                <a href="{{ route('coordinator.activities.index') }}"
+                   class="px-4 py-2 rounded-xl border-2 border-slate-200 hover:bg-slate-100 text-slate-600 text-sm font-semibold">Manage Activities</a>
+                <a href="{{ route('coordinator.activities.create', array_filter(['stage' => $stage, 'level' => $level])) }}"
+                   class="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold">+ Add Activity</a>
+            </div>
+        @endif
     </div>
+
+    @if (! empty($viewOnlyNote))
+        <div class="px-4 py-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-800 text-sm font-medium">{{ $viewOnlyNote }}</div>
+    @endif
 
     @if (session('success'))
         <div class="px-4 py-3 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-700 text-sm font-semibold">{{ session('success') }}</div>
@@ -42,7 +50,7 @@
     @endif
 
     {{-- Field Study 1 / Field Study 2 / Internship --}}
-    @include('coordinator.activities._tabs', ['route' => 'coordinator.activities.students'])
+    @include('coordinator.activities._tabs', ['route' => ($rp ?? 'coordinator.activities') . '.students'])
 
     <p class="text-xs text-slate-400 -mt-3">
         <b class="text-slate-600">{{ $allStats['total'] }}</b> student{{ $allStats['total'] === 1 ? '' : 's' }} in {{ $label }}
@@ -60,7 +68,7 @@
                        class="w-full px-3.5 py-2 rounded-xl border-2 border-slate-200 text-sm text-slate-700 outline-none focus:ring-2 focus:ring-blue-300 focus:border-blue-400">
             </div>
 
-            <form method="GET" action="{{ route('coordinator.activities.students') }}" class="flex flex-wrap items-end gap-3">
+            <form method="GET" action="{{ route(($rp ?? 'coordinator.activities') . '.students') }}" class="flex flex-wrap items-end gap-3">
                 <input type="hidden" name="stage" value="{{ $stage }}">
                 @if ($level) <input type="hidden" name="level" value="{{ $level }}"> @endif
 
@@ -164,7 +172,7 @@
                                     @endif
                                 </td>
                                 <td class="px-4 py-3 text-right">
-                                    <a href="{{ route('coordinator.activities.student', array_filter(['student' => $s->id, 'stage' => $stage, 'level' => $level])) }}"
+                                    <a href="{{ route(($rp ?? 'coordinator.activities') . '.student', array_filter(['student' => $s->id, 'stage' => $stage, 'level' => $level])) }}"
                                        class="text-blue-600 hover:text-blue-700 font-semibold text-xs">Grade</a>
                                 </td>
                             </tr>

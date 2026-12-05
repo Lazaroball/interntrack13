@@ -4,7 +4,6 @@ namespace App\Http\Controllers\Coordinator;
 
 use App\Http\Controllers\Controller;
 use App\Models\ActivityLog;
-use App\Models\Coordinator;
 use App\Models\FieldStudySchoolGrade;
 use App\Models\FieldStudySchoolGradeRevision;
 use App\Models\Student;
@@ -16,19 +15,56 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 
 /**
- * The coordinator checks the encoded grade against the photo, then confirms it
- * or returns it to the Cooperating Teacher for changes. Confirmed = final.
- * The coordinator never types a grade.
+ * The Cooperating Teacher's Field Study 2 grading form.
+ * The program's Supervising Teacher checks the encoded grade against the photo, then
+ * confirms it or returns it to the Cooperating Teacher for changes. Confirmed = final.
+ * The coordinator can only view (this class). The Supervising Teacher version extends it.
  */
 class FieldStudyFormReviewController extends Controller
 {
-    private function coordinator(Request $request): Coordinator
+    /** Route name prefix of these pages. */
+    protected function rp(): string
     {
-        $coordinator = Coordinator::where('user_id', $request->user()->id)->first();
+        return 'coordinator.field-study-forms';
+    }
 
-        abort_unless($coordinator !== null, 403, 'No coordinator profile found for this account.');
+    /** Can this user confirm / return forms? The coordinator only views. */
+    protected function canReview(): bool
+    {
+        return false;
+    }
 
-        return $coordinator;
+    /** Limit to the students this user may see (the coordinator sees everyone). */
+    protected function scopeStudents($query)
+    {
+        return $query;
+    }
+
+    protected function authorizeStudent(Student $student): void
+    {
+    }
+
+    protected function viewContext(?Student $student = null): array
+    {
+        $st = $student ? \App\Models\SupervisingTeacher::forProgram($student->program) : null;
+
+        return [
+            'rp'        => $this->rp(),
+            'navbar'    => 'coordinator.partials.navbar',
+            'roleLabel' => 'Coordinator',
+            'canReview' => $this->canReview(),
+            'viewOnlyNote' => 'View only. The program\'s Supervising Teacher confirms or returns these forms'
+                . ($student ? ($st ? " ({$st->full_name})." : '. No Supervising Teacher is assigned to ' . ($student->program ?: 'this program') . ' yet.') : '.'),
+        ];
+    }
+
+    /**
+     * Columns and labels written when confirming / returning.
+     * @return array{confirm: array, return: array, by: string, confirm_action: string, return_action: string}
+     */
+    protected function reviewer(Request $request): array
+    {
+        abort(403, 'The coordinator can only view the Cooperating Teacher forms.');
     }
 
     /** GET /coordinator/field-study-forms?status=pending|returned|confirmed|all&search= */
@@ -44,6 +80,7 @@ class FieldStudyFormReviewController extends Controller
         $forms = FieldStudySchoolGrade::with('student')
             ->whereNotNull('submitted_at')
             ->whereHas('student', function ($q) use ($search) {
+                $this->scopeStudents($q);
                 $q->whereNull('archived_at');
 
                 if ($search !== '') {
@@ -61,40 +98,49 @@ class FieldStudyFormReviewController extends Controller
             ->paginate(20)
             ->withQueryString();
 
+        $mine = fn ($q) => $q->whereHas('student', fn ($s) => $this->scopeStudents($s));
+
         $counts = [
-            'pending'   => FieldStudySchoolGrade::awaitingConfirmation()->count(),
-            'returned'  => FieldStudySchoolGrade::returned()->count(),
-            'confirmed' => FieldStudySchoolGrade::whereNotNull('confirmed_at')->count(),
+            'pending'   => $mine(FieldStudySchoolGrade::awaitingConfirmation())->count(),
+            'returned'  => $mine(FieldStudySchoolGrade::returned())->count(),
+            'confirmed' => $mine(FieldStudySchoolGrade::whereNotNull('confirmed_at'))->count(),
         ];
 
-        return view('coordinator.field-study-forms.index', compact('forms', 'status', 'search', 'counts'));
+        return view('coordinator.field-study-forms.index', compact('forms', 'status', 'search', 'counts') + $this->viewContext());
     }
 
     /** GET /coordinator/field-study-forms/{student} */
     public function show(Student $student)
     {
         abort_if($student->archived_at !== null, 404);
+        $this->authorizeStudent($student);
 
         $form = $student->fieldStudySchoolGrade;
 
         abort_if(! $form || ! $form->submitted_at, 404);
 
-        $form->load(['confirmer', 'returner']);
+        $form->load(['confirmer', 'returner', 'stConfirmer', 'stReturner']);
 
         return view('coordinator.field-study-forms.show', [
             'student' => $student,
             'form'    => $form,
             'history' => FieldStudySchoolGradeRevision::where('student_id', $student->id)->orderBy('id')->get(),
-        ]);
+        ] + $this->viewContext($student));
     }
 
     /** POST /coordinator/field-study-forms/{student}/confirm  (grade matches the photo) */
     public function confirm(Request $request, Student $student)
     {
-        $coordinator = $this->coordinator($request);
+        $this->authorizeStudent($student);
+
+        if (! $this->canReview()) {
+            return back()->with('error', 'Only the program\'s Supervising Teacher can confirm this form.');
+        }
+
+        $by = $this->reviewer($request);
 
         try {
-            DB::transaction(function () use ($student, $coordinator) {
+            DB::transaction(function () use ($student, $by) {
                 $form = FieldStudySchoolGrade::where('student_id', $student->id)->lockForUpdate()->first();
 
                 if (! $form || ! $form->submitted_at) {
@@ -113,9 +159,9 @@ class FieldStudyFormReviewController extends Controller
                     throw new DomainException('The photo of the signed form is missing.');
                 }
 
-                $form->forceFill(['confirmed_at' => now(), 'confirmed_by' => $coordinator->id])->save();
+                $form->forceFill(array_merge(['confirmed_at' => now()], $by['confirm']))->save();
 
-                FieldStudySchoolGradeRevision::log($form, 'confirmed', [
+                FieldStudySchoolGradeRevision::log($form, $by['confirm_action'], [
                     'old_grade' => $form->school_grade,
                     'new_grade' => $form->school_grade,
                 ]);
@@ -128,14 +174,20 @@ class FieldStudyFormReviewController extends Controller
 
         ActivityLog::record('Confirmed grading form', 'Field Study', "Confirmed the school grade of {$student->full_name}.", $student);
 
-        return redirect()->route('coordinator.field-study-forms.show', $student)
+        return redirect()->route($this->rp() . '.show', $student)
             ->with('success', 'The school grade is confirmed. It is now final and visible to the student.');
     }
 
     /** POST /coordinator/field-study-forms/{student}/return  (sends it back to the teacher) */
     public function returnForChanges(Request $request, Student $student)
     {
-        $coordinator = $this->coordinator($request);
+        $this->authorizeStudent($student);
+
+        if (! $this->canReview()) {
+            return back()->with('error', 'Only the program\'s Supervising Teacher can return this form.');
+        }
+
+        $by = $this->reviewer($request);
 
         $validated = $request->validate([
             'reason' => ['required', 'string', 'min:5', 'max:500'],
@@ -148,7 +200,7 @@ class FieldStudyFormReviewController extends Controller
         $form   = null;
 
         try {
-            DB::transaction(function () use ($student, $coordinator, $reason, &$form) {
+            DB::transaction(function () use ($student, $by, $reason, &$form) {
                 $form = FieldStudySchoolGrade::where('student_id', $student->id)->lockForUpdate()->first();
 
                 if (! $form || ! $form->submitted_at) {
@@ -163,13 +215,12 @@ class FieldStudyFormReviewController extends Controller
                     throw new DomainException('This form was already returned. It is waiting for the teacher.');
                 }
 
-                $form->forceFill([
+                $form->forceFill(array_merge([
                     'returned_at'   => now(),
-                    'returned_by'   => $coordinator->id,
                     'return_reason' => $reason,
-                ])->save();
+                ], $by['return']))->save();
 
-                FieldStudySchoolGradeRevision::log($form, 'returned_by_coordinator', [
+                FieldStudySchoolGradeRevision::log($form, $by['return_action'], [
                     'old_grade' => $form->school_grade,
                     'new_grade' => $form->school_grade,
                     'reason'    => $reason,
@@ -188,7 +239,7 @@ class FieldStudyFormReviewController extends Controller
                 $student->id,
                 $student->full_name,
                 $reason,
-                $coordinator->full_name,
+                $by['by'],
             ));
         } catch (\Throwable $e) {
             report($e);
@@ -201,13 +252,15 @@ class FieldStudyFormReviewController extends Controller
             $student
         );
 
-        return redirect()->route('coordinator.field-study-forms.show', $student)
+        return redirect()->route($this->rp() . '.show', $student)
             ->with('success', 'The form was returned to the Cooperating Teacher, who was notified.');
     }
 
     /** GET /coordinator/field-study-forms/{student}/photo */
     public function photo(Student $student)
     {
+        $this->authorizeStudent($student);
+
         $form = $student->fieldStudySchoolGrade;
 
         abort_if(! $form || empty($form->form_photo_path), 404);

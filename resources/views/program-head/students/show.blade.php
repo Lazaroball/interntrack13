@@ -25,13 +25,13 @@
 
 <body class="min-h-screen bg-slate-50 text-slate-900 antialiased">
 
-@include('program-head.partials.navbar')
+@include(($sp ?? 'program-head') . '.partials.navbar')
 
 <main class="max-w-screen-xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-6">
 
     {{-- Breadcrumb --}}
     <nav class="flex items-center gap-2 text-xs text-slate-400" aria-label="Breadcrumb">
-        <a href="{{ route('program-head.students.index') }}" class="hover:text-blue-600 transition-colors">Students</a>
+        <a href="{{ route(($sp ?? 'program-head') . '.students.index') }}" class="hover:text-blue-600 transition-colors">Students</a>
         <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="w-3 h-3"><polyline points="9 18 15 12 9 6"/></svg>
         <span class="text-slate-600 font-semibold">{{ $student->first_name }} {{ $student->last_name }}</span>
     </nav>
@@ -113,7 +113,7 @@
                 </div>
             </div>
 
-            <a href="{{ route('program-head.students.index') }}"
+            <a href="{{ route(($sp ?? 'program-head') . '.students.index') }}"
                class="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl border-2 border-slate-200 hover:bg-slate-100 text-slate-600 text-sm font-semibold transition-colors duration-150">
                 Back to Students
             </a>

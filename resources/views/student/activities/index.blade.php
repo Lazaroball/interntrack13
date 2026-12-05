@@ -46,7 +46,7 @@
     <div>
         <p class="text-[11px] font-bold tracking-[0.2em] uppercase text-blue-500 mb-0.5">Student · {{ $stage }}</p>
         <h1 class="text-2xl font-extrabold text-slate-800 leading-tight">{{ $pageTitle }}</h1>
-        <p class="text-sm text-slate-400 mt-1">Submit your activities here. Your coordinator checks each one and gives a grade out of 100.</p>
+        <p class="text-sm text-slate-400 mt-1">Submit your activities here. Your {{ $stage === 'Internship' ? 'coordinator' : 'Supervising Teacher' }} checks each one and gives a grade out of 100.</p>
     </div>
 
     @if (session('success'))
@@ -181,8 +181,8 @@
                     @endif
                 </div>
                 <p class="mt-3 text-xs text-slate-400">
-                    <span class="font-semibold text-blue-600">Waiting</span> means your file is waiting for the coordinator.
-                    <span class="font-semibold text-emerald-600">Graded</span> means the coordinator gave you points, and the file is locked.
+                    <span class="font-semibold text-blue-600">Waiting</span> means your file is waiting for your {{ $stage === 'Internship' ? 'coordinator' : 'Supervising Teacher' }}.
+                    <span class="font-semibold text-emerald-600">Graded</span> means your {{ $stage === 'Internship' ? 'coordinator' : 'Supervising Teacher' }} gave you points, and the file is locked.
                     A day or week is open only while it is happening. Future days stay locked until their date, and past days are locked too unless your coordinator reopens them or sends your file back.
                 </p>
             </div>

@@ -48,6 +48,11 @@ class User extends Authenticatable
         return $this->hasOne(CooperatingTeacher::class);
     }
 
+    public function supervisingTeacher()
+    {
+        return $this->hasOne(SupervisingTeacher::class);
+    }
+
     /*
     |--------------------------------------------------------------------------
     | Role Helper Methods

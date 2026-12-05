@@ -5,10 +5,10 @@
     $selected = collect($selected ?? [])->map(fn ($p) => strtoupper($p))->all();
 @endphp
 
-<div class="sm:col-span-2 space-y-5" x-show="role === 'program_head'" style="display: none;">
+<div class="sm:col-span-2 space-y-5" x-show="role === 'program_head' || role === 'supervising_teacher'" style="display: none;">
 
-    {{-- Title --}}
-    <div>
+    {{-- Title (Program Head only) --}}
+    <div x-show="role === 'program_head'">
         <label for="program_title" class="block text-sm font-semibold text-slate-700 mb-1.5">
             Title <span class="text-blue-500">*</span>
         </label>
@@ -48,7 +48,7 @@
                                           text-sm text-slate-700 hover:border-blue-300 cursor-pointer">
                                 <input type="checkbox" name="programs[]" value="{{ $p['value'] }}"
                                        @checked(in_array($p['value'], $selected, true))
-                                       :disabled="role !== 'program_head'"
+                                       :disabled="role !== 'program_head' && role !== 'supervising_teacher'"
                                        class="w-4 h-4 rounded border-slate-300 text-blue-600 focus:ring-blue-300">
                                 {{ $p['label'] }}
                             </label>
@@ -58,8 +58,12 @@
             @endforeach
         </div>
 
-        <p class="mt-2 text-xs text-slate-400">
+        <p class="mt-2 text-xs text-slate-400" x-show="role === 'program_head'">
             Tick one or many. A program can belong to only one Program Head. The Program Head only sees students of the ticked programs.
+        </p>
+        <p class="mt-2 text-xs text-slate-400" x-show="role === 'supervising_teacher'">
+            Each program has exactly one Supervising Teacher. They grade the Field Study activities and confirm the Cooperating Teacher form
+            of students in the ticked programs, and can view their Internship students.
         </p>
         @error('programs')
             <p class="mt-1 text-xs font-medium text-red-500">{{ $message }}</p>

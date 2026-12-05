@@ -13,6 +13,8 @@ class FieldStudySchoolGradeRevision extends Model
         'edited_by_teacher'        => 'Edited by the Cooperating Teacher',
         'deleted_by_teacher'       => 'Deleted by the Cooperating Teacher',
         'returned_by_coordinator'  => 'Returned for changes by the coordinator',
+        'returned_by_supervising_teacher' => 'Returned for changes by the Supervising Teacher',
+        'confirmed_by_supervising_teacher' => 'Confirmed by the Supervising Teacher',
         'resubmitted_by_teacher'   => 'Fixed and resubmitted by the Cooperating Teacher',
         'confirmed'                => 'Confirmed by the coordinator',
         // Old action, kept so earlier history still reads correctly.

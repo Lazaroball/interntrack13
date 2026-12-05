@@ -13,6 +13,7 @@ use App\Models\HeadUnavailabilityReport;
 use App\Models\PartnerSchool;
 use App\Models\ProgramHead;
 use App\Models\ProgramHeadProgram;
+use App\Models\SupervisingTeacherProgram;
 
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -26,14 +27,14 @@ class AdminUserController extends Controller
      * Only Coordinator, Supervisor, Program Head and Cooperating Teacher accounts
      * are managed here. Admin and Student accounts are never touched.
      */
-    private const MANAGED_ROLES = ['coordinator', 'supervisor', 'program_head', 'cooperating_teacher'];
+    private const MANAGED_ROLES = ['coordinator', 'supervisor', 'program_head', 'cooperating_teacher', 'supervising_teacher'];
 
     // ─────────────────────────────────────────────
     //  INDEX
     // ─────────────────────────────────────────────
     public function index(Request $request)
     {
-        $query = User::with(['programHead.programs', 'cooperatingTeacher.partnerSchool'])
+        $query = User::with(['programHead.programs', 'cooperatingTeacher.partnerSchool', 'supervisingTeacher.programs'])
             ->whereIn('role', self::MANAGED_ROLES)
             ->orderBy('created_at', 'desc');
 
@@ -90,8 +91,8 @@ class AdminUserController extends Controller
 
             // Program Head only (ignored for every other role)
             'program_title' => ['exclude_unless:role,program_head', 'required', 'string', 'max:100'],
-            'programs'      => ['exclude_unless:role,program_head', 'required', 'array', 'min:1'],
-            'programs.*'    => ['exclude_unless:role,program_head', 'string', Rule::in(ProgramHead::allPrograms())],
+            'programs'      => ['exclude_unless:role,program_head,supervising_teacher', 'required', 'array', 'min:1'],
+            'programs.*'    => ['exclude_unless:role,program_head,supervising_teacher', 'string', Rule::in(ProgramHead::allPrograms())],
 
             // Cooperating Teacher only (ignored for every other role)
             'partner_school_id' => [
@@ -116,8 +117,8 @@ class AdminUserController extends Controller
 
         // Checked BEFORE anything is saved, so a program that already belongs to
         // another Program Head never leaves a half-created account behind.
-        $programs = $validated['role'] === 'program_head'
-            ? $this->checkPrograms($validated['programs'] ?? [])
+        $programs = in_array($validated['role'], ['program_head', 'supervising_teacher'], true)
+            ? $this->checkPrograms($validated['programs'] ?? [], null, $validated['role'])
             : [];
 
         DB::transaction(function () use ($validated, $programs) {
@@ -196,6 +197,23 @@ class AdminUserController extends Controller
 
             /*
             |--------------------------------------------------------------------------
+            | Create Supervising Teacher Profile + Programs (one per program)
+            |--------------------------------------------------------------------------
+            */
+            if ($validated['role'] === 'supervising_teacher') {
+
+                $st = $user->supervisingTeacher()->create([
+                    'first_name'  => $validated['first_name'],
+                    'middle_name' => $validated['middle_name'] ?? null,
+                    'last_name'   => $validated['last_name'],
+                    'status'      => true,
+                ]);
+
+                $st->syncPrograms($programs);
+            }
+
+            /*
+            |--------------------------------------------------------------------------
             | Create Cooperating Teacher Profile (one per partner school)
             |--------------------------------------------------------------------------
             */
@@ -233,7 +251,7 @@ class AdminUserController extends Controller
     {
         $this->authorizeManaged($user);
 
-        $user->load(['programHead.programs', 'cooperatingTeacher']);
+        $user->load(['programHead.programs', 'cooperatingTeacher', 'supervisingTeacher.programs']);
 
         return view('admin.users.edit', [
             'user'    => $user,
@@ -261,8 +279,8 @@ class AdminUserController extends Controller
 
             // Program Head only (ignored for every other role)
             'program_title' => ['exclude_unless:role,program_head', 'required', 'string', 'max:100'],
-            'programs'      => ['exclude_unless:role,program_head', 'required', 'array', 'min:1'],
-            'programs.*'    => ['exclude_unless:role,program_head', 'string', Rule::in(ProgramHead::allPrograms())],
+            'programs'      => ['exclude_unless:role,program_head,supervising_teacher', 'required', 'array', 'min:1'],
+            'programs.*'    => ['exclude_unless:role,program_head,supervising_teacher', 'string', Rule::in(ProgramHead::allPrograms())],
 
             // Cooperating Teacher only (ignored for every other role)
             'partner_school_id' => [
@@ -287,9 +305,11 @@ class AdminUserController extends Controller
 
         // Checked BEFORE anything is saved. The Program Head's own existing
         // programs are ignored by the "already assigned" check.
-        $programs = $validated['role'] === 'program_head'
-            ? $this->checkPrograms($validated['programs'] ?? [], $user->programHead?->id)
-            : [];
+        $programs = match ($validated['role']) {
+            'program_head'        => $this->checkPrograms($validated['programs'] ?? [], $user->programHead?->id, 'program_head'),
+            'supervising_teacher' => $this->checkPrograms($validated['programs'] ?? [], $user->supervisingTeacher?->id, 'supervising_teacher'),
+            default               => [],
+        };
 
         // Also checked BEFORE anything is saved.
         $this->guardTeacherChange($user, $validated['role'], $validated['partner_school_id'] ?? null);
@@ -328,6 +348,10 @@ class AdminUserController extends Controller
 
             if ($oldRole === 'program_head' && $user->programHead) {
                 $user->programHead()->delete();
+            }
+
+            if ($oldRole === 'supervising_teacher' && $user->supervisingTeacher) {
+                $user->supervisingTeacher()->delete();
             }
 
             // Already checked above: a Cooperating Teacher with history never gets here.
@@ -375,6 +399,19 @@ class AdminUserController extends Controller
                 ]);
 
                 $head->syncPrograms($programs);
+            }
+
+            // Create Supervising Teacher profile + programs
+            if ($validated['role'] === 'supervising_teacher') {
+
+                $st = $user->supervisingTeacher()->create([
+                    'first_name'  => $validated['first_name'],
+                    'middle_name' => $validated['middle_name'] ?? null,
+                    'last_name'   => $validated['last_name'],
+                    'status'      => (bool) $validated['status'],
+                ]);
+
+                $st->syncPrograms($programs);
             }
 
             // Create Cooperating Teacher profile
@@ -427,6 +464,19 @@ class AdminUserController extends Controller
                 ]);
 
                 $user->programHead->syncPrograms($programs);
+            }
+
+            // Update existing Supervising Teacher profile + programs
+            if ($user->role === 'supervising_teacher' && $user->supervisingTeacher) {
+
+                $user->supervisingTeacher->update([
+                    'first_name'  => $validated['first_name'],
+                    'middle_name' => $validated['middle_name'] ?? null,
+                    'last_name'   => $validated['last_name'],
+                    'status'      => (bool) $validated['status'],
+                ]);
+
+                $user->supervisingTeacher->syncPrograms($programs);
             }
 
             // Update existing Cooperating Teacher profile
@@ -492,6 +542,10 @@ class AdminUserController extends Controller
             $user->programHead->delete();
         }
 
+        if ($user->supervisingTeacher) {
+            $user->supervisingTeacher->delete();
+        }
+
         if ($user->cooperatingTeacher) {
             $user->cooperatingTeacher->delete();
         }
@@ -531,6 +585,8 @@ class AdminUserController extends Controller
                 'status' => true,
             ]);
         }
+
+        $user->supervisingTeacher?->update(['status' => true]);
 
         if ($user->cooperatingTeacher) {
             $user->cooperatingTeacher->update([
@@ -579,6 +635,8 @@ class AdminUserController extends Controller
                 'status' => false,
             ]);
         }
+
+        $user->supervisingTeacher?->update(['status' => false]);
 
         if ($user->cooperatingTeacher) {
             $user->cooperatingTeacher->update([
@@ -723,7 +781,7 @@ class AdminUserController extends Controller
      * Cleans the chosen programs (uppercase, no duplicates) and rejects any that
      * already belong to another Program Head. One program = one Program Head.
      */
-    private function checkPrograms(array $input, ?int $ignoreHeadId = null): array
+    private function checkPrograms(array $input, ?int $ignoreId = null, string $role = 'program_head'): array
     {
         $programs = collect($input)
             ->map(fn ($p) => strtoupper(trim((string) $p)))
@@ -737,13 +795,18 @@ class AdminUserController extends Controller
             ]);
         }
 
-        $taken = ProgramHeadProgram::whereIn('program', $programs)
-            ->when($ignoreHeadId, fn ($q) => $q->where('program_head_id', '!=', $ignoreHeadId))
-            ->pluck('program');
+        // One program = one Program Head, and one program = one Supervising Teacher.
+        [$taken, $label] = $role === 'supervising_teacher'
+            ? [SupervisingTeacherProgram::whereIn('program', $programs)
+                ->when($ignoreId, fn ($q) => $q->where('supervising_teacher_id', '!=', $ignoreId))
+                ->pluck('program'), 'Supervising Teacher']
+            : [ProgramHeadProgram::whereIn('program', $programs)
+                ->when($ignoreId, fn ($q) => $q->where('program_head_id', '!=', $ignoreId))
+                ->pluck('program'), 'Program Head'];
 
         if ($taken->isNotEmpty()) {
             throw ValidationException::withMessages([
-                'programs' => 'Already assigned to another Program Head: ' . $taken->implode(', ') . '.',
+                'programs' => "Already assigned to another {$label}: " . $taken->implode(', ') . '.',
             ]);
         }
 

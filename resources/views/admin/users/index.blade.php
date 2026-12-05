@@ -128,6 +128,7 @@
                         <option value="coordinator"         @selected(request('role') === 'coordinator')>Coordinator</option>
                         <option value="supervisor"          @selected(request('role') === 'supervisor')>Supervisor</option>
                         <option value="program_head"        @selected(request('role') === 'program_head')>Program Head</option>
+                        <option value="supervising_teacher" @selected(request('role') === 'supervising_teacher')>Supervising Teacher</option>
                         <option value="cooperating_teacher" @selected(request('role') === 'cooperating_teacher')>Cooperating Teacher</option>
                     </select>
                 </div>
@@ -185,7 +186,7 @@
                                 @if(request()->hasAny(['search','role','status']))
                                     Try adjusting your filters.
                                 @else
-                                    Add a Coordinator, Supervisor, Program Head or Cooperating Teacher to get started.
+                                    Add a Coordinator, Supervisor, Program Head, Supervising Teacher or Cooperating Teacher to get started.
                                 @endif
                             </p>
                         </div>
@@ -245,11 +246,13 @@
                                                     'coordinator'         => 'bg-purple-50 text-purple-700 border-purple-200',
                                                     'supervisor'          => 'bg-blue-50 text-blue-700 border-blue-200',
                                                     'program_head'        => 'bg-emerald-50 text-emerald-700 border-emerald-200',
+                                                    'supervising_teacher' => 'bg-teal-50 text-teal-700 border-teal-200',
                                                     'cooperating_teacher' => 'bg-amber-50 text-amber-700 border-amber-200',
                                                     default               => 'bg-slate-50 text-slate-600 border-slate-200',
                                                 };
                                                 $roleLabel = match($user->role) {
                                                     'program_head'        => 'Program Head',
+                                                    'supervising_teacher' => 'Supervising Teacher',
                                                     'cooperating_teacher' => 'Cooperating Teacher',
                                                     default               => ucfirst($user->role),
                                                 };
@@ -261,6 +264,11 @@
                                             @if($user->role === 'program_head' && $user->programHead)
                                                 <span class="ml-1.5 text-xs font-mono font-semibold text-slate-500">
                                                     {{ $user->programHead->programs->pluck('program')->implode(', ') }}
+                                                </span>
+                                            @endif
+                                            @if($user->role === 'supervising_teacher' && $user->supervisingTeacher)
+                                                <span class="ml-1.5 text-xs font-mono font-semibold text-slate-500">
+                                                    {{ $user->supervisingTeacher->programs->pluck('program')->implode(', ') }}
                                                 </span>
                                             @endif
                                             @if($user->role === 'cooperating_teacher' && $user->cooperatingTeacher)

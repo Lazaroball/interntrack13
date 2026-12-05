@@ -20,21 +20,25 @@
 
 <body class="min-h-screen bg-slate-50 text-slate-900 antialiased">
 
-@include('coordinator.partials.navbar')
+@include($navbar ?? 'coordinator.partials.navbar')
 
 <main class="max-w-screen-xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-6">
 
     <div>
-        <p class="text-[11px] font-bold tracking-[0.2em] uppercase text-blue-500 mb-0.5">Coordinator</p>
+        <p class="text-[11px] font-bold tracking-[0.2em] uppercase text-blue-500 mb-0.5">{{ $roleLabel ?? 'Coordinator' }}</p>
         <h1 class="text-2xl font-extrabold text-slate-800 leading-tight">Field Study Forms</h1>
         <p class="text-sm text-slate-400 mt-0.5">Check the grade the Cooperating Teacher encoded against the photo of the signed form, then confirm it or return it for changes.</p>
     </div>
+
+    @unless ($canReview ?? false)
+        <div class="px-4 py-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-800 text-sm font-medium">{{ $viewOnlyNote ?? 'View only.' }}</div>
+    @endunless
 
     <x-flash />
 
     <div class="flex flex-wrap gap-2">
         @foreach ($tabs as $tab)
-            <a href="{{ route('coordinator.field-study-forms.index', array_filter(['status' => $tab['value'], 'search' => $search ?: null])) }}"
+            <a href="{{ route(($rp ?? 'coordinator.field-study-forms') . '.index', array_filter(['status' => $tab['value'], 'search' => $search ?: null])) }}"
                class="px-4 py-2 rounded-xl text-xs font-bold border transition-colors
                       {{ $status === $tab['value'] ? 'bg-blue-600 text-white border-blue-600' : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-100' }}">
                 {{ $tab['label'] }}
@@ -90,7 +94,7 @@
                                     @endif
                                 </td>
                                 <td class="px-6 py-4 text-right whitespace-nowrap">
-                                    <a href="{{ route('coordinator.field-study-forms.show', $f->student) }}"
+                                    <a href="{{ route(($rp ?? 'coordinator.field-study-forms') . '.show', $f->student) }}"
                                        class="inline-flex px-3 py-1.5 rounded-lg text-xs font-bold bg-blue-50 text-blue-700 border border-blue-200/60 hover:bg-blue-600 hover:text-white transition-colors">
                                         {{ ($f->confirmed_at || $isReturned) ? 'View' : 'Review' }}
                                     </a>

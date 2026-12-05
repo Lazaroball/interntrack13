@@ -13,13 +13,13 @@
 
 <body class="min-h-screen bg-slate-50 text-slate-900 antialiased">
 
-@include('program-head.partials.navbar')
+@include(($sp ?? 'program-head') . '.partials.navbar')
 
 <main class="max-w-screen-xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-6">
 
     {{-- ── Page Header ── --}}
     <div>
-        <p class="text-[11px] font-bold tracking-[0.2em] uppercase text-blue-500 mb-0.5">Program Head</p>
+        <p class="text-[11px] font-bold tracking-[0.2em] uppercase text-blue-500 mb-0.5">{{ $roleLabel ?? 'Program Head' }}</p>
         <h1 class="text-2xl font-extrabold text-slate-800 leading-tight">Students</h1>
         <p class="text-sm text-slate-400 mt-0.5">
             @if ($hasProgram)
@@ -60,7 +60,7 @@
     </div>
 
     {{-- ── Auto-Filtering Search Form ── --}}
-    <form id="filterForm" method="GET" action="{{ route('program-head.students.index') }}"
+    <form id="filterForm" method="GET" action="{{ route(($sp ?? 'program-head') . '.students.index') }}"
           class="bg-white rounded-2xl border border-slate-100 shadow-sm shadow-blue-50 px-5 py-5">
 
         <div class="flex flex-col sm:flex-row gap-3 mb-4">
@@ -127,7 +127,7 @@
             </select>
 
             @if (request()->hasAny(['search', 'sort', 'program', 'program_type', 'block', 'deployment_status']))
-                <a href="{{ route('program-head.students.index') }}"
+                <a href="{{ route(($sp ?? 'program-head') . '.students.index') }}"
                    class="px-4 py-2 rounded-xl border-2 border-slate-200 hover:bg-slate-100
                           text-slate-600 text-sm font-semibold transition-all duration-150 ml-auto">
                     Clear Filters
@@ -264,7 +264,7 @@
 
                                 {{-- Actions (view only) --}}
                                 <td class="px-6 py-4 whitespace-nowrap text-right">
-                                    <a href="{{ route('program-head.students.show', $student->id) }}"
+                                    <a href="{{ route(($sp ?? 'program-head') . '.students.show', $student->id) }}"
                                        class="inline-flex items-center justify-center px-3 py-1.5 rounded-lg text-xs font-bold
                                               bg-blue-50 text-blue-700 border border-blue-200/60
                                               hover:bg-blue-600 hover:text-white hover:border-blue-600

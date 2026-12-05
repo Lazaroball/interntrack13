@@ -148,6 +148,7 @@
                                         <option value="supervisor"          @selected(old('role') === 'supervisor')>Supervisor</option>
                                         <option value="program_head"        @selected(old('role') === 'program_head')>Program Head</option>
                                         <option value="cooperating_teacher" @selected(old('role') === 'cooperating_teacher')>Cooperating Teacher</option>
+                                        <option value="supervising_teacher" @selected(old('role') === 'supervising_teacher')>Supervising Teacher</option>
                                     </select>
                                     <div class="pointer-events-none absolute inset-y-0 right-3 flex items-center">
                                         <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none"

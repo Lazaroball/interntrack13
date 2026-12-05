@@ -61,6 +61,19 @@ class FieldStudySchoolGrade extends Model
     public function cooperatingTeacher() { return $this->belongsTo(CooperatingTeacher::class); }
     public function confirmer()          { return $this->belongsTo(Coordinator::class, 'confirmed_by'); }
     public function returner()           { return $this->belongsTo(Coordinator::class, 'returned_by'); }
+    public function stConfirmer()        { return $this->belongsTo(SupervisingTeacher::class, 'confirmed_by_supervising_teacher_id'); }
+    public function stReturner()         { return $this->belongsTo(SupervisingTeacher::class, 'returned_by_supervising_teacher_id'); }
+
+    /** Who confirmed / returned: the Supervising Teacher (now) or a coordinator (older forms). */
+    public function getConfirmerNameAttribute(): ?string
+    {
+        return $this->stConfirmer?->full_name ?? $this->confirmer?->full_name;
+    }
+
+    public function getReturnerNameAttribute(): ?string
+    {
+        return $this->stReturner?->full_name ?? $this->returner?->full_name;
+    }
 
     /** Submitted by the CT, waiting for the coordinator (not confirmed, not returned). */
     public function scopeAwaitingConfirmation($query)

@@ -19,7 +19,8 @@ use Illuminate\Http\Request;
  */
 class ProgramHeadStudentController extends Controller
 {
-    private function head(): ProgramHead
+    /** The owner of the program list (a Program Head here; the Supervising Teacher version overrides this). */
+    protected function head()
     {
         $head = auth()->user()->programHead;
 

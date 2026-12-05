@@ -18,13 +18,13 @@
 
 <body class="min-h-screen bg-slate-50 text-slate-900 antialiased">
 
-@include('coordinator.partials.navbar')
+@include($navbar ?? 'coordinator.partials.navbar')
 
 <main class="max-w-screen-xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-6" x-data="{ returning: {{ $errors->has('reason') ? 'true' : 'false' }} }">
 
     <div>
-        <a href="{{ route('coordinator.field-study-forms.index') }}" class="text-xs font-semibold text-slate-400 hover:text-blue-600">&larr; Back to Field Study Forms</a>
-        <p class="text-[11px] font-bold tracking-[0.2em] uppercase text-blue-500 mt-2 mb-0.5">Coordinator</p>
+        <a href="{{ route(($rp ?? 'coordinator.field-study-forms') . '.index') }}" class="text-xs font-semibold text-slate-400 hover:text-blue-600">&larr; Back to Field Study Forms</a>
+        <p class="text-[11px] font-bold tracking-[0.2em] uppercase text-blue-500 mt-2 mb-0.5">{{ $roleLabel ?? 'Coordinator' }}</p>
         <h1 class="text-2xl font-extrabold text-slate-800 leading-tight">Review Grading Form</h1>
         <p class="text-sm text-slate-400 mt-0.5">{{ $student->full_name }} · {{ $student->student_number }}{{ $student->block ? ' · Block ' . $student->block : '' }}</p>
     </div>
@@ -42,8 +42,8 @@
         {{-- Photo --}}
         <div class="bg-white rounded-2xl border border-slate-100 shadow-sm shadow-blue-50 p-6 space-y-3">
             <h2 class="text-xs font-bold uppercase tracking-widest text-blue-500">Photo of the signed form</h2>
-            <a href="{{ route('coordinator.field-study-forms.photo', $student) }}" target="_blank">
-                <img src="{{ route('coordinator.field-study-forms.photo', $student) }}" alt="Signed grading form"
+            <a href="{{ route(($rp ?? 'coordinator.field-study-forms') . '.photo', $student) }}" target="_blank">
+                <img src="{{ route(($rp ?? 'coordinator.field-study-forms') . '.photo', $student) }}" alt="Signed grading form"
                      class="w-full rounded-xl border border-slate-200">
             </a>
             <p class="text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">
@@ -76,19 +76,23 @@
 
                 @if ($confirmed)
                     <div class="px-4 py-3 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-700 text-sm">
-                        Confirmed{{ $form->confirmer ? ' by ' . $form->confirmer->full_name : '' }}
+                        Confirmed{{ $form->confirmer_name ? ' by ' . $form->confirmer_name : '' }}
                         on {{ $form->confirmed_at->format('M d, Y · h:i A') }}. This grade is final.
                     </div>
                 @elseif ($returned)
                     <div class="px-4 py-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-sm space-y-1">
-                        <p class="font-bold">Returned to the Cooperating Teacher{{ $form->returner ? ' by ' . $form->returner->full_name : '' }}
+                        <p class="font-bold">Returned to the Cooperating Teacher{{ $form->returner_name ? ' by ' . $form->returner_name : '' }}
                             on {{ $form->returned_at->format('M d, Y · h:i A') }}.</p>
                         <p>Reason: {{ $form->return_reason }}</p>
                         <p class="text-rose-600">Waiting for the teacher to fix it and resubmit. It comes back to Needs checking when they do.</p>
                     </div>
+                @elseif (! ($canReview ?? false))
+                    <div class="px-4 py-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-800 text-sm">
+                        Waiting for the Supervising Teacher to check it. {{ $viewOnlyNote ?? '' }}
+                    </div>
                 @else
                     <div x-show="! returning" class="flex flex-wrap gap-3">
-                        <form method="POST" action="{{ route('coordinator.field-study-forms.confirm', $student) }}"
+                        <form method="POST" action="{{ route(($rp ?? 'coordinator.field-study-forms') . '.confirm', $student) }}"
                               onsubmit="return confirm('Confirm that the grade matches the photo? The grade becomes final and visible to the student.');">
                             @csrf
                             <button type="submit" class="px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-semibold shadow shadow-emerald-200">
@@ -101,7 +105,7 @@
                         </button>
                     </div>
 
-                    <form x-show="returning" x-cloak method="POST" action="{{ route('coordinator.field-study-forms.return', $student) }}" class="space-y-4"
+                    <form x-show="returning" x-cloak method="POST" action="{{ route(($rp ?? 'coordinator.field-study-forms') . '.return', $student) }}" class="space-y-4"
                           onsubmit="return confirm('Return this form to the Cooperating Teacher? They will be notified and must fix and resubmit it.');">
                         @csrf
                         <div>
