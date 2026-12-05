@@ -77,7 +77,7 @@
                 @if ($confirmed)
                     <div class="px-4 py-3 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-700 text-sm">
                         Confirmed{{ $form->confirmer_name ? ' by ' . $form->confirmer_name : '' }}
-                        on {{ $form->confirmed_at->format('M d, Y · h:i A') }}. This grade is final.
+                        on {{ $form->confirmed_at->format('M d, Y · h:i A') }}. 
                     </div>
                 @elseif ($returned)
                     <div class="px-4 py-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-sm space-y-1">

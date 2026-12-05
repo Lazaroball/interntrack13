@@ -112,6 +112,15 @@ class GradingSystemTest extends TestCase
         $this->assertEquals(30, GradingWeight::first()->fs2_activities);
     }
 
+    public function test_pages_showing_the_percentages_open(): void
+    {
+        $s = $this->student('Field Study', $this->current);
+
+        $this->actingAs($this->coord)->get(route('coordinator.grades.field-study'))
+            ->assertOk()->assertSee('Field Study 2 is 50% activities');
+        $this->actingAs($this->coord)->get(route('coordinator.grading-system.index'))->assertOk();
+    }
+
     public function test_only_the_coordinator_can_open_it(): void
     {
         $sup = $this->user('supervisor');
