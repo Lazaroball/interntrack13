@@ -166,6 +166,7 @@
                            {{-- Program Head: title + programs --}}
 @include('admin.users.partials.program-head-fields', [
     'catalog'  => $catalog,
+    'blockData' => $blockData ?? [],
     'selected' => old('programs', []),
     'title'    => old('program_title'),
 ])

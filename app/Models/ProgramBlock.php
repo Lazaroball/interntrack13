@@ -1,0 +1,90 @@
+<?php
+
+namespace App\Models;
+
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Support\Facades\DB;
+
+/** A block of a program. Added by the admin, chosen by the Program Head for his students. */
+class ProgramBlock extends Model
+{
+    protected $fillable = ['program', 'name'];
+
+    public function courseCodes()
+    {
+        return $this->hasMany(BlockCourseCode::class);
+    }
+
+    /** The stages a block has a course code for. */
+    public static function stages(): array
+    {
+        return StagePeriod::LABELS;
+    }
+
+    /** "1, 2, b" or one per line -> ['1', '2', 'B'], no duplicates. Invalid names are returned apart. */
+    public static function parseNames(?string $raw): array
+    {
+        $names   = [];
+        $invalid = [];
+
+        foreach (preg_split('/[,;\n\r]+/', (string) $raw) as $part) {
+            $part = strtoupper(trim($part));
+
+            if ($part === '') {
+                continue;
+            }
+
+            if (! preg_match('/^[A-Z0-9][A-Z0-9 \-]{0,19}$/', $part)) {
+                $invalid[] = $part;
+                continue;
+            }
+
+            $names[$part] = $part;
+        }
+
+        return ['names' => array_values($names), 'invalid' => $invalid];
+    }
+
+    public static function studentsIn(string $program, string $name)
+    {
+        return Student::query()->where('program', $program)->where('block', $name);
+    }
+
+    /** Existing blocks of $program that the new list would remove, and that still have students. */
+    public static function removalsWithStudents(string $program, array $names): array
+    {
+        return static::where('program', $program)
+            ->whereNotIn('name', $names)
+            ->pluck('name')
+            ->filter(fn ($name) => static::studentsIn($program, $name)->exists())
+            ->values()
+            ->all();
+    }
+
+    /** Make the blocks of $program exactly match $names (callers check removalsWithStudents first). */
+    public static function syncProgram(string $program, array $names): void
+    {
+        DB::transaction(function () use ($program, $names) {
+            static::where('program', $program)->whereNotIn('name', $names)->delete();
+
+            foreach ($names as $name) {
+                static::firstOrCreate(['program' => $program, 'name' => $name]);
+            }
+        });
+    }
+
+    /** The course code for a program + block + stage, or null. */
+    public static function courseCodeFor(?string $program, ?string $block, string $stageKey): ?string
+    {
+        if (blank($program) || blank($block)) {
+            return null;
+        }
+
+        return BlockCourseCode::query()
+            ->where('stage_key', $stageKey)
+            ->whereHas('block', fn ($q) => $q
+                ->where('program', strtoupper(trim($program)))
+                ->where('name', strtoupper(trim($block))))
+            ->value('course_code');
+    }
+}

@@ -11,6 +11,8 @@ use App\Models\CooperatingTeacher;
 use App\Models\DailyLog;
 use App\Models\HeadUnavailabilityReport;
 use App\Models\PartnerSchool;
+use App\Models\BlockCourseCode;
+use App\Models\ProgramBlock;
 use App\Models\ProgramHead;
 use App\Models\ProgramHeadProgram;
 use App\Models\SupervisingTeacherProgram;
@@ -73,6 +75,7 @@ class AdminUserController extends Controller
         return view('admin.users.create', [
             'schools' => $this->availableSchools(),
             'catalog' => ProgramHead::catalog(),
+            'blockData' => $this->blockData(),
         ]);
     }
 
@@ -121,7 +124,11 @@ class AdminUserController extends Controller
             ? $this->checkPrograms($validated['programs'] ?? [], null, $validated['role'])
             : [];
 
-        DB::transaction(function () use ($validated, $programs) {
+        // Blocks (Program Head) and course codes (Supervising Teacher) are checked BEFORE saving too.
+        $blocks = $validated['role'] === 'program_head' ? $this->checkBlocks($request, $programs) : null;
+        $codes  = $validated['role'] === 'supervising_teacher' ? $this->checkCodes($request, $programs) : null;
+
+        DB::transaction(function () use ($validated, $programs, $blocks, $codes) {
 
             /*
             |--------------------------------------------------------------------------
@@ -193,6 +200,7 @@ class AdminUserController extends Controller
                 ]);
 
                 $head->syncPrograms($programs);
+                $this->saveBlocks($blocks);
             }
 
             /*
@@ -210,6 +218,7 @@ class AdminUserController extends Controller
                 ]);
 
                 $st->syncPrograms($programs);
+                $this->saveCodes($codes);
             }
 
             /*
@@ -257,6 +266,7 @@ class AdminUserController extends Controller
             'user'    => $user,
             'schools' => $this->availableSchools($user->cooperatingTeacher?->partner_school_id),
             'catalog' => ProgramHead::catalog(),
+            'blockData' => $this->blockData(),
         ]);
     }
 
@@ -310,6 +320,9 @@ class AdminUserController extends Controller
             'supervising_teacher' => $this->checkPrograms($validated['programs'] ?? [], $user->supervisingTeacher?->id, 'supervising_teacher'),
             default               => [],
         };
+
+        $blocks = $validated['role'] === 'program_head' ? $this->checkBlocks($request, $programs) : null;
+        $codes  = $validated['role'] === 'supervising_teacher' ? $this->checkCodes($request, $programs) : null;
 
         // Also checked BEFORE anything is saved.
         $this->guardTeacherChange($user, $validated['role'], $validated['partner_school_id'] ?? null);
@@ -399,6 +412,7 @@ class AdminUserController extends Controller
                 ]);
 
                 $head->syncPrograms($programs);
+                $this->saveBlocks($blocks);
             }
 
             // Create Supervising Teacher profile + programs
@@ -412,6 +426,7 @@ class AdminUserController extends Controller
                 ]);
 
                 $st->syncPrograms($programs);
+                $this->saveCodes($codes);
             }
 
             // Create Cooperating Teacher profile
@@ -464,6 +479,7 @@ class AdminUserController extends Controller
                 ]);
 
                 $user->programHead->syncPrograms($programs);
+                $this->saveBlocks($blocks);
             }
 
             // Update existing Supervising Teacher profile + programs
@@ -477,6 +493,7 @@ class AdminUserController extends Controller
                 ]);
 
                 $user->supervisingTeacher->syncPrograms($programs);
+                $this->saveCodes($codes);
             }
 
             // Update existing Cooperating Teacher profile
@@ -775,6 +792,149 @@ class AdminUserController extends Controller
                 'partner_school_id' => 'The current school still has waiting attendance entries. Clear them before moving this teacher to another school.',
             ]);
         }
+    }
+
+    /**
+     * Blocks and their course codes for the forms:
+     * ['BPED' => [['id' => 1, 'name' => '1', 'codes' => ['field_study_1' => 'C211']], ...]]
+     */
+    private function blockData(): array
+    {
+        return ProgramBlock::with('courseCodes')->get()
+            ->sort(fn ($a, $b) => strnatcasecmp($a->program . ' ' . $a->name, $b->program . ' ' . $b->name))
+            ->groupBy('program')
+            ->map(fn ($rows) => $rows->map(fn ($b) => [
+                'id'    => $b->id,
+                'name'  => $b->name,
+                'codes' => $b->courseCodes->pluck('course_code', 'stage_key')->all(),
+            ])->values()->all())
+            ->all();
+    }
+
+    /**
+     * Program Head form: blocks[PROGRAM] = "1, 2, 3". Returns [program => names] for the
+     * programs that were sent. A program that was not sent keeps its blocks.
+     */
+    private function checkBlocks(Request $request, array $programs): array
+    {
+        $input  = (array) $request->input('blocks', []);
+        $result = [];
+
+        foreach ($programs as $program) {
+            if (! array_key_exists($program, $input)) {
+                continue;
+            }
+
+            $parsed = ProgramBlock::parseNames(is_string($input[$program]) ? $input[$program] : '');
+
+            if ($parsed['invalid']) {
+                throw ValidationException::withMessages([
+                    'blocks' => "Blocks of {$program} can only use letters, numbers, spaces and dashes, up to 20 characters. Check: "
+                        . implode(', ', $parsed['invalid']) . '.',
+                ]);
+            }
+
+            if ($stuck = ProgramBlock::removalsWithStudents($program, $parsed['names'])) {
+                throw ValidationException::withMessages([
+                    'blocks' => "{$program}: Block " . implode(', ', $stuck) . ' still has students, so it cannot be removed.',
+                ]);
+            }
+
+            $result[$program] = $parsed['names'];
+        }
+
+        return $result;
+    }
+
+    private function saveBlocks(?array $blocks): void
+    {
+        foreach ($blocks ?? [] as $program => $names) {
+            ProgramBlock::syncProgram($program, $names);
+        }
+    }
+
+    /**
+     * Supervising Teacher form: codes[BLOCK_ID][stage] = "C211". Only blocks of the chosen
+     * programs. Returns [[blockId, stage, code|null], ...]; an empty code removes that code.
+     */
+    private function checkCodes(Request $request, array $programs): array
+    {
+        $input = (array) $request->input('codes', []);
+
+        if ($input === []) {
+            return [];
+        }
+
+        $blocks  = ProgramBlock::whereIn('program', $programs)->get()->keyBy('id');
+        $stages  = array_keys(ProgramBlock::stages());
+        $entries = [];
+        $slots   = [];
+
+        foreach ($input as $blockId => $byStage) {
+            $block = $blocks->get((int) $blockId);
+
+            if (! $block) {
+                throw ValidationException::withMessages(['codes' => 'A course code was sent for a block that is not in the chosen programs.']);
+            }
+
+            foreach ((array) $byStage as $stage => $code) {
+                if (! in_array($stage, $stages, true)) {
+                    throw ValidationException::withMessages(['codes' => 'A course code was sent for an unknown stage.']);
+                }
+
+                $code = strtoupper(trim((string) $code));
+
+                if ($code !== '' && ! preg_match('/^[A-Z0-9\-]{1,20}$/', $code)) {
+                    throw ValidationException::withMessages(['codes' => "Course code {$code} can only use letters, numbers and dashes, up to 20 characters."]);
+                }
+
+                $entries[] = [$block->id, $stage, $code === '' ? null : $code];
+                $slots[$block->id . "|" . $stage] = true;
+            }
+        }
+
+        $seen = [];
+
+        foreach ($entries as [$blockId, $stage, $code]) {
+            if ($code === null) {
+                continue;
+            }
+
+            if (isset($seen[$code])) {
+                throw ValidationException::withMessages(['codes' => "Course code {$code} is used twice. Each block and stage needs its own code."]);
+            }
+
+            $seen[$code] = true;
+
+            // Used by a slot that is NOT part of this save? (A swap inside one save is fine.)
+            $usedElsewhere = BlockCourseCode::where('course_code', $code)->get()
+                ->contains(fn ($row) => ! isset($slots[$row->program_block_id . '|' . $row->stage_key]));
+
+            if ($usedElsewhere) {
+                throw ValidationException::withMessages(['codes' => "Course code {$code} is already used by another block or stage."]);
+            }
+        }
+
+        return $entries;
+    }
+
+    private function saveCodes(?array $entries): void
+    {
+        if (! $entries) {
+            return;
+        }
+
+        DB::transaction(function () use ($entries) {
+            foreach ($entries as [$blockId, $stage]) {
+                BlockCourseCode::where(['program_block_id' => $blockId, 'stage_key' => $stage])->delete();
+            }
+
+            foreach ($entries as [$blockId, $stage, $code]) {
+                if ($code !== null) {
+                    BlockCourseCode::create(['program_block_id' => $blockId, 'stage_key' => $stage, 'course_code' => $code]);
+                }
+            }
+        });
     }
 
     /**

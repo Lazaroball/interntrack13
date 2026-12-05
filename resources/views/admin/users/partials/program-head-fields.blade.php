@@ -1,8 +1,12 @@
 {{-- resources/views/admin/users/partials/program-head-fields.blade.php
      Used by admin/users/create and edit. Must sit inside the form's x-data (needs `role`).
-     Vars: $catalog (ProgramHead::catalog()), $selected (array), $title (string|null) --}}
+     Vars: $catalog (ProgramHead::catalog()), $selected (array), $title (string|null),
+           $blockData (blocks and course codes per program) --}}
 @php
-    $selected = collect($selected ?? [])->map(fn ($p) => strtoupper($p))->all();
+    $selected  = collect($selected ?? [])->map(fn ($p) => strtoupper($p))->all();
+    $blockData = $blockData ?? [];
+    $stages    = \App\Models\ProgramBlock::stages();
+    $field     = 'w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-800 outline-none focus:ring-2 focus:ring-blue-300 focus:border-blue-400';
 @endphp
 
 <div class="sm:col-span-2 space-y-5" x-show="role === 'program_head' || role === 'supervising_teacher'" style="display: none;">
@@ -44,14 +48,71 @@
                     <p class="text-[11px] font-bold uppercase tracking-widest text-slate-400 mb-2">{{ $group['label'] }}</p>
                     <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
                         @foreach ($group['programs'] as $p)
-                            <label class="flex items-center gap-2.5 rounded-lg border border-slate-200 bg-white px-3 py-2
-                                          text-sm text-slate-700 hover:border-blue-300 cursor-pointer">
-                                <input type="checkbox" name="programs[]" value="{{ $p['value'] }}"
-                                       @checked(in_array($p['value'], $selected, true))
-                                       :disabled="role !== 'program_head' && role !== 'supervising_teacher'"
-                                       class="w-4 h-4 rounded border-slate-300 text-blue-600 focus:ring-blue-300">
-                                {{ $p['label'] }}
-                            </label>
+                            @php
+                                $program     = $p['value'];
+                                $blocks      = $blockData[$program] ?? [];
+                                $blocksValue = old('blocks.' . $program, collect($blocks)->pluck('name')->implode(', '));
+                            @endphp
+                            <div class="sm:col-span-2 rounded-lg border border-slate-200 bg-white"
+                                 x-data="{ on: {{ in_array($program, $selected, true) ? 'true' : 'false' }} }">
+                                <label class="flex items-center gap-2.5 px-3 py-2 text-sm text-slate-700 hover:text-blue-700 cursor-pointer">
+                                    <input type="checkbox" name="programs[]" value="{{ $program }}"
+                                           x-model="on"
+                                           :disabled="role !== 'program_head' && role !== 'supervising_teacher'"
+                                           class="w-4 h-4 rounded border-slate-300 text-blue-600 focus:ring-blue-300">
+                                    {{ $p['label'] }}
+                                </label>
+
+                                {{-- Program Head: the blocks of this program --}}
+                                <div x-show="on && role === 'program_head'" style="display: none;" class="border-t border-slate-100 px-3 py-3">
+                                    <label class="block text-xs font-semibold text-slate-600 mb-1">Blocks of {{ $p['label'] }}</label>
+                                    <input type="text" name="blocks[{{ $program }}]" value="{{ $blocksValue }}" maxlength="200"
+                                           :disabled="!on || role !== 'program_head'"
+                                           placeholder="e.g. 1, 2, 3"
+                                           class="{{ $field }}">
+                                    <p class="mt-1 text-[11px] text-slate-400">Separate blocks with commas. A block that already has students cannot be removed.</p>
+                                </div>
+
+                                {{-- Supervising Teacher: a course code for each block and stage --}}
+                                <div x-show="on && role === 'supervising_teacher'" style="display: none;" class="border-t border-slate-100 px-3 py-3">
+                                    @if (count($blocks))
+                                        <div class="overflow-x-auto">
+                                            <table class="w-full text-left text-xs">
+                                                <thead>
+                                                    <tr class="text-slate-500">
+                                                        <th class="py-1 pr-3 font-semibold">Block</th>
+                                                        @foreach ($stages as $label)
+                                                            <th class="py-1 pr-3 font-semibold">{{ $label }}</th>
+                                                        @endforeach
+                                                    </tr>
+                                                </thead>
+                                                <tbody>
+                                                    @foreach ($blocks as $block)
+                                                        <tr class="border-t border-slate-100">
+                                                            <td class="py-2 pr-3 font-semibold text-slate-700 whitespace-nowrap">Block {{ $block['name'] }}</td>
+                                                            @foreach ($stages as $key => $label)
+                                                                <td class="py-2 pr-3">
+                                                                    <input type="text" name="codes[{{ $block['id'] }}][{{ $key }}]"
+                                                                           value="{{ old('codes.' . $block['id'] . '.' . $key, $block['codes'][$key] ?? '') }}"
+                                                                           maxlength="20" placeholder="e.g. C211"
+                                                                           :disabled="!on || role !== 'supervising_teacher'"
+                                                                           aria-label="{{ $label }} course code, Block {{ $block['name'] }}"
+                                                                           class="{{ $field }} uppercase placeholder:normal-case">
+                                                                </td>
+                                                            @endforeach
+                                                        </tr>
+                                                    @endforeach
+                                                </tbody>
+                                            </table>
+                                        </div>
+                                        <p class="mt-1 text-[11px] text-slate-400">Leave a box empty if that block has no code for that stage yet.</p>
+                                    @else
+                                        <p class="text-xs text-amber-600 font-semibold">
+                                            {{ $p['label'] }} has no blocks yet. Add them first on the Program Head account, then come back to assign the course codes.
+                                        </p>
+                                    @endif
+                                </div>
+                            </div>
                         @endforeach
                     </div>
                 </div>
@@ -69,6 +130,12 @@
             <p class="mt-1 text-xs font-medium text-red-500">{{ $message }}</p>
         @enderror
         @error('programs.*')
+            <p class="mt-1 text-xs font-medium text-red-500">{{ $message }}</p>
+        @enderror
+        @error('blocks')
+            <p class="mt-1 text-xs font-medium text-red-500">{{ $message }}</p>
+        @enderror
+        @error('codes')
             <p class="mt-1 text-xs font-medium text-red-500">{{ $message }}</p>
         @enderror
     </div>
