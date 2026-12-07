@@ -71,7 +71,7 @@
     {{-- ── Header ── --}}
     <div class="flex items-center justify-between">
         <div>
-            <p class="text-[11px] font-bold tracking-[0.2em] uppercase text-blue-500 mb-0.5">Coordinator</p>
+          
             <h1 class="text-2xl font-extrabold text-slate-800 leading-tight">{{ $student->full_name }}</h1>
             <p class="text-sm text-slate-400 mt-0.5">
                 {{ $student->student_number ?? '—' }} &middot; {{ $student->program ?? '—' }}
@@ -85,26 +85,6 @@
         </a>
     </div>
 
-    {{-- ── Stage switcher ── --}}
-    <div class="flex items-center gap-2">
-        <a href="{{ route('coordinator.requirements.review.show', ['student' => $student, 'stage' => 'Field Study']) }}"
-           class="px-4 py-1.5 rounded-full text-xs font-semibold transition-colors duration-150
-                  {{ $stage === 'Field Study' ? 'bg-blue-600 text-white' : 'border-2 border-slate-200 hover:bg-slate-100 text-slate-600' }}">
-            Field Study
-        </a>
-
-        @if ($internshipLocked)
-            <span class="px-4 py-1.5 rounded-full text-xs font-semibold border-2 border-slate-100 text-slate-300 cursor-not-allowed">
-                Internship
-            </span>
-        @else
-            <a href="{{ route('coordinator.requirements.review.show', ['student' => $student, 'stage' => 'Internship']) }}"
-               class="px-4 py-1.5 rounded-full text-xs font-semibold transition-colors duration-150
-                      {{ $stage === 'Internship' ? 'bg-blue-600 text-white' : 'border-2 border-slate-200 hover:bg-slate-100 text-slate-600' }}">
-                Internship
-            </a>
-        @endif
-    </div>
 
     @if (session('success'))
         <div class="flex items-center gap-2.5 px-4 py-3 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-700 text-sm font-semibold">

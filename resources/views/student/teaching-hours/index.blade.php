@@ -94,7 +94,7 @@
                 @if ($isHead)
                     Your Cooperating Teacher approves each of your Time Ins and Time Outs.
                 @else
-                    Your Student Head or Cooperating Teacher reviews each Time In and Time Out. Hours count after your Cooperating Teacher confirms.
+                    Your Student Head or Cooperating Teacher reviews each Time In and Time Out. Hours count once your Time Out is accepted.
                 @endif
             </p>
         </div>
@@ -147,7 +147,7 @@
                     <div class="h-full rounded-full bg-blue-600 transition-all duration-500"
                          style="width: {{ min(100, max(0, (float) $progressPercent)) }}%"></div>
                 </div>
-                <p class="text-xs text-slate-400 mt-3">Only time confirmed by your Cooperating Teacher counts.</p>
+                <p class="text-xs text-slate-400 mt-3">Only accepted time counts.</p>
             </div>
 
             {{-- Time Clock --}}
@@ -181,7 +181,7 @@
                                     You tapped Time In at <strong>{{ $fmt($waitingLog->requested_time_in) }}</strong>. The clock starts when your {{ $reviewerWord }} accepts it.
                                 @else
                                     You tapped Time Out at <strong>{{ $fmt($waitingLog->requested_time_out ?: $waitingLog->time_out) }}</strong>.
-                                    Hours count after your Cooperating Teacher confirms it.
+                                    Hours count after your {{ $reviewerWord }} accepts it.
                                 @endif
                             </p>
                         </div>

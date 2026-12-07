@@ -46,9 +46,6 @@
                 <img src="{{ route(($rp ?? 'coordinator.field-study-forms') . '.photo', $student) }}" alt="Signed grading form"
                      class="w-full rounded-xl border border-slate-200">
             </a>
-            <p class="text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">
-                Check that both signatures are visible and that the Total Points on the paper match the encoded grade.
-            </p>
         </div>
 
         {{-- Encoded grade + actions --}}

@@ -17,7 +17,8 @@ use Illuminate\Support\Facades\Storage;
  * "cooperating.teacher" middleware (active CT account).
  *
  * The CT can act on every student at the school, with or without a Student Head.
- * Entries a head collected (awaiting_teacher) are confirmed, edited or returned here.
+ * What a head accepts is final; the CT only sees it in the read-only Today roster.
+ * Old leftovers (awaiting_teacher, saved before that change) are confirmed by hand here.
  */
 class TeacherAttendanceController extends Controller
 {
@@ -46,6 +47,7 @@ class TeacherAttendanceController extends Controller
             'expiringSoon' => $waiting->filter(fn ($l) => $l->reminder_sent_at !== null)->count(),
             'expired'      => $teacher->logsQuery()->expiredPending()->count(),
             'covered'      => $this->attendance->teacherReviewableStudents($teacher)->count(),
+            'roster'       => $this->attendance->teacherTodayRoster($teacher),
         ]);
     }
 

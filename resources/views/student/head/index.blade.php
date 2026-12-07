@@ -30,8 +30,8 @@
                 &middot; refreshes about every 30 seconds
             </p>
             <p class="text-xs text-slate-400 mt-1">
-                You collect your block's attendance. When you accept a Time Out it goes to the Cooperating Teacher,
-                and the hours count after the Cooperating Teacher confirms. Your own attendance goes straight to the Cooperating Teacher.
+                You review your block's attendance. When you accept a Time Out the hours count right away.
+                Your own attendance is reviewed by the Cooperating Teacher.
             </p>
         </div>
         <div class="flex flex-wrap items-center gap-2">
@@ -58,8 +58,10 @@
         ['key' => 'waiting_in',  'title' => 'Waiting: Time In',  'kind' => 'in',      'empty' => 'No Time In requests are waiting.'],
         ['key' => 'waiting_out', 'title' => 'Waiting: Time Out', 'kind' => 'out',     'empty' => 'No Time Out requests are waiting.'],
         ['key' => 'running',     'title' => 'Timed in now',      'kind' => 'running', 'empty' => 'Nobody is timed in right now.'],
-        ['key' => 'sent',        'title' => 'Sent to the Cooperating Teacher (waiting for confirmation)', 'kind' => 'sent', 'empty' => 'Nothing is waiting for the Cooperating Teacher.'],
+        ['key' => 'sent',        'title' => 'Older entries still with the Cooperating Teacher', 'kind' => 'sent', 'empty' => ''],
     ] as $section)
+        {{-- "sent" only holds entries collected before the change; hide it once they are cleared. --}}
+        @continue($section['key'] === 'sent' && $queue['sent']->isEmpty())
         <div class="bg-white rounded-2xl border border-slate-100 shadow-sm shadow-blue-50 overflow-hidden">
             <div class="px-6 py-4 bg-slate-50 border-b border-slate-100 flex items-center justify-between">
                 <h2 class="text-sm font-bold text-slate-800">{{ $section['title'] }}</h2>

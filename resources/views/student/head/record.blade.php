@@ -88,7 +88,7 @@
         <h1 class="text-2xl font-extrabold text-slate-800 leading-tight">Record for a student</h1>
         <p class="text-sm text-slate-400 mt-1">
             For a student who lost their phone. Take a photo with the camera, then enter the Time In and Time Out.
-            It is sent to the Cooperating Teacher, and the hours count after the Cooperating Teacher confirms.
+            The hours count right away.
             Dates up to 7 days back are allowed.
         </p>
     </div>

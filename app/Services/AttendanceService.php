@@ -27,20 +27,21 @@ use Illuminate\Support\Str;
  *     The CT can always act, even when the head is around. First to act wins.
  *
  * WHO COUNTS THE HOURS:
- *   - The head collects: accepting / editing a Time Out (or pausing) sends the
- *     entry to the CT as "awaiting_teacher". No hours count yet.
- *   - The CT confirms: hours count (completed).
- *   - When the CT accepts / edits a Time Out directly, it completes right away.
+ *   - Whoever accepts / edits the Time Out (head or CT) completes the entry and
+ *     the hours count right away. The CT does NOT confirm what a head accepted.
+ *   - The CT sees the head's work in a read-only "Today" roster (present / absent).
  *
  * Flow:
  *   student  timeIn()  -> waiting_head
  *   reviewer acceptTimeIn() / editTimeIn() / cancel()  -> in_progress / cancelled
  *   student  timeOut() -> waiting_timeout
- *   head     acceptTimeOut() / editTimeOut()  -> awaiting_teacher
- *   CT       acceptTimeOut() / editTimeOut()  -> completed (hours counted)
+ *   reviewer acceptTimeOut() / editTimeOut()  -> completed (hours counted)
+ *   reviewer pause()   -> completed at the pause time
+ *
+ * LEFTOVERS: rows saved as "awaiting_teacher" before this change are still shown
+ * to the CT, who confirms (or returns) them by hand. No new rows get that status.
  *   CT       acceptTimeOut() on awaiting_teacher = confirm -> completed
  *   CT       cancel() on awaiting_teacher = return to the head -> waiting_timeout
- *   reviewer pause()   -> head: awaiting_teacher, CT: completed at the pause time
  *   system   autoCloseStale() -> 5:00 PM close, waits for the reviewer
  *   system   expireStale()    -> a waiting entry older than 15 days becomes "expired"
  *   coordinator decides an expired entry: accept / edit / reject
@@ -322,8 +323,8 @@ class AttendanceService
     /**
      * The work list (head or CT).
      *
-     * Head: waiting_in, waiting_out, running, sent (already with the CT, read-only).
-     * CT:   waiting_in, awaiting (collected by heads, ready to confirm), waiting_out, running.
+     * Head: waiting_in, waiting_out, running, sent (old leftovers still with the CT, read-only).
+     * CT:   waiting_in, waiting_out, running, awaiting (old leftovers to confirm by hand).
      *
      * @param  Student|CooperatingTeacher  $reviewer
      * @return array<string,Collection>
@@ -366,6 +367,96 @@ class AttendanceService
             'running'     => $base(DailyLog::STATUS_IN_PROGRESS)
                                 ->whereDate('date', $this->now()->toDateString())
                                 ->orderBy('time_in')->get(),
+        ];
+    }
+
+    /*
+    |--------------------------------------------------------------------------
+    | CT: today's roster (read only)
+    |--------------------------------------------------------------------------
+    | Every student deployed at the CT's school, grouped by program, for TODAY:
+    |   present = today's Time In was accepted (by a head or the CT),
+    |   pending = today's Time In is still waiting for review,
+    |   absent  = nothing accepted today.
+    */
+
+    /**
+     * @return array{date:Carbon,programs:Collection,totals:array{students:int,present:int,pending:int,absent:int}}
+     *   programs: program => [rows => Collection<array>, students, present, pending, absent]
+     *   row: student, status (present|pending|absent), log (first accepted entry, else the latest),
+     *        sessions (accepted entries today), last_out (the day's last Time Out, null while timed in),
+     *        accepted_by, accepted_role (Student Head|Cooperating Teacher|null), is_head
+     */
+    public function teacherTodayRoster(CooperatingTeacher $teacher): array
+    {
+        $today    = $this->now()->toDateString();
+        $students = $this->teacherReviewableStudents($teacher);
+        $headIds  = StudentHeadAssignment::active()->pluck('student_id')->flip();
+
+        $logs = $teacher->logsQuery()
+            ->with(['timeInReviewer', 'timeInTeacher', 'recorder', 'recorderTeacher'])
+            ->whereIn('student_id', $students->pluck('id'))
+            ->whereDate('date', $today)
+            ->whereNotIn('status', [DailyLog::STATUS_CANCELLED, DailyLog::STATUS_EXPIRED])
+            ->orderBy('time_in')
+            ->get()
+            ->groupBy('student_id');
+
+        $accepted = [
+            DailyLog::STATUS_IN_PROGRESS,
+            DailyLog::STATUS_WAITING_TIMEOUT,
+            DailyLog::STATUS_AWAITING_TEACHER,
+            DailyLog::STATUS_COMPLETED,
+        ];
+
+        $rows = $students->map(function (Student $student) use ($logs, $accepted, $headIds) {
+            $mine  = $logs->get($student->id, collect());
+            $ok    = $mine->filter(fn (DailyLog $l) => in_array($l->status, $accepted, true));
+            $first = $ok->first();
+
+            $status = $first ? 'present' : ($mine->isNotEmpty() ? 'pending' : 'absent');
+            $log    = $first ?? $mine->last();
+
+            $byHead = $first && ($first->time_in_reviewed_by !== null || $first->recorded_by_head);
+
+            return [
+                'student'       => $student,
+                'is_head'       => $headIds->has($student->id),
+                'status'        => $status,
+                'log'           => $log,
+                'sessions'      => $ok->count(),
+                'last_out'      => $ok->last()?->status === DailyLog::STATUS_IN_PROGRESS ? null : $ok->last()?->time_out,
+                'accepted_by'   => $first ? ($first->time_in_reviewer_name ?? $first->recorded_by_name) : null,
+                'accepted_role' => $first ? ($byHead ? 'Student Head' : 'Cooperating Teacher') : null,
+            ];
+        });
+
+        $count = fn (Collection $r, string $s) => $r->where('status', $s)->count();
+
+        $programs = $rows
+            ->groupBy(fn ($r) => $r['student']->program ?: 'No program')
+            ->sortKeys()
+            ->map(fn (Collection $r) => [
+                'rows'     => $r->sortBy(fn ($x) => [
+                                  ['present' => 0, 'pending' => 1, 'absent' => 2][$x['status']],
+                                  (string) $x['student']->block,
+                                  $x['student']->last_name,
+                              ])->values(),
+                'students' => $r->count(),
+                'present'  => $count($r, 'present'),
+                'pending'  => $count($r, 'pending'),
+                'absent'   => $count($r, 'absent'),
+            ]);
+
+        return [
+            'date'     => $this->now()->startOfDay(),
+            'programs' => $programs,
+            'totals'   => [
+                'students' => $rows->count(),
+                'present'  => $count($rows, 'present'),
+                'pending'  => $count($rows, 'pending'),
+                'absent'   => $count($rows, 'absent'),
+            ],
         ];
     }
 
@@ -662,9 +753,8 @@ class AttendanceService
     |--------------------------------------------------------------------------
     | Reviewer: review Time Out
     |--------------------------------------------------------------------------
-    | Head: accepting / editing sends the entry to the CT (awaiting_teacher).
-    | CT:   accepting / editing completes it and counts the hours. The CT can also
-    |       confirm an entry the head already collected.
+    | Head or CT: accepting / editing completes it and counts the hours.
+    | The CT can also confirm an old leftover entry (awaiting_teacher).
     */
 
     public function acceptTimeOut(DailyLog $log, $reviewer): DailyLog
@@ -713,7 +803,7 @@ class AttendanceService
         });
     }
 
-    /** Statuses a reviewer may decide a Time Out on. The CT can also confirm what a head collected. */
+    /** Statuses a reviewer may decide a Time Out on. The CT can also confirm old leftovers. */
     private function timeOutStatusesFor($reviewer): array
     {
         return $reviewer instanceof CooperatingTeacher
@@ -721,12 +811,10 @@ class AttendanceService
             : [DailyLog::STATUS_WAITING_TIMEOUT];
     }
 
-    /** CT: completes and counts the hours. Head: sends the entry to the CT. */
+    /** Head or CT: completes the entry and counts the hours. */
     private function finish($reviewer, DailyLog $log, array $attributes): DailyLog
     {
-        return $reviewer instanceof CooperatingTeacher
-            ? $this->complete($log, $attributes)
-            : $this->sendToTeacher($log, $attributes);
+        return $this->complete($log, $attributes);
     }
 
     /*
@@ -737,7 +825,7 @@ class AttendanceService
     | - A waiting Time Out is rejected: the session goes back to "in progress"
     |   and the student can Time Out again. If that day is already over the
     |   student can no longer Time Out, so the session is cancelled instead.
-    | - An entry the head sent to the CT (awaiting_teacher) is RETURNED by the CT:
+    | - An old leftover entry (awaiting_teacher) can be RETURNED by the CT:
     |   it goes back to "waiting_timeout" for the head (or the CT) to review again.
     */
 
@@ -813,8 +901,7 @@ class AttendanceService
     | Reviewer: pause a running session
     |--------------------------------------------------------------------------
     | Closes the session at the pause time (now by default, editable). Time up to
-    | that moment counts once it is confirmed. The CT's pause completes right away.
-    | A head's pause is sent to the CT. The student needs a new Time In either way.
+    | that moment counts right away (head or CT). The student needs a new Time In.
     */
 
     public function pause(DailyLog $log, $reviewer, ?string $time, string $reason): DailyLog
@@ -851,10 +938,9 @@ class AttendanceService
     |--------------------------------------------------------------------------
     | $data: date (Y-m-d), time_in, time_out, reason, photo (data URL), lat, lng, accuracy
     |
-    | Student Head: the head's GPS is saved but never blocks. The entry is sent to the
-    |               CT (awaiting_teacher) and counts after the CT confirms it.
+    | Student Head: the head's GPS is saved but never blocks.
     | Cooperating Teacher: must be inside the school's radius, like a Time In.
-    |               The entry is completed and counted right away.
+    | Either way the entry is completed and counted right away.
     */
 
     /** @param Student|CooperatingTeacher $reviewer */
@@ -972,8 +1058,8 @@ class AttendanceService
                 'time_in'           => $in,
                 'time_out'          => $out,
                 'hours_rendered'    => $this->hoursBetween($inAt, $outAt),
-                'status'            => $isTeacher ? DailyLog::STATUS_COMPLETED : DailyLog::STATUS_AWAITING_TEACHER,
-                'review_expires_at' => $isTeacher ? null : $this->reviewDeadline(),
+                'status'            => DailyLog::STATUS_COMPLETED,
+                'review_expires_at' => null,
                 'edit_reason'       => mb_substr("Recorded by {$this->roleLabel($reviewer)}: {$reason}", 0, 255),
                 'recorded_by_head'  => ! $isTeacher,
                 'photo_path'        => $path,
@@ -981,9 +1067,7 @@ class AttendanceService
                 'recorded_lng'      => $point['lng'] ?? null,
             ] + $this->stampIn($reviewer) + $this->stampOut($reviewer) + $this->who($reviewer, 'recorded'));
 
-            if ($isTeacher) {
-                $this->syncStudentHours($student, $deployment->program);
-            }
+            $this->syncStudentHours($student, $deployment->program);
 
             return $log;
         });
@@ -1175,7 +1259,8 @@ class AttendanceService
     | Hours
     |--------------------------------------------------------------------------
     | students.field_study_hours / internship_hours = exact total in minutesof
-    | COMPLETED (confirmed) logs for that program. awaiting_teacher counts nothing.
+    | COMPLETED logs for that program. Old awaiting_teacher leftovers count nothing
+    | until the CT confirms them.
     */
 
        public function syncStudentHours(Student $student, ?string $program): void
@@ -1278,30 +1363,6 @@ class AttendanceService
             $log->student ?? $log->student()->first(),
             optional($log->deployment)->program ?? optional(Deployment::find($log->deployment_id))->program
         );
-
-        return $log;
-    }
-
-    /**
-     * The head collected this entry: it now waits for the CT. No hours are counted yet.
-     * The 15-day window starts again so the CT gets a full window.
-     */
-    private function sendToTeacher(DailyLog $log, array $attributes = []): DailyLog
-    {
-        $in  = $log->startsAt();
-        $out = $log->endsAt();
-
-        if (! $in || ! $out || $out->lte($in)) {
-            throw new AttendanceException('Time Out must be later than Time In.');
-        }
-
-        $log->forceFill($attributes);
-
-        $log->hours_rendered    = $this->hoursBetween($in, $out);
-        $log->status            = DailyLog::STATUS_AWAITING_TEACHER;
-        $log->review_expires_at = $this->reviewDeadline();
-        $log->reminder_sent_at  = null;
-        $log->save();
 
         return $log;
     }

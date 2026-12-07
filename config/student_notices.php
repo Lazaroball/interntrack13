@@ -28,7 +28,7 @@ return [
     // Attendance (Teaching Hours)
     'attendance.timein_accepted'  => ['Time In accepted', 'Your Time In on {date} was accepted.'],
     'attendance.timein_cancelled' => ['Time In cancelled', 'Your Time In on {date} was cancelled. Reason: {reason}'],
-    'attendance.timeout_accepted' => ['Hours counted', 'Your attendance on {date} was confirmed. {hours} hours counted.'],
+    'attendance.timeout_accepted' => ['Hours counted', 'Your Time Out on {date} was accepted. {hours} hours counted.'],
     'attendance.timeout_rejected' => ['Time Out rejected', 'Your Time Out on {date} was rejected. Reason: {reason}'],
     'attendance.timeout_returned' => ['Attendance returned', 'Your attendance on {date} was returned for review. Reason: {reason}'],
     'attendance.paused'           => ['Session paused', 'Your session on {date} was paused. {hours} hours counted. Time In again to continue.'],

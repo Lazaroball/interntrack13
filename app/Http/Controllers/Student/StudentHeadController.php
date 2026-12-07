@@ -13,8 +13,8 @@ use Illuminate\Support\Facades\Storage;
 
 /**
  * Student Head pages. Only reachable through the "student.head" middleware.
- * The head collects the attendance of the block. Accepting a Time Out sends it
- * to the Cooperating Teacher, who confirms it. Hours count after the CT confirms.
+ * The head reviews the attendance of the block. Accepting a Time Out is final:
+ * the hours count right away. The CT does not need to confirm it.
  */
 class StudentHeadController extends Controller
 {
@@ -45,7 +45,7 @@ class StudentHeadController extends Controller
         $head = $this->head($request);
 
         $message = $log->status === DailyLog::STATUS_WAITING_TIMEOUT
-            ? 'Accepted and sent to the Cooperating Teacher to confirm.'
+            ? 'Time Out accepted. The hours are counted.'
             : 'Accepted.';
 
         return $this->run(function () use ($log, $head) {
@@ -67,7 +67,7 @@ class StudentHeadController extends Controller
         $head = $this->head($request);
 
         $message = $log->status === DailyLog::STATUS_WAITING_TIMEOUT
-            ? 'Time updated and sent to the Cooperating Teacher to confirm.'
+            ? 'Time Out updated and accepted. The hours are counted.'
             : 'Time updated and accepted.';
 
         return $this->run(function () use ($log, $head, $data) {
@@ -102,7 +102,7 @@ class StudentHeadController extends Controller
 
         return $this->run(
             fn () => $this->attendance->pause($log, $head, $data['time'] ?? null, $data['reason']),
-            'Session paused and sent to the Cooperating Teacher to confirm. The student must Time In again for you to accept.'
+            'Session paused. The hours up to the pause are counted. The student must Time In again for you to accept.'
         );
     }
 
@@ -157,7 +157,7 @@ class StudentHeadController extends Controller
 
         return redirect()
             ->route('student.head.index')
-            ->with('success', "Recorded {$log->hours_rendered} hours for {$student->full_name}. Sent to the Cooperating Teacher to confirm.");
+            ->with('success', "Recorded {$log->hours_rendered} hours for {$student->full_name}. The hours are counted.");
     }
 
     /* ----------------------------- Private photo ------------------------------ */
