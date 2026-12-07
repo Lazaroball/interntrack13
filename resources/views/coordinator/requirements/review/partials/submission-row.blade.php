@@ -49,6 +49,12 @@
                     <span class="text-slate-300">&middot;</span>
                     <span class="text-slate-400">Once a week, any day</span>
                 @endif
+                @if ($definition->gender)
+                    <span class="text-slate-300">&middot;</span>
+                    <span class="inline-flex items-center px-1.5 py-0.5 rounded bg-sky-50 text-sky-700 ring-1 ring-sky-200 text-[10px] font-bold uppercase tracking-wide">
+                        {{ $definition->gender_label }}
+                    </span>
+                @endif
                 @if ($studentOnly)
                     <span class="text-slate-300">&middot;</span>
                     <span class="inline-flex items-center px-1.5 py-0.5 rounded bg-amber-50 text-amber-700 ring-1 ring-amber-200 text-[10px] font-bold uppercase tracking-wide">

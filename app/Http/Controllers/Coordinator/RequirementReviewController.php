@@ -3,7 +3,6 @@
 namespace App\Http\Controllers\Coordinator;
 
 use App\Http\Controllers\Controller;
-use App\Http\Controllers\Coordinator\Concerns\BuildsRequirementSchedule;
 use App\Models\Deployment;
 use App\Models\Requirement;
 use App\Models\RequirementDefinition;
@@ -14,13 +13,10 @@ use Carbon\Carbon;
 use Illuminate\Http\Request;
 use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Collection;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
-use Illuminate\Validation\Rule;
 
 class RequirementReviewController extends Controller
 {
-    use BuildsRequirementSchedule;
 
     private const STAGES = ['Field Study', 'Internship'];
 
@@ -37,20 +33,30 @@ class RequirementReviewController extends Controller
     {
         return $stage === 'Internship' ? 'internship_status' : 'field_study_status';
     }
-/** review | selecting_school | school_selected | deployed */
-private function resolveFlow(bool $accepted, bool $stageClosed, ?Deployment $deployment): string
-{
-    $isDeployed = $deployment
-        && $deployment->is_approved
-        && $deployment->deployment_date !== null;
 
-    return match (true) {
-        $stageClosed, $isDeployed => 'deployed',
-        ! $accepted               => 'review',
-        $deployment === null      => 'selecting_school',
-        default                   => 'school_selected',
-    };
-}
+    /**
+     * Order on the student page: waiting for review first, then sent back,
+     * then not submitted, approved last (so nobody has to scroll past them).
+     */
+    private function reviewRank(?Requirement $submission): int
+    {
+        return match (true) {
+            $submission === null                                          => 2,
+            in_array($submission->status, Requirement::NEEDS_REVIEW, true) => 0,
+            $submission->status === Requirement::STATUS_REJECTED          => 1,
+            $submission->status === Requirement::STATUS_APPROVED          => 3,
+            default                                                       => 2,
+        };
+    }
+
+    /** Rows are ['definition' => ..., 'submission' => ?Requirement]. Stable: ties keep their order. */
+    private function sortRows(array $rows): array
+    {
+        return collect($rows)
+            ->sortBy(fn ($row) => $this->reviewRank($row['submission']))
+            ->values()
+            ->all();
+    }
     /**
      * Required initial documents of this stage that are not approved yet
      * for the student (everyone's + the student's own extras).
@@ -60,7 +66,7 @@ private function resolveFlow(bool $accepted, bool $stageClosed, ?Deployment $dep
         $required = RequirementDefinition::active()
             ->forStage($stage)
             ->initial()
-            ->appliesTo($student->id)
+            ->appliesTo($student)
             ->where('is_required', true)
             ->orderBy('name')
             ->get(['id', 'name']);
@@ -156,9 +162,9 @@ private function resolveFlow(bool $accepted, bool $stageClosed, ?Deployment $dep
         $ongoingDefs  = $definitions->filter(fn ($d) => $d->phase === 'ongoing');
         $terminalDefs = $definitions->filter(fn ($d) => $d->phase === 'terminal');
 
-        // Everyone's requirements + the student's own extras.
+        // Everyone's requirements + the student's own extras, for every sex or the student's own.
         $applies = fn (Collection $defs, Student $s) => $defs
-            ->filter(fn ($d) => $d->student_id === null || (int) $d->student_id === $s->id);
+            ->filter(fn ($d) => $d->appliesToStudent($s));
 
         // ── Ongoing: which required slots are already due (date reached) ──
         $periods = StagePeriod::allFor(StagePeriod::currentSchoolYear());
@@ -477,7 +483,7 @@ private function resolveFlow(bool $accepted, bool $stageClosed, ?Deployment $dep
         $definitions = RequirementDefinition::active()
             ->forStage($stage)
             ->initial()
-            ->appliesTo($student->id)
+            ->appliesTo($student)
             ->orderByDesc('is_required')
             ->orderByRaw('student_id is not null')
             ->orderBy('name')
@@ -489,6 +495,10 @@ private function resolveFlow(bool $accepted, bool $stageClosed, ?Deployment $dep
             ->orderBy('id')
             ->get()
             ->keyBy('requirement_definition_id');
+
+        $definitions = $definitions
+            ->sortBy(fn ($d) => $this->reviewRank($submissions->get($d->id)))
+            ->values();
 
         $initialRequiredApproved = $definitions
             ->filter(fn ($d) => $d->is_required)
@@ -524,7 +534,7 @@ private function resolveFlow(bool $accepted, bool $stageClosed, ?Deployment $dep
         $ongoingDefinitions = RequirementDefinition::active()
             ->forStage($stage)
             ->ongoing()
-            ->appliesTo($student->id)
+            ->appliesTo($student)
             ->with('schedules')
             ->orderByDesc('is_required')
             ->orderBy('name')
@@ -568,7 +578,7 @@ private function resolveFlow(bool $accepted, bool $stageClosed, ?Deployment $dep
         $terminalDefinitions = RequirementDefinition::active()
             ->forStage($stage)
             ->terminal()
-            ->appliesTo($student->id)
+            ->appliesTo($student)
             ->orderByDesc('is_required')
             ->orderBy('name')
             ->get();
@@ -578,6 +588,10 @@ private function resolveFlow(bool $accepted, bool $stageClosed, ?Deployment $dep
             ->whereIn('requirement_definition_id', $terminalDefinitions->pluck('id'))
             ->get()
             ->keyBy('requirement_definition_id');
+
+        $terminalDefinitions = $terminalDefinitions
+            ->sortBy(fn ($d) => $this->reviewRank($terminalSubmissions->get($d->id)))
+            ->values();
 
         $needsReviewCount = $submissions->whereIn('status', Requirement::NEEDS_REVIEW)->count()
             + $ongoingSubmissions->whereIn('status', Requirement::NEEDS_REVIEW)->count()
@@ -741,6 +755,12 @@ private function resolveFlow(bool $accepted, bool $stageClosed, ?Deployment $dep
                 fn ($a, $b) => array_search($a, Deployment::DAYS, true) <=> array_search($b, Deployment::DAYS, true)
             );
 
+            $week['whole'] = $this->sortRows($week['whole']);
+
+            foreach ($week['days'] as $key => $day) {
+                $week['days'][$key]['rows'] = $this->sortRows($day['rows']);
+            }
+
             $week['whole_stats'] = $stats($week['whole']);
 
             $total  = $week['whole_stats']['total'];
@@ -763,151 +783,6 @@ private function resolveFlow(bool $accepted, bool $stageClosed, ?Deployment $dep
         }
 
         return $weeks;
-    }
-
-    /*
-    |--------------------------------------------------------------------------
-    | Extra initial requirement (one student, or everyone)
-    |--------------------------------------------------------------------------
-    */
-
-    public function storeExtraRequirement(Request $request, Student $student)
-{
-    $validated = $request->validate([
-        'stage'       => ['required', 'in:Field Study,Internship'],
-        'name'        => ['required', 'string', 'max:255'],
-        'description' => ['nullable', 'string', 'max:2000'],
-        'scope'       => ['required', 'in:student,everyone'],
-    ]);
-
-    $stage = $validated['stage'];
-
-    abort_if(
-        $stage === 'Internship' && $student->internship_status === 'locked',
-        422,
-        'Internship requirements are locked for this student.'
-    );
-
-    $statusColumn = $this->statusColumn($stage);
-    $completedCol = $stage === 'Internship' ? 'internship_completed_at' : 'field_study_completed_at';
-
-    // Same rule as the button: only before acceptance, or once deployed.
-    $deployment = $student->deployments()
-        ->where('program', $stage)
-        ->where('status', '!=', 'cancelled')
-        ->latest('id')
-        ->first();
-
-    $closed = $student->{$completedCol} !== null;
-    $flow   = $this->resolveFlow($student->{$statusColumn} === 'accepted', $closed, $deployment);
-
-    if ($closed) {
-        return back()->with('error', "This student's {$stage} is already completed.");
-    }
-
-    if (in_array($flow, ['selecting_school', 'school_selected'], true)) {
-        return back()->with(
-            'error',
-            'You cannot add a requirement while the student is choosing a school or waiting for deployment.'
-        );
-    }
-
-    $definition = RequirementDefinition::create([
-        'name'        => trim($validated['name']),
-        'description' => $validated['description'] ?? null,
-        'stage'       => $stage,
-        'phase'       => 'initial',
-        'level'       => null,
-        'semester'    => '1st Semester',
-        'is_required' => true,
-        'is_active'   => true,
-        'created_by'  => optional(auth()->user()->coordinator)->id,
-        'student_id'  => $validated['scope'] === 'student' ? $student->id : null,
-    ]);
-
-    // Read the ids first, then update by id. One UPDATE with a subquery on
-    // `students` is what caused error 1093.
-    $ids = Student::query()
-        ->whereNull('archived_at')
-        ->where($statusColumn, 'accepted')
-        ->whereNull($completedCol)
-        ->whereDoesntHave('deployments', fn ($d) => $d
-            ->where('program', $stage)
-            ->where('status', '!=', 'cancelled'))
-        ->when($validated['scope'] === 'student', fn ($q) => $q->whereKey($student->id))
-        ->pluck('id');
-
-    $reopened = $ids->isEmpty()
-        ? 0
-        : Student::whereIn('id', $ids)->update([$statusColumn => 'pending_review']);
-
-    $message = $validated['scope'] === 'student'
-        ? "\"{$definition->name}\" was added for {$student->full_name}."
-        : "\"{$definition->name}\" was added for every student.";
-
-    if ($reopened > 0) {
-        $message .= " {$reopened} accepted student" . ($reopened === 1 ? '' : 's')
-            . ' not yet placed ' . ($reopened === 1 ? 'was' : 'were')
-            . ' sent back to Pending Review. Accept again after the new document is approved.';
-    }
-
-    return redirect()
-        ->route('coordinator.requirements.review.show', ['student' => $student, 'stage' => $stage])
-        ->with('success', $message);
-}
-
-    /*
-    |--------------------------------------------------------------------------
-    | Extra ONGOING requirement for this student only
-    |--------------------------------------------------------------------------
-    */
-
-    public function storeOngoingRequirement(Request $request, Student $student)
-    {
-        $isFs = $request->input('stage') === 'Field Study';
-
-        $validated = $request->validate(array_merge([
-            'stage'       => ['required', 'in:Field Study,Internship'],
-            'level'       => [Rule::requiredIf($isFs), 'nullable', 'integer', 'in:1,2'],
-            'name'        => ['required', 'string', 'max:255'],
-            'description' => ['nullable', 'string', 'max:2000'],
-        ], $this->scheduleRules($request, true)), $this->scheduleMessages());
-
-        $stage = $validated['stage'];
-
-        abort_if(
-            $stage === 'Internship' && $student->internship_status === 'locked',
-            422,
-            'Internship requirements are locked for this student.'
-        );
-
-        $rows  = $this->scheduleRows($validated, true);
-        $level = $stage === 'Field Study' ? (int) $validated['level'] : null;
-
-        $definition = DB::transaction(function () use ($validated, $student, $stage, $level, $rows) {
-            $definition = RequirementDefinition::create([
-                'name'            => trim($validated['name']),
-                'description'     => $validated['description'] ?? null,
-                'stage'           => $stage,
-                'phase'           => 'ongoing',
-                'submission_mode' => $validated['submission_mode'],
-                'level'           => $level,
-                'semester'        => '1st Semester',
-                'is_required'     => true,
-                'is_active'       => true,
-                'created_by'      => optional(auth()->user()->coordinator)->id,
-                'student_id'      => $student->id,
-            ]);
-
-            $this->syncSchedules($definition, $rows);
-
-            return $definition;
-        });
-
-        return redirect()
-            ->route('coordinator.requirements.review.show', ['student' => $student, 'stage' => $stage])
-            ->with('success', "\"{$definition->name}\" was added for {$student->full_name}.")
-            ->with('open_section', StagePeriod::keyFor($stage, $level));
     }
 
     /*

@@ -332,8 +332,6 @@ Route::middleware(['auth', 'role:coordinator'])
                 // Internship
                 Route::patch('/{student}/accept-internship', [RequirementReviewController::class, 'acceptInternship'])->name('accept-internship');
 
-                Route::post('/{student}/requirements', [RequirementReviewController::class, 'storeExtraRequirement'])->name('store-requirement');
-                Route::post('/{student}/ongoing-requirements', [RequirementReviewController::class, 'storeOngoingRequirement'])->name('store-ongoing-requirement');
             });
 
         // ── Reports (Cooperating Teacher and head reports) ──

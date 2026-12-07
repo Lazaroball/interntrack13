@@ -13,6 +13,9 @@ class RequirementDefinition extends Model
     public const SEMESTER_FIELD_STUDY = '1st Semester';
     public const SEMESTER_INTERNSHIP  = '2nd Semester';
 
+    /** NULL gender = everyone. Same values the student import saves on students.gender. */
+    public const GENDERS = ['Male', 'Female'];
+
     protected $fillable = [
         'name',
         'description',
@@ -22,6 +25,7 @@ class RequirementDefinition extends Model
         'semester',     // Always follows the stage (see semesterFor)
         'submission_mode', // per_day (default) | per_week
         'is_required',
+        'gender',       // NULL = everyone, 'Male' or 'Female' = that sex only
         'is_active',
         'created_by',
         'student_id',   // NULL = everyone. Set = extra requirement for that one student.
@@ -124,10 +128,98 @@ class RequirementDefinition extends Model
         return $query->whereNull('student_id');
     }
 
-    /** Requirements that apply to this student: the ones for everyone plus their own extras. */
-    public function scopeAppliesTo($query, int $studentId)
+    /**
+     * Requirements that apply to this student: the ones for everyone plus their own
+     * (older) extras, limited to the requirements for every sex or the student's own.
+     * A student with no sex saved only gets the requirements for everyone.
+     */
+    public function scopeAppliesTo($query, Student|int $student)
     {
-        return $query->where(fn ($q) => $q->whereNull('student_id')->orWhere('student_id', $studentId));
+        $student = $student instanceof Student ? $student : Student::find($student);
+
+        $studentId = $student?->id ?? 0;
+        $gender    = self::normalizeGender($student?->gender);
+
+        return $query
+            ->where(fn ($q) => $q->whereNull('student_id')->orWhere('student_id', $studentId))
+            ->where(fn ($q) => $q->whereNull('gender')
+                ->when($gender !== null, fn ($g) => $g->orWhere('gender', $gender)));
+    }
+
+    /** Same rule as scopeAppliesTo, for a definition that is already loaded. */
+    public function appliesToStudent(Student $student): bool
+    {
+        if ($this->student_id !== null && (int) $this->student_id !== $student->id) {
+            return false;
+        }
+
+        return $this->gender === null
+            || $this->gender === self::normalizeGender($student->gender);
+    }
+
+    /** 'MALE', 'm', 'Male' -> 'Male'. Anything else -> null. */
+    public static function normalizeGender(?string $value): ?string
+    {
+        return match (strtoupper(substr(trim((string) $value), 0, 1))) {
+            'M'     => 'Male',
+            'F'     => 'Female',
+            default => null,
+        };
+    }
+
+    /** "Everyone", "Male only" or "Female only". */
+    public function getGenderLabelAttribute(): string
+    {
+        return $this->gender ? "{$this->gender} only" : 'Everyone';
+    }
+
+    /*
+    |--------------------------------------------------------------------------
+    | Lock (Initial and Terminal)
+    |--------------------------------------------------------------------------
+    | From the start of the admin's current semester the coordinator can add and
+    | edit Initial and Terminal requirements. Once any student uploads a file for
+    | that stage + phase, the phase locks until the admin starts a new semester.
+    | Ongoing requirements never lock.
+    */
+
+    public const LOCKABLE_PHASES = ['initial', 'terminal'];
+
+    /** @var array<string, bool> one query per stage + phase per request */
+    private static array $lockCache = [];
+
+    public static function phaseLocked(string $stage, ?string $phase): bool
+    {
+        $phase = in_array($phase, [null, ''], true) ? 'initial' : $phase;
+
+        if (! in_array($phase, self::LOCKABLE_PHASES, true)) {
+            return false;
+        }
+
+        $startedAt = TermSetting::startedAt();
+
+        if ($startedAt === null) {
+            return false;
+        }
+
+        $key = "{$stage}|{$phase}|{$startedAt->timestamp}";
+
+        return self::$lockCache[$key] ??= Requirement::query()
+            ->whereNotNull('file_path')
+            ->where('submitted_at', '>=', $startedAt)
+            ->whereHas('requirementDefinition', fn ($d) => $d
+                ->where('stage', $stage)
+                ->when(
+                    $phase === 'initial',
+                    fn ($q) => $q->where(fn ($p) => $p->where('phase', 'initial')->orWhereNull('phase')),
+                    fn ($q) => $q->where('phase', $phase)
+                ))
+            ->exists();
+    }
+
+    public function getIsLockedAttribute(): bool
+    {
+        return self::phaseLocked($this->stage, $this->phase);
     }
 
     /** Field Study ongoing level. A missing level is treated as Field Study 1. */

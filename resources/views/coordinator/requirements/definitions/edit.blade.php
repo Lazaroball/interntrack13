@@ -33,7 +33,10 @@
 
     <div class="bg-white rounded-2xl border border-slate-100 shadow-sm shadow-blue-50 p-6">
         <form method="POST" action="{{ route('coordinator.requirements.definitions.update', $definition) }}" class="space-y-4"
-              x-data="{ stage: @js(old('stage', $definition->stage)), phase: @js(old('phase', $definition->phase ?? 'initial')), level: @js((string) old('level', $definition->level ?? 1)) }">
+              x-data="{ stage: @js(old('stage', $definition->stage)), phase: @js(old('phase', $definition->phase ?? 'initial')), level: @js((string) old('level', $definition->level ?? 1)),
+                        locks: @js($phaseLocks),
+                        locked(p) { return !! (this.locks[this.stage] && this.locks[this.stage][p]); } }"
+              x-init="$watch('stage', () => { if (locked(phase)) phase = '' })">
             @csrf
             @method('PUT')
 
@@ -73,10 +76,17 @@
                 <select name="phase" x-model="phase" required
                         class="w-full px-3.5 py-2 rounded-xl border-2 border-slate-200 text-sm focus:ring-2 focus:ring-blue-300 focus:border-blue-400 outline-none @error('phase') border-red-300 @enderror">
                     <option value="">Select Phase</option>
-                    <option value="initial">Initial</option>
+                    <option value="initial" :disabled="locked('initial')"
+                            x-text="locked('initial') ? 'Initial (locked)' : 'Initial'">Initial</option>
                     <option value="ongoing">Ongoing</option>
-                    <option value="terminal">Terminal</option>
+                    <option value="terminal" :disabled="locked('terminal')"
+                            x-text="locked('terminal') ? 'Terminal (locked)' : 'Terminal'">Terminal</option>
                 </select>
+                <p x-show="locked('initial') || locked('terminal')" x-cloak class="text-xs font-semibold text-amber-600 mt-1.5">
+                    <span x-text="stage"></span>
+                    <span x-text="locked('initial') && locked('terminal') ? 'Initial and Terminal are' : (locked('initial') ? 'Initial is' : 'Terminal is')"></span>
+                    locked because students already submitted this semester. You can add them again when the next Field Study or Internship starts.
+                </p>
                 <p class="text-xs text-slate-400 mt-1.5">
                     <span class="font-semibold text-slate-500">Initial</span> — required before acceptance.
                     <span class="font-semibold text-slate-500">Ongoing</span> — submitted on the weeks and days you pick below.
@@ -90,6 +100,21 @@
             @include('coordinator.requirements.definitions.partials.schedule-fields', ['definition' => $definition])
 
             @include('coordinator.requirements.definitions.partials.terminal-fields', ['definition' => $definition])
+
+            <div>
+                <label class="block text-sm font-semibold text-slate-700 mb-1.5">For</label>
+                <select name="gender"
+                        class="w-full px-3.5 py-2 rounded-xl border-2 border-slate-200 text-sm focus:ring-2 focus:ring-blue-300 focus:border-blue-400 outline-none @error('gender') border-red-300 @enderror">
+                    <option value="" @selected((old('gender', $definition->gender)) === null || (old('gender', $definition->gender)) === '')>Everyone</option>
+                    @foreach (\App\Models\RequirementDefinition::GENDERS as $g)
+                        <option value="{{ $g }}" @selected((old('gender', $definition->gender)) === $g)>{{ $g }} only</option>
+                    @endforeach
+                </select>
+                <p class="text-xs text-slate-400 mt-1.5">Male only or Female only follows the Sex of birth in the student list. Students with no sex saved only get the requirements for everyone.</p>
+                @error('gender')
+                    <p class="text-xs text-red-600 font-semibold mt-1.5">{{ $message }}</p>
+                @enderror
+            </div>
 
             <div class="flex items-center gap-6">
                 <label class="flex items-center gap-2 text-sm font-semibold text-slate-700">

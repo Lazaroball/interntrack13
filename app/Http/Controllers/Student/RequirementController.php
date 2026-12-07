@@ -292,7 +292,8 @@ class RequirementController extends Controller
         $stage = $definition->stage;
         $phase = $definition->phase ?? 'initial';
 
-        if ($definition->student_id !== null && (int) $definition->student_id !== $student->id) {
+        // Someone else's extra, or a requirement for the other sex.
+        if (! $definition->appliesToStudent($student)) {
             return 'This requirement is not assigned to you.';
         }
 
@@ -424,7 +425,7 @@ class RequirementController extends Controller
             $initialDefinitions = RequirementDefinition::active()
                 ->forStage($stage)
                 ->initial()
-                ->appliesTo($student->id)
+                ->appliesTo($student)
                 ->orderByDesc('is_required')
                 ->orderBy('name')
                 ->get();
@@ -436,7 +437,7 @@ class RequirementController extends Controller
             $terminalDefinitions = RequirementDefinition::active()
                 ->forStage($stage)
                 ->terminal()
-                ->appliesTo($student->id)
+                ->appliesTo($student)
                 ->orderByDesc('is_required')
                 ->orderBy('name')
                 ->get();
@@ -446,7 +447,7 @@ class RequirementController extends Controller
             $definitions = RequirementDefinition::active()
                 ->forStage($stage)
                 ->initial()
-                ->appliesTo($student->id)
+                ->appliesTo($student)
                 ->orderByDesc('is_required')
                 ->orderBy('name')
                 ->get();
@@ -454,7 +455,7 @@ class RequirementController extends Controller
             $definitions = RequirementDefinition::active()
                 ->forStage($stage)
                 ->ongoing()
-                ->appliesTo($student->id)
+                ->appliesTo($student)
                 ->with('schedules')
                 ->when($stage === 'Field Study', fn ($q) => $q->forLevel($level))
                 ->orderByDesc('is_required')

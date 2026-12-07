@@ -190,7 +190,7 @@ class ProgramHeadStudentController extends Controller
         // ── Requirements ──
         $definitions = RequirementDefinition::active()
             ->forStage($stageName)
-            ->appliesTo($student->id)
+            ->appliesTo($student)
             ->orderByRaw("FIELD(phase, 'initial', 'ongoing')")
             ->orderBy('id')
             ->get();

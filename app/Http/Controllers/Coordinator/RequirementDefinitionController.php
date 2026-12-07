@@ -7,6 +7,7 @@ use App\Http\Controllers\Coordinator\Concerns\BuildsRequirementSchedule;
 use App\Models\RequirementDefinition;
 use App\Models\RequirementSchedule;
 use App\Models\StagePeriod;
+use App\Models\TermSetting;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -59,6 +60,7 @@ class RequirementDefinitionController extends Controller
 
         $groups = collect(self::LAYOUT)->map(fn ($group, $key) => [
             'key'         => $key,
+            'locked'      => $this->sectionLocked($key),
             'label'       => $group['label'],
             'kind'        => $group['kind'] ?? null,
             'period'      => $group['period'] ? $periods->get($group['period']) : null,
@@ -70,7 +72,10 @@ class RequirementDefinitionController extends Controller
 
         return view(
             'coordinator.requirements.definitions.index',
-            compact('groups', 'periods', 'schoolYear', 'schoolYears', 'studentExtraCount', 'warnings')
+            compact('groups', 'periods', 'schoolYear', 'schoolYears', 'studentExtraCount', 'warnings') + [
+                'termStage'     => TermSetting::stage(),
+                'termStartedAt' => TermSetting::startedAt(),
+            ]
         );
     }
 
@@ -82,6 +87,12 @@ class RequirementDefinitionController extends Controller
     public function store(Request $request)
     {
         [$attributes, $scheduleRows] = $this->validated($request);
+
+        if (RequirementDefinition::phaseLocked($attributes['stage'], $attributes['phase'])) {
+            return back()->withInput()->withErrors([
+                'phase' => $this->lockMessage($attributes['stage'], $attributes['phase']),
+            ]);
+        }
 
         DB::transaction(function () use ($attributes, $scheduleRows) {
             $definition = RequirementDefinition::create([
@@ -100,6 +111,10 @@ class RequirementDefinitionController extends Controller
 
     public function edit(RequirementDefinition $definition)
     {
+        if ($blocked = $this->blockIfLocked($definition)) {
+            return $blocked;
+        }
+
         $definition->load('schedules');
 
         $period = $definition->is_ongoing
@@ -118,7 +133,18 @@ class RequirementDefinitionController extends Controller
 
     public function update(Request $request, RequirementDefinition $definition)
     {
+        if ($blocked = $this->blockIfLocked($definition)) {
+            return $blocked;
+        }
+
         [$attributes, $scheduleRows] = $this->validated($request);
+
+        // Moving it into a locked stage + phase is the same as adding one there.
+        if (RequirementDefinition::phaseLocked($attributes['stage'], $attributes['phase'])) {
+            return back()->withInput()->withErrors([
+                'phase' => $this->lockMessage($attributes['stage'], $attributes['phase']),
+            ]);
+        }
 
         // Changing to or from "terminal" would orphan files students already submitted.
         if ($definition->phase !== $attributes['phase']
@@ -150,6 +176,10 @@ class RequirementDefinitionController extends Controller
 
     public function toggleActive(RequirementDefinition $definition)
     {
+        if ($blocked = $this->blockIfLocked($definition)) {
+            return $blocked;
+        }
+
         $definition->update([
             'is_active' => ! $definition->is_active,
         ]);
@@ -193,6 +223,10 @@ class RequirementDefinitionController extends Controller
 
     public function destroy(RequirementDefinition $definition)
     {
+        if ($blocked = $this->blockIfLocked($definition)) {
+            return $blocked;
+        }
+
         $definition->delete(); // schedules are removed by the foreign key cascade
 
         return redirect()
@@ -327,6 +361,44 @@ class RequirementDefinitionController extends Controller
 
     /*
     |--------------------------------------------------------------------------
+    | Lock: Initial and Terminal close once a student uploads in this semester
+    |--------------------------------------------------------------------------
+    */
+
+    /** Section key of the definitions page -> locked? (ongoing sections never lock) */
+    private function sectionLocked(string $key): bool
+    {
+        return match ($key) {
+            'field_study_initial'  => RequirementDefinition::phaseLocked('Field Study', 'initial'),
+            'field_study_terminal' => RequirementDefinition::phaseLocked('Field Study', 'terminal'),
+            'internship_initial'   => RequirementDefinition::phaseLocked('Internship', 'initial'),
+            'internship_terminal'  => RequirementDefinition::phaseLocked('Internship', 'terminal'),
+            default                => false,
+        };
+    }
+
+    private function lockMessage(string $stage, ?string $phase): string
+    {
+        $label = ($phase === 'terminal' ? 'Terminal' : 'Initial');
+
+        return "{$stage} {$label} requirements are locked because a student already uploaded a file this semester. "
+            . 'They open again when the admin starts the next semester.';
+    }
+
+    /** Redirect back to the list when this requirement can no longer be changed. */
+    private function blockIfLocked(RequirementDefinition $definition)
+    {
+        if (! $definition->is_locked) {
+            return null;
+        }
+
+        return redirect()
+            ->route('coordinator.requirements.definitions.index')
+            ->with('error', $this->lockMessage($definition->stage, $definition->phase));
+    }
+
+    /*
+    |--------------------------------------------------------------------------
     | Shared by store() and update()
     |--------------------------------------------------------------------------
     */
@@ -352,6 +424,7 @@ class RequirementDefinitionController extends Controller
             'level'       => [Rule::requiredIf($needsLevel), 'nullable', 'integer', 'in:1,2'],
             'semester'    => ['required', 'string', 'in:1st Semester,2nd Semester,Summer'],
             'is_required' => ['required', 'boolean'],
+            'gender'      => ['nullable', Rule::in(RequirementDefinition::GENDERS)],
             'is_active'   => ['required', 'boolean'],
             'start_date'  => [Rule::requiredIf($isTerminal), 'nullable', 'date'],
             'end_date'    => [  Rule::requiredIf($isTerminal), 'nullable', 'date',Rule::when($isTerminal, 'after_or_equal:start_date'),],
@@ -368,6 +441,9 @@ class RequirementDefinitionController extends Controller
         ] + $this->scheduleMessages());
 
         $scheduleRows = $this->scheduleRows($validated, $isOngoing);
+
+        // Blank = everyone.
+        $validated['gender'] = ($validated['gender'] ?? null) ?: null;
 
         if (! $needsLevel) {
             $validated['level'] = null;
@@ -396,7 +472,16 @@ class RequirementDefinitionController extends Controller
             'weeks' => $p->weekOptions(),
         ])->all();
 
-        return ['periodLimits' => $limits];
+        // Which phases can no longer get new requirements, per stage (greyed out in the Phase dropdown).
+        $phaseLocks = [];
+
+        foreach (['Field Study', 'Internship'] as $stage) {
+            foreach (RequirementDefinition::LOCKABLE_PHASES as $phase) {
+                $phaseLocks[$stage][$phase] = RequirementDefinition::phaseLocked($stage, $phase);
+            }
+        }
+
+        return ['periodLimits' => $limits, 'phaseLocks' => $phaseLocks];
     }
 
     /**

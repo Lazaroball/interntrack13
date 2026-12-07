@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use Carbon\Carbon;
 use Illuminate\Database\Eloquent\Model;
 
 /**
@@ -14,7 +15,11 @@ class TermSetting extends Model
     public const FIRST  = RequirementDefinition::SEMESTER_FIELD_STUDY;   // 1st Semester
     public const SECOND = RequirementDefinition::SEMESTER_INTERNSHIP;    // 2nd Semester
 
-    protected $fillable = ['school_year', 'semester', 'updated_by'];
+    protected $fillable = ['school_year', 'semester', 'started_at', 'updated_by'];
+
+    protected $casts = [
+        'started_at' => 'datetime',
+    ];
 
     public function updater()
     {
@@ -55,15 +60,40 @@ class TermSetting extends Model
         return static::semester() === self::SECOND ? 'Internship' : 'Field Study';
     }
 
+    /**
+     * When the current semester (and so the current stage) started.
+     * Initial and Terminal requirements lock once a student uploads after this time.
+     * Null when the admin has not set a semester yet (then nothing locks).
+     */
+    public static function startedAt(): ?Carbon
+    {
+        $row = static::row();
+
+        return $row?->started_at ?? $row?->updated_at;
+    }
+
     public static function change(string $semester, ?int $userId): self
     {
-        $row = static::row() ?? new static();
+        $row        = static::row() ?? new static();
+        $schoolYear = StagePeriod::currentSchoolYear();
+
+        // A new stage starts only when the semester or school year really changes.
+        // Saving the same semester again does not unlock the requirements.
+        $isNewStage = ! $row->exists
+            || $row->semester !== $semester
+            || $row->school_year !== $schoolYear;
 
         $row->fill([
-            'school_year' => StagePeriod::currentSchoolYear(),
+            'school_year' => $schoolYear,
             'semester'    => $semester,
             'updated_by'  => $userId,
-        ])->save();
+        ]);
+
+        if ($isNewStage) {
+            $row->started_at = now();
+        }
+
+        $row->save();
 
         return $row;
     }

@@ -80,7 +80,7 @@ class StudentReportBuilder
 
     protected function requirements(Student $s, string $stage): array
     {
-        $defs = RequirementDefinition::active()->forStage($stage)->appliesTo($s->id)->orderBy('id')->get();
+        $defs = RequirementDefinition::active()->forStage($stage)->appliesTo($s)->orderBy('id')->get();
 
         // Initial + final (terminal): one file per definition.
         $once = $defs->filter(fn ($d) => $d->phase !== 'ongoing')->values();

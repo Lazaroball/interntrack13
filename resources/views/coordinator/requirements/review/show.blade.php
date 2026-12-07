@@ -55,9 +55,6 @@
     // Open while reviewing, or when a required document is still not approved (e.g. one added after deployment).
     $initialOpen = $flow === 'review' || ! $initialRequiredApproved;
 
-    // Add requirement: only before acceptance, or once the student is deployed.
-    $canAddRequirement = in_array($flow, ['review', 'deployed'], true) && ! $stageDone;
-    $addPaused         = in_array($flow, ['selecting_school', 'school_selected'], true);
 
     $chevron = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" class="w-4 h-4 text-slate-400 transition-transform flex-shrink-0" :class="open ? \'rotate-180\' : \'\'"><polyline points="6 9 12 15 18 9"/></svg>';
 @endphp
@@ -217,7 +214,7 @@
 
     {{-- ══════════════ INITIAL REQUIREMENTS (dropdown) ══════════════ --}}
     <div class="bg-white rounded-2xl border border-slate-100 shadow-sm shadow-blue-50 overflow-hidden"
-         x-data="{ open: {{ $initialOpen ? 'true' : 'false' }}, adding: false, scope: 'student' }">
+         x-data="{ open: {{ $initialOpen ? 'true' : 'false' }} }">
 
         <button type="button" @click="open = !open"
                 class="w-full flex items-center justify-between gap-3 px-6 py-4 bg-slate-50 hover:bg-slate-100 transition-colors text-left">
@@ -245,73 +242,6 @@
                 @endforelse
             </div>
 
-            {{-- Add a requirement: only before acceptance, or after the student is deployed --}}
-            @if ($canAddRequirement)
-                <div class="px-6 py-4 bg-slate-50/60 border-t border-slate-100">
-                    <button type="button" x-show="!adding" @click="adding = true"
-                            class="text-xs font-semibold text-blue-600 hover:underline">
-                        + Add a requirement
-                    </button>
-
-                    <form method="POST" action="{{ route('coordinator.requirements.review.store-requirement', $student) }}"
-                          x-show="adding" x-cloak class="space-y-3">
-                        @csrf
-                        <input type="hidden" name="stage" value="{{ $stage }}">
-
-                        <p class="text-sm font-bold text-slate-800">Add an initial requirement</p>
-
-                        <div>
-                            <label class="block text-xs font-semibold text-slate-500 mb-1">Requirement name</label>
-                            <input type="text" name="name" required maxlength="255"
-                                   class="w-full px-3.5 py-2 rounded-xl border-2 border-slate-200 text-sm focus:ring-2 focus:ring-blue-300 focus:border-blue-400 outline-none">
-                        </div>
-
-                        <div>
-                            <label class="block text-xs font-semibold text-slate-500 mb-1">Instructions (optional)</label>
-                            <textarea name="description" rows="2" maxlength="2000"
-                                      class="w-full px-3.5 py-2 rounded-xl border-2 border-slate-200 text-sm focus:ring-2 focus:ring-blue-300 focus:border-blue-400 outline-none"></textarea>
-                        </div>
-
-                        <div class="flex flex-wrap items-center gap-5">
-                            <label class="flex items-center gap-2 text-sm font-semibold text-slate-700">
-                                <input type="radio" name="scope" value="student" x-model="scope" class="text-blue-600">
-                                This student only
-                            </label>
-                            <label class="flex items-center gap-2 text-sm font-semibold text-slate-700">
-                                <input type="radio" name="scope" value="everyone" x-model="scope" class="text-blue-600">
-                                Everyone
-                            </label>
-
-                            <label class="flex items-center gap-2 text-sm font-semibold text-slate-700 ml-auto">
-                                <input type="hidden" name="is_required" value="0">
-                                <input type="checkbox" name="is_required" value="1" checked class="w-4 h-4 text-blue-600 rounded">
-                                Required
-                            </label>
-                        </div>
-
-                        <p x-show="scope === 'everyone'" x-cloak class="text-xs font-semibold text-amber-600">
-                            Every student will see this requirement. Accepted students who have not been placed yet go back to Pending Review. Students who are already complete will show it as still to do.
-                        </p>
-
-                        <div class="flex items-center gap-2">
-                            <button type="submit"
-                                    class="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold">
-                                Add Requirement
-                            </button>
-                            <button type="button" @click="adding = false"
-                                    class="px-4 py-2 rounded-xl text-slate-500 hover:text-slate-800 text-sm font-semibold">
-                                Cancel
-                            </button>
-                        </div>
-                    </form>
-                </div>
-            @elseif ($addPaused)
-                <div class="px-6 py-3 bg-slate-50/60 border-t border-slate-100">
-                    <p class="text-xs text-slate-400">
-                        Adding requirements is paused while the student is choosing a school or waiting for deployment.
-                    </p>
-                </div>
-            @endif
         </div>
     </div>
 
@@ -468,14 +398,6 @@
                         @endforeach
                     @endif
 
-                    {{-- Add an ongoing requirement for this student only --}}
-                    @unless ($stageDone)
-                        @include('coordinator.requirements.review.partials.add-ongoing-form', [
-                            'student' => $student,
-                            'stage'   => $stage,
-                            'section' => $section,
-                        ])
-                    @endunless
                 </div>
             </div>
         @endforeach

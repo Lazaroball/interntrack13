@@ -835,7 +835,7 @@ public function markFieldStudyCompleted(): void
     {
         $required = RequirementDefinition::active()
             ->forStage($stage)
-            ->appliesTo($this->id)
+            ->appliesTo($this)
             ->where('is_required', true)
             ->when($phase === 'initial', fn ($q) => $q->where(
                 fn ($p) => $p->where('phase', 'initial')->orWhereNull('phase')

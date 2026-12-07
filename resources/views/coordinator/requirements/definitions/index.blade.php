@@ -48,6 +48,10 @@
             <p class="text-[11px] font-bold tracking-[0.2em] uppercase text-blue-500 mb-0.5">Coordinator</p>
             <h1 class="text-2xl font-extrabold text-slate-800 leading-tight">Requirement Definitions</h1>
             <p class="text-sm text-slate-400 mt-0.5">Set the stage dates and manage the checklist shown to students.</p>
+            <p class="text-xs text-slate-400 mt-1">
+                Current semester: <span class="font-semibold text-slate-600">{{ $termStage }}</span>@if ($termStartedAt), started {{ $termStartedAt->format('M d, Y') }}@endif.
+                Initial and Terminal requirements lock once a student uploads a file this semester.
+            </p>
         </div>
 
         <div class="flex items-center gap-3">
@@ -200,6 +204,12 @@
                                     {{ $stateMeta[$state][0] ?? '' }}
                                 </span>
                             @endif
+                            @if ($group['locked'])
+                                <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-slate-800 text-white">
+                                    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" class="w-3 h-3"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+                                    Locked
+                                </span>
+                            @endif
                             @if ($attention > 0)
                                 <span class="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold bg-amber-50 text-amber-700 ring-1 ring-amber-200">
                                     {{ $attention }} to check
@@ -261,6 +271,14 @@
             </div>
 
             <div x-show="open" x-cloak class="border-t border-slate-100">
+                @if ($group['locked'])
+                    <div class="px-6 py-3 bg-slate-50 border-b border-slate-100">
+                        <p class="text-[11px] font-semibold text-slate-600">
+                            Locked: a student already uploaded a file for this section this semester, so requirements here can no longer be added, edited, deleted or turned off.
+                            They open again when the admin starts the next semester.
+                        </p>
+                    </div>
+                @endif
                 @if (count($group['notes']))
                     <div class="px-6 py-3 bg-amber-50/50 border-b border-amber-100 space-y-1">
                         @foreach ($group['notes'] as $note)
@@ -284,7 +302,12 @@
                         <tbody class="divide-y divide-slate-50">
                             @forelse ($group['definitions'] as $definition)
                                 <tr>
-                                    <td class="px-4 py-3 font-semibold text-slate-800">{{ $definition->name }}</td>
+                                    <td class="px-4 py-3 font-semibold text-slate-800">
+                                        {{ $definition->name }}
+                                        @if ($definition->gender)
+                                            <span class="ml-1 inline-flex items-center px-1.5 py-0.5 rounded bg-sky-50 text-sky-700 ring-1 ring-sky-200 text-[10px] font-bold uppercase tracking-wide">{{ $definition->gender_label }}</span>
+                                        @endif
+                                    </td>
                                     <td class="px-4 py-3 text-xs text-slate-600">
                                         {{ $definition->schedule_summary }}@if ($definition->is_terminal)
     @php $ts = $definition->state(); @endphp
@@ -333,6 +356,12 @@
                                         @endif
                                     </td>
                                     <td class="px-4 py-3">
+                                        @if ($group['locked'])
+                                            <span class="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold ring-1
+                                                         {{ $definition->is_active ? 'bg-emerald-50 text-emerald-700 ring-emerald-200' : 'bg-slate-100 text-slate-500 ring-slate-200' }}">
+                                                {{ $definition->is_active ? 'Active' : 'Inactive' }}
+                                            </span>
+                                        @else
                                         <form method="POST" action="{{ route('coordinator.requirements.definitions.toggle-active', $definition) }}">
                                             @csrf
                                             @method('PATCH')
@@ -342,8 +371,12 @@
                                                 {{ $definition->is_active ? 'Active' : 'Inactive' }}
                                             </button>
                                         </form>
+                                        @endif
                                     </td>
                                     <td class="px-4 py-3 text-right whitespace-nowrap">
+                                        @if ($group['locked'])
+                                            <span class="text-[11px] font-semibold text-slate-400">Locked</span>
+                                        @else
                                         <a href="{{ route('coordinator.requirements.definitions.edit', $definition) }}"
                                            class="text-blue-600 hover:text-blue-700 font-semibold text-xs mr-3">Edit</a>
                                         <form method="POST" action="{{ route('coordinator.requirements.definitions.destroy', $definition) }}"
@@ -353,6 +386,7 @@
                                             @method('DELETE')
                                             <button type="submit" class="text-red-500 hover:text-red-600 font-semibold text-xs">Delete</button>
                                         </form>
+                                        @endif
                                     </td>
                                 </tr>
                             @empty

@@ -213,7 +213,7 @@ class StudentManagementController extends Controller
             ? collect()
             : RequirementDefinition::active()
                 ->forStage('Field Study')
-                ->appliesTo($student->id)
+                ->appliesTo($student)
                 ->orderByRaw("FIELD(phase, 'initial', 'ongoing')")
                 ->orderBy('id')
                 ->get();
@@ -221,7 +221,7 @@ class StudentManagementController extends Controller
         $internshipDefinitions = $isInternship
             ? RequirementDefinition::active()
                 ->forStage('Internship')
-                ->appliesTo($student->id)
+                ->appliesTo($student)
                 ->orderByRaw("FIELD(phase, 'initial', 'ongoing')")
                 ->orderBy('id')
                 ->get()

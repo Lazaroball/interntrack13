@@ -60,7 +60,7 @@ class CoordinatorNoticeServiceProvider extends ServiceProvider
         $required = RequirementDefinition::active()
             ->forStage($stage)
             ->when($phase === 'terminal', fn ($q) => $q->terminal(), fn ($q) => $q->initial())
-            ->appliesTo($student->id)
+            ->appliesTo($student)
             ->where('is_required', true)
             ->pluck('id');
 
