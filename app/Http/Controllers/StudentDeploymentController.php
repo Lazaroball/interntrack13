@@ -11,9 +11,6 @@ use Illuminate\Support\Facades\Auth;
 
 class StudentDeploymentController extends Controller
 {
-    // TODO: move to a settings table when you add term management.
-    private const SEMESTER = '1st Semester';
-
     private function resolveProgram(Student $student): string
     {
         return $student->is_internship_unlocked
@@ -143,7 +140,7 @@ class StudentDeploymentController extends Controller
                 'partner_school_id' => $school->id,
                 'program'           => $program,
                 'school_year'       => StagePeriod::currentSchoolYear(),
-                'semester'          => self::SEMESTER,
+                'semester'          => \App\Models\RequirementDefinition::semesterFor($program),   // Field Study = 1st, Internship = 2nd
                 'status'            => 'pending',
             ]);
         }

@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Models\Import;
 use App\Models\Student;
+use App\Models\TermSetting;
 use App\Models\User;
 use App\Support\StudentCredentials;
 use Illuminate\Support\Facades\DB;
@@ -18,7 +19,8 @@ use Throwable;
  *
  * preview() = dry run: same rules, nothing is saved. import() = the real thing.
  *
- * Year 3 = Field Study, Year 4 = Internship.
+ * The stage comes from the admin's current semester (1st Semester = Field Study,
+ * 2nd Semester = Internship). The Year column is ignored: both stages are 4th year.
  * Login: username = Student Id, password = LASTNAME + last 4 digits (letters/digits only, uppercase).
  * No email is sent. The student adds email, mobile and block after the first login.
  */
@@ -28,6 +30,9 @@ class StudentImportService
     public const ARCHIVE_FS_DONE = 'fs_completed';
 
     private ExcelMappingService $mapper;
+
+    /** 'Field Study' or 'Internship', read once per run from the admin's current semester. */
+    private string $stage = 'Field Study';
 
     public function __construct(?ExcelMappingService $mapper = null)
     {
@@ -54,6 +59,8 @@ class StudentImportService
     {
         ['headers' => $headers, 'cols' => $cols, 'rows' => $rows] = $this->mapper->load($filePath);
 
+        $this->stage = TermSetting::stage();
+
         $allowed = $allowedCourses === null
             ? null
             : array_map(fn ($c) => strtoupper(trim((string) $c)), $allowedCourses);
@@ -62,6 +69,7 @@ class StudentImportService
             'total' => 0, 'success' => 0, 'moved' => 0, 'restored' => 0,
             'duplicate' => 0, 'held' => 0, 'archived' => 0, 'failed' => 0,
             'errors' => [], 'rows' => [],
+            'stage' => $this->stage, 'semester' => TermSetting::semester(),
         ];
 
         if ($dry) {
@@ -72,7 +80,7 @@ class StudentImportService
 
         foreach ($rows as $i => $row) {
             $line = $i + 2; // row 1 is the header
-            $d    = $this->mapper->parseRow($row, $cols);
+            $d    = $this->mapper->parseRow($row, $cols, $this->stage);
 
             if ($d === null) {
                 continue;
@@ -139,8 +147,8 @@ class StudentImportService
         $archived = Student::onlyArchived()->with('user')->where('student_number', $d['id'])->first();
 
         if ($archived) {
-            // Finished Field Study (auto-archived) and now Year 4: bring the SAME account back for Internship.
-            if ($archived->archive_reason === self::ARCHIVE_FS_DONE && $d['year'] === 4) {
+            // Finished Field Study (auto-archived) and it is now the Internship semester: bring the SAME account back.
+            if ($archived->archive_reason === self::ARCHIVE_FS_DONE && $this->stage === 'Internship') {
                 [$password, $problem] = $this->internshipPassword($d, $archived->user);
 
                 if ($problem !== null) {
@@ -161,11 +169,11 @@ class StudentImportService
         $existing = Student::with('user')->where('student_number', $d['id'])->first();
 
         if ($existing) {
-            if ($d['year'] !== 4 || $existing->is_internship_track || $existing->internship_completed_at !== null) {
+            if ($this->stage !== 'Internship' || $existing->is_internship_track || $existing->internship_completed_at !== null) {
                 return ['duplicate', null];
             }
 
-            // Still working in Field Study: a Year 4 row does not pull them out of it.
+            // Still working in Field Study: the Internship list does not pull them out of it.
             if ($existing->field_study_completed_at === null) {
                 return ['held', 'Still in Field Study, so not moved to Internship.'];
             }
@@ -230,7 +238,7 @@ class StudentImportService
                 'program'             => $d['course'],
                 'course_code'         => $d['course'],
                 'program_type'        => $d['type'],
-                'year_level'          => $d['year'],
+                'year_level'          => 4,              // Field Study and Internship are both 4th year
                 'block'               => null,           // filled by the student after the first login
                 'field_study_hours'   => 0,
                 'internship_hours'    => 0,

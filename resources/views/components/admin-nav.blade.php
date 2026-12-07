@@ -4,6 +4,7 @@
         ['label' => 'Dashboard',       'route' => 'admin.dashboard',             'active' => 'admin.dashboard'],
         ['label' => 'Student Records', 'route' => 'admin.student-records.index', 'active' => 'admin.student-records.*'],
         ['label' => 'Manage Users',    'route' => 'admin.users.index',           'active' => 'admin.users.*'],
+        ['label' => 'Semester',        'route' => 'admin.term.edit',             'active' => 'admin.term.*'],
     ];
     $user = auth()->user();
 @endphp

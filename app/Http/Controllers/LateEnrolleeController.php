@@ -115,7 +115,6 @@ $recent = Student::where('is_late_enrollee', true)
             'first_name'     => ['required', 'string', 'max:255'],
             'middle_name'    => ['nullable', 'string', 'max:255'],
             'course'         => ['required', 'string', 'max:20'],
-            'year_level'     => ['required'],
             'gender'         => ['required', 'in:Male,Female'],
         ]);
 

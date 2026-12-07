@@ -33,7 +33,8 @@ class ExcelMappingService
         'sex'        => 'Sex Of birth',
     ];
 
-    private const REQUIRED = ['student_id', 'last_name', 'first_name', 'course', 'year'];
+    // Year is optional and ignored: Field Study and Internship are both 4th year.
+    private const REQUIRED = ['student_id', 'last_name', 'first_name', 'course'];
 
     /**
      * @return array{headers:array,cols:array,rows:array}
@@ -62,8 +63,8 @@ class ExcelMappingService
         return $out;
     }
 
-    /** One cleaned row, or null when the row is blank. */
-    public function parseRow(array $row, array $cols): ?array
+    /** One cleaned row, or null when the row is blank. $stage = 'Field Study' or 'Internship'. */
+    public function parseRow(array $row, array $cols, string $stage = 'Field Study'): ?array
     {
         if (collect($row)->filter(fn ($v) => trim((string) $v) !== '')->isEmpty()) {
             return null;
@@ -87,7 +88,7 @@ class ExcelMappingService
                 'F'     => 'Female',
                 default => null,
             },
-            'type'   => $year === 4 ? 'Internship' : 'Field Study',
+            'type'   => $stage,   // from the admin's current semester, never from Year
         ];
     }
 
@@ -98,7 +99,6 @@ class ExcelMappingService
             $d['id'] === ''                         => 'Student Id is empty.',
             $d['last'] === '' || $d['first'] === '' => 'Last name or first name is empty.',
             $d['course'] === ''                     => 'Course is empty.',
-            ! in_array($d['year'], [3, 4], true)    => 'Year must be 3 or 4.',
             $allowedCourses !== null && ! in_array($d['course'], $allowedCourses, true)
                                                     => "Course {$d['course']} is not one of your courses.",
             default                                 => null,

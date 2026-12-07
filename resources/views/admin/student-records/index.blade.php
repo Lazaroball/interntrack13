@@ -10,7 +10,7 @@
 
 <x-admin-layout title="Student Records">
     <x-slot name="header">
-        <p class="text-[11px] font-bold tracking-[0.2em] uppercase text-blue-500 mb-0.5">Super Admin</p>
+        <p class="text-[11px] font-bold tracking-[0.2em] uppercase text-blue-500 mb-0.5">Admin</p>
         <h1 class="text-2xl font-extrabold text-slate-800 leading-tight">Student Records</h1>
         <p class="text-sm text-slate-400 mt-0.5">Archive, restore or permanently delete student records.</p>
     </x-slot>

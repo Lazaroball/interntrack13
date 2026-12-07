@@ -12,7 +12,6 @@ use PhpOffice\PhpSpreadsheet\IOFactory;
 class LateEnrolleeAccountService
 {
     public const PLACEHOLDER_DOMAIN = '@students.interntrack.local';
-    public const ALLOWED_YEARS      = [3, 4];
 
     private const HEADERS = [
         'student_number' => ['studentid', 'studentnumber', 'studentno', 'idnumber'],
@@ -25,7 +24,8 @@ class LateEnrolleeAccountService
         'program_type'   => ['programtype'],
     ];
 
-    private const REQUIRED = ['student_number', 'last_name', 'first_name', 'course', 'year_level', 'gender'];
+    // Year is optional and ignored: Field Study and Internship are both 4th year.
+    private const REQUIRED = ['student_number', 'last_name', 'first_name', 'course', 'gender'];
 
     public static function isPlaceholderEmail(?string $email): bool
     {
@@ -158,9 +158,6 @@ class LateEnrolleeAccountService
         $course        = strtoupper(trim((string) ($in['course'] ?? '')));
         $course        = config('courses.aliases', [])[$course] ?? $course;
 
-        preg_match('/\d/', (string) ($in['year_level'] ?? ''), $m);
-        $year = isset($m[0]) ? (int) $m[0] : 0;
-
         $g = strtolower(trim((string) ($in['gender'] ?? '')));
         $gender = match (true) {
             in_array($g, ['m', 'male'], true)   => 'Male',
@@ -170,7 +167,7 @@ class LateEnrolleeAccountService
 
         $type = ucwords(strtolower(trim((string) ($in['program_type'] ?? ''))));
         if (! in_array($type, ['Field Study', 'Internship'], true)) {
-            $type = $year >= 4 ? 'Internship' : 'Field Study';
+            $type = \App\Models\TermSetting::stage();   // from the admin's current semester, not Year
         }
 
         $title = fn (string $v) => ucwords(strtolower(trim($v)));
@@ -182,7 +179,7 @@ class LateEnrolleeAccountService
             'middle_name'    => ($mi = trim((string) ($in['middle_name'] ?? ''))) !== '' ? $title($mi) : null,
             'course'         => $course,
             'base_code'      => $course !== '' ? strtok($course, '-') : '',
-            'year_level'     => $year,
+            'year_level'     => 4,
             'gender'         => $gender,
             'program_type'   => $type,
         ];
@@ -200,9 +197,6 @@ class LateEnrolleeAccountService
         }
         if ($d['course'] === '' || strlen($d['course']) > 20) {
             return "{$id}: course is missing or invalid.";
-        }
-        if (! in_array($d['year_level'], self::ALLOWED_YEARS, true)) {
-            return "{$id}: year must be " . implode(' or ', self::ALLOWED_YEARS) . '.';
         }
         if ($d['gender'] === null) {
             return "{$id}: sex must be Male or Female.";

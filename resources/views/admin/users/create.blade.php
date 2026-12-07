@@ -1,7 +1,7 @@
 {{-- resources/views/admin/users/create.blade.php --}}
 <x-admin-layout title="Add Account">
     <x-slot name="header">
-        <p class="text-[11px] font-bold tracking-[0.2em] uppercase text-blue-500 mb-0.5">Super Admin</p>
+        <p class="text-[11px] font-bold tracking-[0.2em] uppercase text-blue-500 mb-0.5">Admin</p>
         <h1 class="text-2xl font-extrabold text-slate-800 leading-tight">Add New Account</h1>
     </x-slot>
 

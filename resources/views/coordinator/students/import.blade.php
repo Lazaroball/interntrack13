@@ -151,8 +151,8 @@
             <ul class="space-y-2.5 text-sm text-slate-600">
                 @foreach ([
                     'File must be Excel (.xlsx, .xls) or CSV.',
-                    'Columns: Student Id, Last name, First Name, Mi, Course, Year, Sex Of birth.',
-                    'Year 3 = Field Study. Year 4 = Internship.',
+                    'Columns: Student Id, Last name, First Name, Mi, Course, Sex Of birth. A Year column is optional and ignored.',
+                    'The stage follows the admin\'s current semester: ' . \App\Models\TermSetting::semester() . ' = ' . \App\Models\TermSetting::stage() . '.',
                     'Student Id must be unique. Existing students are skipped.',
                     'Login: Student Id + LASTNAME and last 4 digits (e.g. COSTALES1168).',
                     'Students add their email, mobile number and block after the first login.',

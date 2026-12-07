@@ -76,7 +76,7 @@
                 </div>
             @endforeach
         </div>
-        <p class="text-xs text-slate-400 mt-3">Year 3 becomes Field Study. Year 4 becomes Internship.</p>
+        <p class="text-xs text-slate-400 mt-3">Current semester: <span class="font-semibold text-slate-600">{{ $summary['semester'] }}</span>. This list goes to <span class="font-semibold text-slate-600">{{ $summary['stage'] }}</span>. The Year column is ignored.</p>
     </div>
 
     {{-- Rows --}}

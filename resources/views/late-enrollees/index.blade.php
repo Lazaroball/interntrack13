@@ -93,11 +93,9 @@
                     <option value="">Course</option>
                     @foreach ($courses as $c)<option value="{{ $c }}" @selected(old('course') === $c)>{{ $c }}</option>@endforeach
                 </select>
-                <select name="year_level" required class="{{ $input }}">
-                    <option value="">Year</option>
-                    <option value="3" @selected(old('year_level') == 3)>3rd Year</option>
-                    <option value="4" @selected(old('year_level') == 4)>4th Year</option>
-                </select>
+                <p class="rounded-lg bg-slate-50 px-3 py-2.5 text-xs font-semibold text-slate-500">
+                    Stage: {{ \App\Models\TermSetting::stage() }} ({{ \App\Models\TermSetting::semester() }})
+                </p>
                 <button class="col-span-2 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold">Create Account</button>
             </form>
         </div>

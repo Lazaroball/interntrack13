@@ -2,7 +2,7 @@
     <x-slot name="header">
         <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
             <div>
-                <p class="text-[11px] font-bold tracking-[0.2em] uppercase text-blue-500 mb-0.5">Super Admin</p>
+                <p class="text-[11px] font-bold tracking-[0.2em] uppercase text-blue-500 mb-0.5">Admin</p>
                 <h1 class="text-2xl font-extrabold text-slate-800 leading-tight">User Management</h1>
                 <p class="text-sm text-slate-400 mt-0.5">Coordinator, supervisor, program head and cooperating teacher accounts</p>
             </div>

@@ -117,6 +117,10 @@ Route::middleware(['auth', 'role:admin'])->group(function () {
 
     Route::get('/admin/dashboard', [AdminDashboardController::class, 'index'])
         ->name('admin.dashboard');
+
+    // The one current semester (1st = Field Study, 2nd = Internship)
+    Route::get('/admin/term', [\App\Http\Controllers\Admin\TermController::class, 'edit'])->name('admin.term.edit');
+    Route::put('/admin/term', [\App\Http\Controllers\Admin\TermController::class, 'update'])->name('admin.term.update');
 });
 
 // Student record controller (admin only)

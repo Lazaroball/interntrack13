@@ -1,7 +1,7 @@
 {{-- resources/views/admin/users/edit.blade.php --}}
 <x-admin-layout title="Edit Account">
     <x-slot name="header">
-        <p class="text-[11px] font-bold tracking-[0.2em] uppercase text-blue-500 mb-0.5">Super Admin</p>
+        <p class="text-[11px] font-bold tracking-[0.2em] uppercase text-blue-500 mb-0.5">Admin</p>
         <h1 class="text-2xl font-extrabold text-slate-800 leading-tight">Edit Account</h1>
         <p class="text-sm text-slate-400 mt-0.5">{{ $user->name }}</p>
     </x-slot>

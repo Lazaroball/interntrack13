@@ -150,8 +150,7 @@
                                                 <div class="flex items-center justify-between">
                             <span class="font-semibold text-slate-500">Year Level</span>
                             <span class="text-slate-700">
-                                @php $yr = (int) $student->year_level; @endphp
-                                {{ $yr === 3 ? 'Year 3 · Field Study' : ($yr === 4 ? 'Year 4 · Internship' : ($yr ? 'Year ' . $yr : '—')) }}
+                                {{ $student->year_level ? 'Year ' . $student->year_level : '—' }}
                             </span>
                         </div>
                         <div class="flex items-center justify-between">
