@@ -53,7 +53,6 @@ class StudentProfileSetupController extends Controller
                     }
                 },
             ],
-            'block' => ['required', 'in:' . implode(',', range(1, 10))],
             'terms' => ['accepted'],
         ];
 
@@ -84,7 +83,6 @@ class StudentProfileSetupController extends Controller
 
             $student->forceFill([
                 'email'                => $data['email'],
-                'block'                => $data['block'],
                 'terms_accepted_at'    => now(),
                 'terms_version'        => self::TERMS_VERSION,
                 'profile_completed_at' => now(),

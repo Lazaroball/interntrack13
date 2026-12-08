@@ -83,9 +83,22 @@ class LateEnrolleeAccountService
      * @return array{status: string, message: string, student?: Student, password?: string}
      *         status: created | duplicate | archived | invalid | failed
      */
-    public function process(array $in, ?array $allowedCodes = null): array
+    public function process(array $in, ?array $allowedCodes = null, ?string $block = null, ?string $program = null): array
     {
         $d = $this->normalize($in);
+
+        // Every student gets a block, one the admin created for the program (the course).
+        $block = $block !== null ? strtoupper(trim($block)) : null;
+
+        if ($program !== null && $d['course'] !== strtoupper(trim($program))) {
+            return ['status' => 'invalid', 'message' => "{$d['student_number']}: course {$d['course']} is not {$program}, the program you chose."];
+        }
+
+        if ($block === null || $block === '' || ! \App\Models\ProgramBlock::has($d['course'], $block)) {
+            return ['status' => 'invalid', 'message' => "{$d['student_number']}: choose a block of {$d['course']} (blocks are added by the admin)."];
+        }
+
+        $d['block'] = $block;
 
         if ($error = $this->validateData($d, $allowedCodes)) {
             return ['status' => 'invalid', 'message' => $error];
@@ -132,7 +145,7 @@ class LateEnrolleeAccountService
                     'course_code'         => $d['base_code'],
                     'program_type'        => $d['program_type'],
                     'year_level'          => $d['year_level'],
-                    'block'               => null,
+                    'block'               => $d['block'],
                     'field_study_hours'   => 0,
                     'internship_hours'    => 0,
                     'is_eligible'         => false,

@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Models\ActivityLog;
+use App\Models\ProgramBlock;
 use App\Models\Student;
 use App\Models\TermSetting;
 use App\Models\User;
@@ -29,6 +30,7 @@ class TermImportTest extends TestCase
         parent::setUp();
         $this->withoutVite();
         $this->admin = $this->user('admin');
+        ProgramBlock::create(['program' => 'BPED', 'name' => '1']);
     }
 
     private function user(string $role): User
@@ -68,7 +70,7 @@ class TermImportTest extends TestCase
 
     private function import(array $rows, bool $withYear = true): array
     {
-        return (new StudentImportService())->import($this->file($rows, $withYear), $this->admin->id, 'list.xlsx');
+        return (new StudentImportService())->forBlock('BPED', '1')->import($this->file($rows, $withYear), $this->admin->id, 'list.xlsx');
     }
 
     public function test_first_semester_makes_field_study_students_whatever_the_year(): void
@@ -113,7 +115,7 @@ class TermImportTest extends TestCase
     {
         $this->semester(TermSetting::SECOND);
 
-        $preview = (new StudentImportService())->preview($this->file([$this->row('20231172')]));
+        $preview = (new StudentImportService())->forBlock('BPED', '1')->preview($this->file([$this->row('20231172')]));
 
         $this->assertSame('Internship', $preview['stage']);
         $this->assertSame(TermSetting::SECOND, $preview['semester']);
@@ -164,7 +166,7 @@ class TermImportTest extends TestCase
         $r = app(LateEnrolleeAccountService::class)->process([
             'student_number' => '20231175', 'last_name' => 'Reyes', 'first_name' => 'Ana',
             'course' => 'BPED', 'gender' => 'Female',
-        ], null);
+        ], null, '1');
 
         $this->assertSame('created', $r['status']);
         $s = Student::where('student_number', '20231175')->first();

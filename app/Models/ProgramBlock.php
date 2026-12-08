@@ -73,6 +73,29 @@ class ProgramBlock extends Model
         });
     }
 
+    /**
+     * [program => [block names]] for the programs that have blocks.
+     * $allowed = null means every program; an array limits it to those programs.
+     */
+    public static function choices(?array $allowed = null): array
+    {
+        $out = [];
+
+        foreach (static::query()->orderBy('program')->orderBy('name')->get() as $b) {
+            if ($allowed !== null && ! in_array($b->program, $allowed, true)) {
+                continue;
+            }
+            $out[$b->program][] = $b->name;
+        }
+
+        return $out;
+    }
+
+    public static function has(string $program, string $name): bool
+    {
+        return static::where('program', $program)->where('name', $name)->exists();
+    }
+
     /** The course code for a program + block + stage, or null. */
     public static function courseCodeFor(?string $program, ?string $block, string $stageKey): ?string
     {

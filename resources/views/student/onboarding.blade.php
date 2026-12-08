@@ -59,19 +59,6 @@
                 </div>
             @endif
 
-            @if ($needsBlock)
-                <div class="flex flex-col gap-1.5">
-                    <label for="block" class="{{ $label }}">Block <span class="text-blue-500">*</span></label>
-                    <select id="block" name="block" required class="{{ $input }} border-slate-200 bg-white">
-                        <option value="">Select Block</option>
-                        @foreach (range(1, 10) as $n)
-                            <option value="{{ $n }}" @selected((string) old('block') === (string) $n)>{{ $n }}</option>
-                        @endforeach
-                    </select>
-                    @error('block') <p class="text-xs font-medium text-red-500">{{ $message }}</p> @enderror
-                </div>
-            @endif
-
             @if ($needsPassword)
                 <div class="rounded-xl bg-amber-50 border border-amber-200 px-4 py-3 text-xs text-amber-700">
                     For your security, please replace your default password.

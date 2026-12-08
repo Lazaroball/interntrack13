@@ -121,6 +121,10 @@ Route::middleware(['auth', 'role:admin'])->group(function () {
     // The one current semester (1st = Field Study, 2nd = Internship)
     Route::get('/admin/term', [\App\Http\Controllers\Admin\TermController::class, 'edit'])->name('admin.term.edit');
     Route::put('/admin/term', [\App\Http\Controllers\Admin\TermController::class, 'update'])->name('admin.term.update');
+
+    // Change a student's block (reason required after acceptance)
+    Route::get('/admin/student-blocks', [\App\Http\Controllers\Admin\StudentBlockController::class, 'index'])->name('admin.student-blocks.index');
+    Route::put('/admin/student-blocks/{student}', [\App\Http\Controllers\Admin\StudentBlockController::class, 'update'])->whereNumber('student')->name('admin.student-blocks.update');
 });
 
 // Student record controller (admin only)
@@ -332,6 +336,8 @@ Route::middleware(['auth', 'role:coordinator'])
                 // Internship
                 Route::patch('/{student}/accept-internship', [RequirementReviewController::class, 'acceptInternship'])->name('accept-internship');
 
+                Route::post('/{student}/requirements', [RequirementReviewController::class, 'storeExtraRequirement'])->name('store-requirement');
+                Route::post('/{student}/ongoing-requirements', [RequirementReviewController::class, 'storeOngoingRequirement'])->name('store-ongoing-requirement');
             });
 
         // ── Reports (Cooperating Teacher and head reports) ──
@@ -589,6 +595,10 @@ Route::middleware(['auth', 'role:program_head'])
         Route::get('/students/{student}', [ProgramHeadStudentController::class, 'show'])
             ->whereNumber('student')
             ->name('students.show');
+
+        // ── Move students between blocks (until accepted) ──
+        Route::put('/students/{student}/block', [\App\Http\Controllers\ProgramHead\StudentBlockController::class, 'update'])->whereNumber('student')->name('students.block');
+        Route::post('/students/block-bulk', [\App\Http\Controllers\ProgramHead\StudentBlockController::class, 'bulk'])->name('students.block-bulk');
 
         // ── Student Import (limited to this head's programs) ──
         Route::get('/student-import', [ProgramHeadImportController::class, 'index'])->name('students.import');

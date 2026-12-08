@@ -65,12 +65,13 @@
         {{-- Excel --}}
         <div class="{{ $card }} space-y-4">
             <h2 class="text-sm font-bold text-slate-800">Upload Excel</h2>
-            <p class="text-xs text-slate-400">Columns: Student Id, Last name, First Name, Mi, Course, Year, Sex Of birth. Max 5MB.</p>
+            <p class="text-xs text-slate-400">Choose the program and block first. Columns: Student Id, Last name, First Name, Mi, Course, Sex Of birth (Year is optional). Max 5MB.</p>
             <form action="{{ route("$prefix.late-enrollees.upload") }}" method="POST" enctype="multipart/form-data" class="space-y-4">
                 @csrf
+                @include('partials.block-picker', ['choices' => $choices, 'programField' => 'program'])
                 <input type="file" name="file" accept=".xlsx,.xls,.csv" required class="text-sm text-slate-600">
                 <div class="flex gap-3">
-                    <button class="px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold">Upload &amp; Create</button>
+                    <button @disabled(empty($choices)) class="disabled:bg-slate-300 px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold">Upload &amp; Create</button>
                     <a href="{{ route("$prefix.late-enrollees.template") }}" class="px-5 py-2.5 rounded-xl bg-slate-200 hover:bg-slate-300 text-slate-700 text-sm font-semibold">Template</a>
                 </div>
             </form>
@@ -89,14 +90,13 @@
                     <option value="">Sex</option>
                     @foreach (['Male', 'Female'] as $g)<option value="{{ $g }}" @selected(old('gender') === $g)>{{ $g }}</option>@endforeach
                 </select>
-                <select name="course" required class="{{ $input }}">
-                    <option value="">Course</option>
-                    @foreach ($courses as $c)<option value="{{ $c }}" @selected(old('course') === $c)>{{ $c }}</option>@endforeach
-                </select>
+                <div class="col-span-2">
+                    @include('partials.block-picker', ['choices' => $choices, 'programField' => 'course'])
+                </div>
                 <p class="rounded-lg bg-slate-50 px-3 py-2.5 text-xs font-semibold text-slate-500">
                     Stage: {{ \App\Models\TermSetting::stage() }} ({{ \App\Models\TermSetting::semester() }})
                 </p>
-                <button class="col-span-2 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold">Create Account</button>
+                <button @disabled(empty($choices)) class="col-span-2 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:bg-slate-300 text-white text-sm font-semibold">Create Account</button>
             </form>
         </div>
     </div>

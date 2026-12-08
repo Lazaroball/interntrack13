@@ -93,14 +93,18 @@ class ExcelMappingService
     }
 
     /** Null when the row is fine, otherwise the reason it can't be imported. */
-    public function problem(array $d, ?array $allowedCourses): ?string
+    public function problem(array $d, ?array $allowedCourses, ?string $program = null): ?string
     {
+        $course = config('courses.aliases', [])[$d['course']] ?? $d['course'];
+
         return match (true) {
             $d['id'] === ''                         => 'Student Id is empty.',
             $d['last'] === '' || $d['first'] === '' => 'Last name or first name is empty.',
             $d['course'] === ''                     => 'Course is empty.',
             $allowedCourses !== null && ! in_array($d['course'], $allowedCourses, true)
                                                     => "Course {$d['course']} is not one of your courses.",
+            $program !== null && $course !== $program
+                                                    => "Course {$d['course']} is not {$program}, the program you chose for this upload.",
             default                                 => null,
         };
     }

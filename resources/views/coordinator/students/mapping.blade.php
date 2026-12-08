@@ -76,7 +76,7 @@
                 </div>
             @endforeach
         </div>
-        <p class="text-xs text-slate-400 mt-3">Current semester: <span class="font-semibold text-slate-600">{{ $summary['semester'] }}</span>. This list goes to <span class="font-semibold text-slate-600">{{ $summary['stage'] }}</span>. The Year column is ignored.</p>
+        <p class="text-xs text-slate-400 mt-3">Block: <span class="font-semibold text-slate-600">{{ $summary['program'] }} &middot; Block {{ $summary['block'] }}</span> (every student in this file). Current semester: <span class="font-semibold text-slate-600">{{ $summary['semester'] }}</span>. This list goes to <span class="font-semibold text-slate-600">{{ $summary['stage'] }}</span>. The Year column is ignored.</p>
     </div>
 
     {{-- Rows --}}
@@ -124,6 +124,8 @@
         @csrf
         <input type="hidden" name="file_path" value="{{ $filePath }}">
         <input type="hidden" name="original_file_name" value="{{ $originalFileName }}">
+        <input type="hidden" name="program" value="{{ $program }}">
+        <input type="hidden" name="block" value="{{ $block }}">
 
         <a href="{{ route($ctx['indexRoute']) }}"
            class="px-5 py-2.5 rounded-xl border-2 border-slate-200 hover:bg-slate-100 text-slate-600 text-sm font-semibold transition-colors">

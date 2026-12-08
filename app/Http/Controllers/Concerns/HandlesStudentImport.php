@@ -3,9 +3,11 @@
 namespace App\Http\Controllers\Concerns;
 
 use App\Models\Import;
+use App\Models\ProgramBlock;
 use App\Services\StudentImportService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Validation\Rule;
 use RuntimeException;
 
 /** Shared by the Coordinator and the Program Head: upload -> check (dry run) -> confirm. */
@@ -28,20 +30,29 @@ trait HandlesStudentImport
         $totalSuccessful = $this->importsQuery()->sum('successful_records');
         $totalFailed     = $this->importsQuery()->sum('failed_records');
         $ctx             = $this->importContext();
+        $choices         = ProgramBlock::choices($this->allowedCourses());
 
         return view('coordinator.students.import', compact(
-            'imports', 'totalRecords', 'totalSuccessful', 'totalFailed', 'ctx'
+            'imports', 'totalRecords', 'totalSuccessful', 'totalFailed', 'ctx', 'choices'
         ));
     }
 
     /** Step 1: store the file and show what WOULD happen. Nothing is saved yet. */
     public function upload(Request $request)
     {
-        $request->validate([
-            'file' => ['required', 'file', 'mimes:xlsx,xls,csv', 'max:5120'],
-        ]);
-
         $allowed = $this->allowedCourses();
+        $choices = ProgramBlock::choices($allowed);
+
+        $request->validate([
+            'file'    => ['required', 'file', 'mimes:xlsx,xls,csv', 'max:5120'],
+            'program' => ['required', Rule::in(array_keys($choices))],
+            'block'   => ['required', 'string', Rule::in($choices[$request->input('program')] ?? [])],
+        ], [
+            'program.required' => 'Choose the program before uploading.',
+            'program.in'       => 'Choose one of the programs that has blocks.',
+            'block.required'   => 'Choose the block before uploading.',
+            'block.in'         => 'Choose a block of that program.',
+        ]);
 
         if ($allowed !== null && $allowed === []) {
             return back()->withErrors(['file' => 'No program is assigned to your account yet.']);
@@ -51,7 +62,8 @@ trait HandlesStudentImport
         $path = $file->store('imports', 'local');
 
         try {
-            $summary = (new StudentImportService())->preview(Storage::disk('local')->path($path), $allowed);
+            $summary = (new StudentImportService())->forBlock($request->input('program'), $request->input('block'))
+                ->preview(Storage::disk('local')->path($path), $allowed);
         } catch (RuntimeException $e) {
             Storage::disk('local')->delete($path);
 
@@ -68,6 +80,8 @@ trait HandlesStudentImport
             'summary'          => $summary,
             'filePath'         => $path,
             'originalFileName' => $file->getClientOriginalName(),
+            'program'          => $request->input('program'),
+            'block'            => $request->input('block'),
         ]);
     }
 
@@ -77,10 +91,18 @@ trait HandlesStudentImport
         $data = $request->validate([
             'file_path'          => ['required', 'string', 'regex:#^imports/[A-Za-z0-9._-]+\.(xlsx|xls|csv)$#i'],
             'original_file_name' => ['required', 'string', 'max:255'],
+            'program'            => ['required', 'string'],
+            'block'              => ['required', 'string'],
         ]);
 
         $ctx  = $this->importContext();
         $disk = Storage::disk('local');
+
+        // Check again: the block must still be one of the admin's blocks for this person's programs.
+        if (! in_array($data['block'], ProgramBlock::choices($this->allowedCourses())[$data['program']] ?? [], true)) {
+            return redirect()->route($ctx['indexRoute'])
+                ->withErrors(['block' => 'That block is not available. Choose the program and block again.']);
+        }
 
         if (! $disk->exists($data['file_path'])) {
             return redirect()->route($ctx['indexRoute'])
@@ -88,7 +110,7 @@ trait HandlesStudentImport
         }
 
         try {
-            $result = (new StudentImportService())->import(
+            $result = (new StudentImportService())->forBlock($data['program'], $data['block'])->import(
                 $disk->path($data['file_path']),
                 auth()->id(),
                 $data['original_file_name'],

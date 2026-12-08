@@ -14,6 +14,7 @@
 <body class="min-h-screen bg-slate-50 text-slate-900 antialiased">
 
 @include(($sp ?? 'program-head') . '.partials.navbar')
+@php $canMove = ($sp ?? 'program-head') === 'program-head'; @endphp
 
 <main class="max-w-screen-xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-6">
 
@@ -111,6 +112,7 @@
                     class="px-3.5 py-2 rounded-xl border-2 border-slate-200 bg-white text-sm text-slate-700
                            outline-none transition-all duration-200 focus:ring-2 focus:ring-blue-300 focus:border-blue-400">
                 <option value="">All Blocks</option>
+                <option value="none" {{ request('block') === 'none' ? 'selected' : '' }}>No block yet</option>
                 @foreach ($blocks as $b)
                     <option value="{{ $b }}" {{ request('block') == $b ? 'selected' : '' }}>Block {{ $b }}</option>
                 @endforeach
@@ -136,6 +138,41 @@
         </div>
     </form>
 
+    @if (session('success'))
+        <div class="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm font-semibold text-emerald-700">{{ session('success') }}</div>
+    @endif
+    @if (session('error') || $errors->any())
+        <div class="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm font-semibold text-red-600">{{ session('error') ?? $errors->first() }}</div>
+    @endif
+    @if (session('blockErrors'))
+        <ul class="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-700 list-disc list-inside">
+            @foreach (session('blockErrors') as $e)<li>{{ $e }}</li>@endforeach
+        </ul>
+    @endif
+
+    @if ($canMove)
+        <form id="bulkForm" method="POST" action="{{ route('program-head.students.block-bulk') }}"
+              class="flex flex-wrap items-center gap-3 rounded-2xl border border-slate-100 bg-white px-5 py-3 shadow-sm shadow-blue-50"
+              x-data="{ program: '', choices: @js($blockChoices) }">
+            @csrf
+            <span class="text-xs font-bold uppercase tracking-widest text-slate-400">Move ticked students to</span>
+            @if (empty($blockChoices))
+                <span class="text-xs font-semibold text-amber-600">The admin has not added blocks yet.</span>
+            @else
+                <select x-model="program" class="rounded-lg border border-slate-200 px-3 py-2 text-sm">
+                    <option value="">Program</option>
+                    @foreach (array_keys($blockChoices) as $p)<option value="{{ $p }}">{{ $p }}</option>@endforeach
+                </select>
+                <select name="block" required :disabled="!program" class="rounded-lg border border-slate-200 px-3 py-2 text-sm">
+                    <option value="">Block</option>
+                    <template x-for="b in (choices[program] || [])" :key="b"><option :value="b" x-text="'Block ' + b"></option></template>
+                </select>
+                <button class="rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-700">Move</button>
+                <span class="text-xs text-slate-400">Only students of that program move. Accepted students stay locked.</span>
+            @endif
+        </form>
+    @endif
+
     {{-- ── Student Table ── --}}
     <div class="bg-white rounded-2xl border border-slate-100 shadow-sm shadow-blue-50 overflow-hidden">
 
@@ -152,8 +189,12 @@
                 <table class="w-full text-sm" role="table">
                     <thead>
                         <tr class="bg-slate-50 border-b border-slate-100">
+                            @if ($canMove)
+                                <th class="pl-5 py-3 w-8"><input type="checkbox" aria-label="Tick all" onclick="document.querySelectorAll('.pick').forEach(c => c.checked = this.checked)"></th>
+                            @endif
                             <th class="text-left px-5 py-3 text-[11px] font-bold uppercase tracking-widest text-slate-400">Student</th>
                             <th class="text-left px-4 py-3 text-[11px] font-bold uppercase tracking-widest text-slate-400 whitespace-nowrap">Program</th>
+                            <th class="text-left px-4 py-3 text-[11px] font-bold uppercase tracking-widest text-slate-400 whitespace-nowrap">Course code</th>
                             <th class="text-left px-4 py-3 text-[11px] font-bold uppercase tracking-widest text-slate-400 whitespace-nowrap">Type</th>
                             <th class="text-left px-4 py-3 text-[11px] font-bold uppercase tracking-widest text-slate-400 whitespace-nowrap">Hours</th>
                             <th class="text-left px-4 py-3 text-[11px] font-bold uppercase tracking-widest text-slate-400 whitespace-nowrap">Deployment</th>
@@ -178,6 +219,16 @@
                             @endphp
 
                             <tr class="hover:bg-blue-50/40 transition-colors duration-100">
+
+                                @if ($canMove)
+                                    <td class="pl-5 py-4">
+                                        @if ($student->block_locked)
+                                            <span title="Accepted: block locked" class="text-slate-300">&#128274;</span>
+                                        @else
+                                            <input type="checkbox" class="pick" name="students[]" value="{{ $student->id }}" form="bulkForm">
+                                        @endif
+                                    </td>
+                                @endif
 
                                 {{-- Student --}}
                                 <td class="px-5 py-4">
@@ -206,8 +257,17 @@
                                     {{ $student->program }}
                                     @if ($student->year_level || $student->block)
                                         <span class="text-xs text-slate-400 block font-normal">
-                                            Year {{ $student->year_level ?? '—' }} · Block {{ $student->block ?? '—' }}
+                                            Year {{ $student->year_level ?? '—' }} · {{ $student->block ? 'Block ' . $student->block : 'No block yet' }}
                                         </span>
+                                    @endif
+                                </td>
+
+                                {{-- Course code --}}
+                                <td class="px-4 py-4 whitespace-nowrap">
+                                    @if ($student->block_course_code)
+                                        <span class="text-xs font-mono font-bold text-blue-700 bg-blue-50 px-2 py-1 rounded-md">{{ $student->block_course_code }}</span>
+                                    @else
+                                        <span class="text-xs text-slate-400">{{ $student->block ? 'No code yet' : '—' }}</span>
                                     @endif
                                 </td>
 

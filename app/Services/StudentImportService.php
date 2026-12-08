@@ -22,7 +22,8 @@ use Throwable;
  * The stage comes from the admin's current semester (1st Semester = Field Study,
  * 2nd Semester = Internship). The Year column is ignored: both stages are 4th year.
  * Login: username = Student Id, password = LASTNAME + last 4 digits (letters/digits only, uppercase).
- * No email is sent. The student adds email, mobile and block after the first login.
+ * No email is sent. The student adds email and mobile after the first login. The block is
+ * chosen by the Program Head BEFORE uploading (one of the blocks the admin created).
  */
 class StudentImportService
 {
@@ -34,9 +35,22 @@ class StudentImportService
     /** 'Field Study' or 'Internship', read once per run from the admin's current semester. */
     private string $stage = 'Field Study';
 
+    /** The program and block the person chose before uploading. Every student in the file gets this block. */
+    private ?string $program = null;
+    private ?string $block   = null;
+
     public function __construct(?ExcelMappingService $mapper = null)
     {
         $this->mapper = $mapper ?? new ExcelMappingService();
+    }
+
+    /** Choose the program and block this file is for (checked by the caller against the admin's blocks). */
+    public function forBlock(string $program, string $block): self
+    {
+        $this->program = strtoupper(trim($program));
+        $this->block   = strtoupper(trim($block));
+
+        return $this;
     }
 
     /** @throws RuntimeException */
@@ -70,6 +84,7 @@ class StudentImportService
             'duplicate' => 0, 'held' => 0, 'archived' => 0, 'failed' => 0,
             'errors' => [], 'rows' => [],
             'stage' => $this->stage, 'semester' => TermSetting::semester(),
+            'program' => $this->program, 'block' => $this->block,
         ];
 
         if ($dry) {
@@ -88,7 +103,7 @@ class StudentImportService
 
             $r['total']++;
 
-            if ($problem = $this->mapper->problem($d, $allowed)) {
+            if ($problem = $this->mapper->problem($d, $allowed, $this->program)) {
                 [$outcome, $message] = ['failed', $problem];
             } else {
                 try {
@@ -120,6 +135,7 @@ class StudentImportService
                     'name'    => trim($d['last'] . ', ' . $d['first'] . ($d['mi'] !== '' ? ' ' . $d['mi'] : '')),
                     'course'  => $d['course'],
                     'year'    => $d['year'],
+                    'block'   => $this->block,
                     'outcome' => $outcome,
                     'message' => $message,
                 ];
@@ -239,7 +255,7 @@ class StudentImportService
                 'course_code'         => $d['course'],
                 'program_type'        => $d['type'],
                 'year_level'          => 4,              // Field Study and Internship are both 4th year
-                'block'               => null,           // filled by the student after the first login
+                'block'               => $this->block,   // chosen by the Program Head before uploading
                 'field_study_hours'   => 0,
                 'internship_hours'    => 0,
                 'is_eligible'         => false,
@@ -311,7 +327,7 @@ class StudentImportService
             'internship_status'    => in_array($s->internship_status, [null, '', 'locked'], true)
                 ? 'pending_review'
                 : $s->internship_status,
-            'block'                => null,
+            'block'                => $s->block ?: $this->block,   // keep the current block, else the one chosen
             'profile_completed_at' => null,
             'terms_accepted_at'    => null,
             'terms_version'        => null,

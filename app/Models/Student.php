@@ -323,6 +323,41 @@ public function getCurrentSchoolIdAttribute(): ?int
     // Field Study: FS1 and FS2 run side by side. FS2 never waits for FS1.
     return $q->whereRaw("NOT ({$track})");
 }
+    /*
+    |--------------------------------------------------------------------------
+    | Block and course code (blocks and codes are set by the admin)
+    |--------------------------------------------------------------------------
+    */
+
+    /** The stage this student is in now: field_study_1, field_study_2 or internship. */
+    public function currentStageKey(): string
+    {
+        if ($this->is_internship_track) {
+            return StagePeriod::INTERNSHIP;
+        }
+
+        return $this->field_study_1_completed_at !== null ? StagePeriod::FIELD_STUDY_2 : StagePeriod::FIELD_STUDY_1;
+    }
+
+    /** The course code (for example C211) of this student's program + block + current stage, or null. */
+    public function getBlockCourseCodeAttribute(): ?string
+    {
+        return ProgramBlock::courseCodeFor($this->program, $this->block, $this->currentStageKey());
+    }
+
+    /** Accepted in the current stage: from now on only the admin can change the block. */
+    public function getBlockLockedAttribute(): bool
+    {
+        return $this->is_internship_track
+            ? $this->internship_status === 'accepted'
+            : $this->field_study_status === 'accepted';
+    }
+
+    public function blockChanges()
+    {
+        return $this->hasMany(StudentBlockChange::class)->latest('id');
+    }
+
     /**
      * Has this student ever worked in Field Study?
      * A student re-enrolled for Internship (program_type = Internship) keeps
@@ -835,7 +870,7 @@ public function markFieldStudyCompleted(): void
     {
         $required = RequirementDefinition::active()
             ->forStage($stage)
-            ->appliesTo($this)
+            ->appliesTo($this->id)
             ->where('is_required', true)
             ->when($phase === 'initial', fn ($q) => $q->where(
                 fn ($p) => $p->where('phase', 'initial')->orWhereNull('phase')

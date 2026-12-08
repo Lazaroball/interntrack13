@@ -37,23 +37,12 @@
                 @enderror
             </div>
 
-            {{-- Block --}}
+            {{-- Block (set by the Program Head, read only) --}}
             <div class="flex flex-col gap-1.5">
-                <label for="block" class="{{ $label }}">
-                    Block <span class="text-blue-500 font-bold" aria-hidden="true">*</span>
-                </label>
-                <select id="block" name="block" required
-                        class="{{ $input }} @error('block') border-red-400 bg-red-50 @else border-slate-200 bg-white @enderror">
-                    <option value="">Select Block</option>
-                    @foreach (range(1, 10) as $number)
-                        <option value="{{ $number }}" {{ (string) old('block', $student->block) === (string) $number ? 'selected' : '' }}>
-                            {{ $number }}
-                        </option>
-                    @endforeach
-                </select>
-                @error('block')
-                    <p role="alert" class="text-xs font-medium text-red-500">{{ $message }}</p>
-                @enderror
+                <span class="{{ $label }}">Block</span>
+                <p class="px-3.5 py-2.5 rounded-xl border-2 border-slate-100 bg-slate-50 text-sm font-semibold text-slate-600">
+                    {{ $student->block ? 'Block ' . $student->block : 'Not assigned yet. Your Program Head will assign it.' }}
+                </p>
             </div>
 
             {{-- New password (first login only) --}}

@@ -28,7 +28,6 @@ class StudentOnboardingController extends Controller
             'student'       => $student,
             'needsPassword' => (bool) $user->must_change_password,
             'needsGender'   => blank($student->gender),
-            'needsBlock'    => blank($student->block),
             'emailValue'    => LateEnrolleeAccountService::isPlaceholderEmail($user->email) ? '' : $user->email,
         ]);
     }
@@ -41,7 +40,6 @@ class StudentOnboardingController extends Controller
 
         $needsPassword = (bool) $user->must_change_password;
         $needsGender   = blank($student->gender);
-        $needsBlock    = blank($student->block);
 
         $rules = [
             'photo'         => ['required', 'image', 'mimes:jpg,jpeg,png', 'max:2048'],
@@ -51,9 +49,6 @@ class StudentOnboardingController extends Controller
 
         if ($needsGender) {
             $rules['gender'] = ['required', 'in:Male,Female'];
-        }
-        if ($needsBlock) {
-            $rules['block'] = ['required', 'in:' . implode(',', range(1, 10))];
         }
         if ($needsPassword) {
             $rules['password'] = ['required', 'confirmed', Password::defaults(),
@@ -67,7 +62,7 @@ class StudentOnboardingController extends Controller
         $data = $request->validate($rules);
         $path = $request->file('photo')->store('profile-photos', 'public');
 
-        DB::transaction(function () use ($user, $student, $data, $path, $needsPassword, $needsGender, $needsBlock) {
+        DB::transaction(function () use ($user, $student, $data, $path, $needsPassword, $needsGender) {
             if ($user->profile_photo) {
                 Storage::disk('public')->delete($user->profile_photo);
             }
@@ -89,7 +84,6 @@ class StudentOnboardingController extends Controller
                 'profile_completed_at' => now(),
             ];
             if ($needsGender) $studentUpdate['gender'] = $data['gender'];
-            if ($needsBlock)  $studentUpdate['block']  = $data['block'];
             $student->update($studentUpdate);
         });
 

@@ -4,6 +4,7 @@ namespace App\Http\Controllers\ProgramHead;
 
 use App\Http\Controllers\Controller;
 use App\Models\Activity;
+use App\Models\ProgramBlock;
 use App\Models\ProgramHead;
 use App\Models\Requirement;
 use App\Models\RequirementDefinition;
@@ -77,7 +78,10 @@ class ProgramHeadStudentController extends Controller
             $query->where('students.program_type', $request->program_type);
         }
 
-        if ($request->filled('block')) {
+        // "none" = students that still have no block.
+        if ($request->query('block') === 'none') {
+            $query->where(fn ($q) => $q->whereNull('students.block')->orWhere('students.block', ''));
+        } elseif ($request->filled('block')) {
             $query->where('students.block', $request->block);
         }
 
@@ -113,12 +117,9 @@ class ProgramHeadStudentController extends Controller
 
         $programs = $programList;
 
-        $blocks = $head->studentsQuery()
-            ->whereNotNull('students.block')
-            ->where('students.block', '!=', '')
-            ->distinct()
-            ->orderBy('students.block')
-            ->pluck('students.block');
+        // The blocks the admin created for these programs.
+        $blockChoices = ProgramBlock::choices($programList);
+        $blocks       = collect($blockChoices)->flatten()->unique()->sort()->values();
 
         $programTypes = ['Field Study', 'Internship'];
 
@@ -142,6 +143,7 @@ class ProgramHeadStudentController extends Controller
             'programs',
             'programTypes',
             'blocks',
+            'blockChoices',
             'counts',
             'fieldStudyTarget',
             'internshipTarget'
@@ -163,6 +165,7 @@ class ProgramHeadStudentController extends Controller
 
         $student->load([
             'user',
+            'blockChanges.user',
             'deployments.partnerSchool',
             'deployments.supervisor',
             'internshipDeployment.partnerSchool',
@@ -173,6 +176,7 @@ class ProgramHeadStudentController extends Controller
 
         $isInternship = $student->is_internship_track;
         $stageName    = $isInternship ? 'Internship' : 'Field Study';
+        $studentBlocks = ProgramBlock::choices([(string) $student->program])[(string) $student->program] ?? [];
         $passingGrade = (float) config('grading.passing_grade', 75);
 
         $fieldStudyTarget = (int) config('ojt.required_hours.field_study');
@@ -190,7 +194,7 @@ class ProgramHeadStudentController extends Controller
         // ── Requirements ──
         $definitions = RequirementDefinition::active()
             ->forStage($stageName)
-            ->appliesTo($student)
+            ->appliesTo($student->id)
             ->orderByRaw("FIELD(phase, 'initial', 'ongoing')")
             ->orderBy('id')
             ->get();
@@ -394,6 +398,7 @@ class ProgramHeadStudentController extends Controller
         return view('program-head.students.show', compact(
             'head',
             'student',
+            'studentBlocks',
             'isInternship',
             'stageName',
             'passingGrade',

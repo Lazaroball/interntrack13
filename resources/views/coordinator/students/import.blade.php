@@ -99,6 +99,9 @@
                   x-data="{ dragging: false, fileName: null }" class="space-y-5">
                 @csrf
 
+                {{-- Program and block come first: every student in the file gets this block --}}
+                @include('partials.block-picker', ['choices' => $choices, 'programField' => 'program'])
+
                 <label for="file"
                        @dragover.prevent="dragging = true"
                        @dragleave.prevent="dragging = false"
@@ -131,8 +134,8 @@
                 @enderror
 
                 <div class="flex flex-col sm:flex-row items-center gap-3">
-                    <button type="submit"
-                            class="w-full sm:w-auto px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold
+                    <button type="submit" @disabled(empty($choices))
+                            class="w-full sm:w-auto px-5 py-2.5 rounded-xl bg-blue-600 disabled:bg-slate-300 disabled:cursor-not-allowed hover:bg-blue-700 text-white text-sm font-semibold
                                    transition-colors duration-150 focus:outline-none focus:ring-2 focus:ring-blue-400 focus:ring-offset-1">
                         Upload &amp; Check
                     </button>
@@ -153,9 +156,10 @@
                     'File must be Excel (.xlsx, .xls) or CSV.',
                     'Columns: Student Id, Last name, First Name, Mi, Course, Sex Of birth. A Year column is optional and ignored.',
                     'The stage follows the admin\'s current semester: ' . \App\Models\TermSetting::semester() . ' = ' . \App\Models\TermSetting::stage() . '.',
+                    'Choose the program and block first. Every student in the file is put in that block, and the Course column must match the program.',
                     'Student Id must be unique. Existing students are skipped.',
                     'Login: Student Id + LASTNAME and last 4 digits (e.g. COSTALES1168).',
-                    'Students add their email, mobile number and block after the first login.',
+                    'Students add their email and mobile number after the first login. Their block is already set.',
                     'No email is sent. Share the login details with the students.',
                 ] as $tip)
                     <li class="flex items-start gap-2">

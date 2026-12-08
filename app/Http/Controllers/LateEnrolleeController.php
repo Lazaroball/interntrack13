@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\Import;
+use App\Models\ProgramBlock;
 use App\Models\Student;
 use App\Services\LateEnrolleeAccountService;
 use Illuminate\Http\Request;
@@ -42,7 +43,9 @@ $recent = Student::where('is_late_enrollee', true)
 
         $imports = Import::where('imported_by', auth()->id())->latest()->limit(8)->get();
 
-        return view('late-enrollees.index', compact('prefix', 'codes', 'courses', 'recent', 'imports'));
+        $choices = ProgramBlock::choices($codes);
+
+        return view('late-enrollees.index', compact('prefix', 'codes', 'courses', 'recent', 'imports', 'choices'));
     }
 
     public function template()
@@ -63,7 +66,17 @@ $recent = Student::where('is_late_enrollee', true)
             return back()->withErrors(['file' => 'No program (course code) is assigned to your account.']);
         }
 
-        $request->validate(['file' => ['required', 'file', 'mimes:xlsx,xls,csv', 'max:5120']]);
+        $choices = ProgramBlock::choices($codes);
+
+        $request->validate([
+            'file'    => ['required', 'file', 'mimes:xlsx,xls,csv', 'max:5120'],
+            'program' => ['required', \Illuminate\Validation\Rule::in(array_keys($choices))],
+            'block'   => ['required', 'string', \Illuminate\Validation\Rule::in($choices[$request->input('program')] ?? [])],
+        ], [
+            'program.required' => 'Choose the program before uploading.',
+            'block.required'   => 'Choose the block before uploading.',
+            'block.in'         => 'Choose a block of that program.',
+        ]);
 
         $file   = $request->file('file');
         $result = $this->accounts->readRows($file->getRealPath());
@@ -78,7 +91,7 @@ $recent = Student::where('is_late_enrollee', true)
 
         foreach ($result['rows'] as $row) {
             $sum['total']++;
-            $r = $this->accounts->process($row, $codes);
+            $r = $this->accounts->process($row, $codes, $request->input('block'), $request->input('program'));
             $sum[$r['status']]++;
 
             if ($r['status'] !== 'created') {
@@ -115,10 +128,11 @@ $recent = Student::where('is_late_enrollee', true)
             'first_name'     => ['required', 'string', 'max:255'],
             'middle_name'    => ['nullable', 'string', 'max:255'],
             'course'         => ['required', 'string', 'max:20'],
+            'block'          => ['required', 'string', 'max:20'],
             'gender'         => ['required', 'in:Male,Female'],
         ]);
 
-        $r = $this->accounts->process($data, $codes);
+        $r = $this->accounts->process($data, $codes, $data['block']);
 
         if ($r['status'] !== 'created') {
             return back()->withInput()->withErrors(['student_number' => $r['message']]);
