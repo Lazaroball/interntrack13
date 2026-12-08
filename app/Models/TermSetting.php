@@ -46,6 +46,11 @@ class TermSetting extends Model
 
     public static function semester(): string
     {
+        // The admin's stage dates decide first. Without dates, the old saved semester or the calendar is used.
+        if ($window = TermWindow::current()) {
+            return $window->stage === 'Internship' ? self::SECOND : self::FIRST;
+        }
+
         return static::row()?->semester ?: static::calendarDefault();
     }
 
@@ -67,6 +72,12 @@ class TermSetting extends Model
      */
     public static function startedAt(): ?Carbon
     {
+        if ($window = TermWindow::current()) {
+            $start = $window->start_date->copy()->startOfDay();
+
+            return $start->lte(now()) ? $start : null;   // a stage that has not started locks nothing
+        }
+
         $row = static::row();
 
         return $row?->started_at ?? $row?->updated_at;

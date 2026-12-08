@@ -185,22 +185,9 @@ class TermImportTest extends TestCase
         $this->assertSame('Internship', TermSetting::stage());
     }
 
-    public function test_only_the_admin_sets_the_semester_and_every_change_is_logged(): void
+    public function test_only_the_admin_opens_the_stage_dates_page(): void
     {
-        $this->actingAs($this->user('coordinator'))->put(route('admin.term.update'), ['semester' => TermSetting::SECOND])
-            ->assertStatus(403);
-        $this->assertFalse(TermSetting::isSet());
-
-        $this->actingAs($this->admin)->get(route('admin.term.edit'))->assertOk()->assertSee('Current Semester');
-
-        $this->actingAs($this->admin)->put(route('admin.term.update'), ['semester' => 'Summer'])
-            ->assertSessionHasErrors('semester');
-
-        $this->actingAs($this->admin)->put(route('admin.term.update'), ['semester' => TermSetting::SECOND])
-            ->assertRedirect(route('admin.term.edit'));
-
-        $this->assertSame('Internship', TermSetting::stage());
-        $this->assertSame($this->admin->id, TermSetting::row()->updated_by);
-        $this->assertSame(1, ActivityLog::where('module', 'Current Semester')->count());
+        $this->actingAs($this->user('coordinator'))->get(route('admin.term.edit'))->assertStatus(403);
+        $this->actingAs($this->admin)->get(route('admin.term.edit'))->assertOk()->assertSee('Stage Dates');
     }
 }

@@ -286,6 +286,21 @@ class RequirementDefinitionController extends Controller
             }
         }
 
+        // Dates must stay inside the admin's Field Study / Internship dates (unchanged old dates are only flagged).
+        foreach (StagePeriod::KEYS as $key) {
+            $row = $data['periods'][$key] ?? null;
+
+            if ($row === null || isset($errors["periods.{$key}.start_date"]) || isset($errors["periods.{$key}.end_date"])) {
+                continue;
+            }
+
+            $existing = StagePeriod::resolve($data['school_year'], $key);
+
+            if ($message = \App\Models\TermWindow::limitError($data['school_year'], $key, $row['start_date'] ?? null, $row['end_date'] ?? null, $existing)) {
+                $errors["periods.{$key}.start_date"] = $message;
+            }
+        }
+
         if ($errors) {
             return back()->withInput()->withErrors($errors);
         }
@@ -332,6 +347,10 @@ class RequirementDefinitionController extends Controller
 
         if (! $period->isConfigured()) {
             return back()->with('error', "Set a start date for {$period->label()} first.");
+        }
+
+        if ($message = \App\Models\TermWindow::reopenError($data['school_year'], $data['stage_key'], $data['reopened_until'])) {
+            return back()->with('error', $message);
         }
 
         $period->reopened_until = $data['reopened_until'];

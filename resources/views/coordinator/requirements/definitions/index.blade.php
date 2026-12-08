@@ -66,6 +66,10 @@
         </div>
     </div>
 
+    @foreach (\App\Models\TermWindow::flagsFor($schoolYear, $periods) as $flag)
+        <div class="px-4 py-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-700 text-sm font-semibold">{{ $flag }}</div>
+    @endforeach
+
     @if (session('success'))
         <div class="flex items-center gap-2.5 px-4 py-3 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-700 text-sm font-semibold">
             {{ session('success') }}
@@ -120,6 +124,7 @@
             <input type="hidden" name="school_year" value="{{ $schoolYear }}">
 
             @foreach ($periods as $key => $period)
+                @php $adminWindow = \App\Models\TermWindow::forStageKey($schoolYear, $key); @endphp
                 @php
                     [$stateLabel, $stateClass] = $stateMeta[$period->state()] ?? $stateMeta['not_set'];
                     $endHint   = $period->endDate()?->format('M d, Y');
@@ -135,7 +140,7 @@
 
                     <div class="md:col-span-4">
                         <label class="block text-xs font-semibold text-slate-500 mb-1">Start date</label>
-                        <input type="date" name="periods[{{ $key }}][start_date]"
+                        <input type="date" name="periods[{{ $key }}][start_date]" min="{{ $adminWindow?->start_date?->format('Y-m-d') }}" max="{{ $adminWindow?->end_date?->format('Y-m-d') }}"
                                value="{{ old("periods.{$key}.start_date", $period->start_date?->format('Y-m-d')) }}"
                                class="w-full px-3.5 py-2 rounded-xl border-2 border-slate-200 text-sm focus:ring-2 focus:ring-blue-300 focus:border-blue-400 outline-none">
                         @if ($period->isDefaultDate())
@@ -145,7 +150,7 @@
 
                     <div class="md:col-span-5">
                         <label class="block text-xs font-semibold text-slate-500 mb-1">End date</label>
-                        <input type="date" name="periods[{{ $key }}][end_date]"
+                        <input type="date" name="periods[{{ $key }}][end_date]" min="{{ $adminWindow?->start_date?->format('Y-m-d') }}" max="{{ $adminWindow?->end_date?->format('Y-m-d') }}"
                                value="{{ old("periods.{$key}.end_date", $period->end_date?->format('Y-m-d')) }}"
                                class="w-full px-3.5 py-2 rounded-xl border-2 border-slate-200 text-sm focus:ring-2 focus:ring-blue-300 focus:border-blue-400 outline-none">
                         <p class="text-[11px] text-slate-400 mt-1">

@@ -12,7 +12,8 @@ use Throwable;
 class ArchiveCompletedStudents extends Command
 {
     protected $signature = 'students:archive-completed
-                            {--days=7 : Days to wait after the student completes the current track}';
+                            {--days=7 : Days to wait after the student completes the current track}
+                            {--stage= : Only this stage (Field Study or Internship)}';
 
     protected $description = 'Archive students 7 days after they pass Field Study or Internship. Nothing is deleted.';
 
@@ -43,6 +44,10 @@ class ArchiveCompletedStudents extends Command
                 'reason' => 'passed',
             ],
         ];
+
+        if ($only = $this->option('stage')) {
+            $tracks = array_values(array_filter($tracks, fn ($t) => $t['stage'] === $only));
+        }
 
         $total  = 0;
         $failed = 0;
