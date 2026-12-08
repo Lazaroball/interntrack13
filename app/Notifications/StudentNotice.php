@@ -3,6 +3,7 @@
 namespace App\Notifications;
 
 use App\Models\Student;
+use App\Services\SmsGate;
 use Illuminate\Notifications\Notification;
 use Illuminate\Support\Facades\DB;
 use NotificationChannels\WebPush\WebPushChannel;
@@ -21,7 +22,7 @@ class StudentNotice extends Notification
      * can never break the action that called it. If the action runs inside
      * a transaction, the notice is sent only after it commits.
      */
-    public static function send(?Student $student, string $title, string $message, ?string $url = null): void
+    public static function send(?Student $student, string $title, string $message, ?string $url = null, ?string $sms = null): void
     {
         $user = $student?->user;
 
@@ -31,12 +32,15 @@ class StudentNotice extends Notification
 
         $url ??= route('student.notifications');
 
-        DB::afterCommit(function () use ($user, $title, $message, $url) {
+        DB::afterCommit(function () use ($user, $student, $title, $message, $url, $sms) {
             try {
                 $user->notify(new static($title, $message, $url));
             } catch (\Throwable $e) {
                 report($e);
             }
+
+            // $sms is the event key. SmsGate queues a text only when that event is allowed (it never throws).
+            SmsGate::queue($student, $sms, $title, $message);
         });
     }
 

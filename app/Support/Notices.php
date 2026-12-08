@@ -34,17 +34,18 @@ class Notices
         return [strtr($text[0], $replace), strtr($text[1], $replace)];
     }
 
-    public static function student(?Student $student, string $key, array $vars = [], ?string $url = null): void
+    /** $sms = false keeps this student's notice in the app only (no text), even for an event that sends texts. */
+    public static function student(?Student $student, string $key, array $vars = [], ?string $url = null, bool $sms = true): void
     {
         if ($student && $text = self::text($key, $vars)) {
-            StudentNotice::send($student, $text[0], $text[1], $url);
+            StudentNotice::send($student, $text[0], $text[1], $url, $sms ? $key : null);
         }
     }
 
-    public static function students(iterable $students, string $key, array $vars = [], ?string $url = null): void
+    public static function students(iterable $students, string $key, array $vars = [], ?string $url = null, bool $sms = true): void
     {
         foreach ($students as $student) {
-            self::student($student, $key, $vars, $url);
+            self::student($student, $key, $vars, $url, $sms);
         }
     }
 

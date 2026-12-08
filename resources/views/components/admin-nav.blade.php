@@ -6,6 +6,7 @@
         ['label' => 'Manage Users',    'route' => 'admin.users.index',           'active' => 'admin.users.*'],
         ['label' => 'Student Blocks',  'route' => 'admin.student-blocks.index',  'active' => 'admin.student-blocks.*'],
         ['label' => 'Stage Dates',      'route' => 'admin.term.edit',             'active' => 'admin.term.*'],
+        ['label' => 'SMS',              'route' => 'admin.sms.edit',              'active' => 'admin.sms.*'],
     ];
     $user = auth()->user();
 @endphp

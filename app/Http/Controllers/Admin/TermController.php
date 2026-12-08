@@ -110,6 +110,12 @@ class TermController extends Controller
                     $window->closed_at = null;
                 }
 
+                // A new end date means the "ends in 7 days" and "last day" reminders are due again.
+                if ($window->exists && $window->isDirty('end_date')) {
+                    $window->notified_ending_at = null;
+                    $window->notified_grace_at  = null;
+                }
+
                 // Dates that are already over when first saved: do not archive anyone by surprise tonight.
                 if (! $window->exists && Carbon::parse($end)->addDays(TermWindow::GRACE_DAYS)->lt(Carbon::today())) {
                     $window->closed_at = now();

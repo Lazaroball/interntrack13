@@ -12,6 +12,7 @@ use Illuminate\Console\Command;
 /**
  * Runs daily. Sends each reminder ONCE:
  *  - "starts soon" (7 days before the start date) to the students of that stage,
+ *  - "last day of the closing week" to the students who have not finished,
  *  - "ends in 7 days" to the students, Program Heads, Supervising Teachers, Supervisors and Cooperating Teachers,
  * and reminds Program Heads about students that still have no block.
  */
@@ -49,6 +50,19 @@ class SendStageReminders extends Command
                 $window->forceFill(['notified_ending_at' => now()])->save();
                 $this->line("{$stage}: ending-soon notices sent.");
             }
+
+            // Last day of the closing week (the stage closes after today): unfinished students only.
+            if ($window->notified_grace_at === null && $today->isSameDay($window->graceEnd())) {
+                Notices::students(
+                    $this->onStage($stage)->whereNull($this->finishedColumn($stage))->get(),
+                    'student.stage_grace',
+                    ['stage' => $stage],
+                    route('student.notifications')
+                );
+
+                $window->forceFill(['notified_grace_at' => now()])->save();
+                $this->line("{$stage}: last-day notices sent.");
+            }
         }
 
         $this->remindNoBlock();
@@ -73,7 +87,10 @@ class SendStageReminders extends Command
         $vars  = ['stage' => $stage, 'days' => max(0, (int) Carbon::today()->diffInDays($w->end_date)), 'end' => $w->end_date->format('M d, Y')];
         $col   = $this->finishedColumn($stage);
 
-        Notices::students($this->onStage($stage)->whereNull($col)->get(), 'student.stage_ending', $vars, route('student.notifications'));
+        // Everyone who has not finished gets the notice; only students who still lack requirements also get a text.
+        foreach ($this->onStage($stage)->whereNull($col)->get() as $student) {
+            Notices::student($student, 'student.stage_ending', $vars, route('student.notifications'), ! $student->hasAllRequiredApproved($stage));
+        }
 
         foreach (ProgramHead::with('user', 'programs')->get() as $head) {
             $open = $this->onStage($stage)->whereNull($col)->whereIn('program', $head->programList())->count();

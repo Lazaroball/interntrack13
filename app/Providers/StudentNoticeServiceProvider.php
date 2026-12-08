@@ -4,6 +4,8 @@ namespace App\Providers;
 
 use App\Models\DailyLog;
 use App\Models\Deployment;
+use App\Models\ObservationSchedule;
+use Carbon\Carbon;
 use App\Models\Evaluation;
 use App\Models\Requirement;
 use App\Models\Student;
@@ -31,7 +33,7 @@ class StudentNoticeServiceProvider extends ServiceProvider
             $replace['{' . $name . '}'] = (string) $value;
         }
 
-        StudentNotice::send($student, strtr($text[0], $replace), strtr($text[1], $replace), $url);
+        StudentNotice::send($student, strtr($text[0], $replace), strtr($text[1], $replace), $url, $key);
     }
 
     private function reasonOf(?string $reason): string
@@ -167,6 +169,22 @@ class StudentNoticeServiceProvider extends ServiceProvider
 
                 $this->say($e->student, 'grades.released', [], route('student.internship'));
             }
+        });
+
+        /* ------------------- Supervisor visit / observation ------------- */
+
+        ObservationSchedule::created(function (ObservationSchedule $o) {
+            if ($o->status !== ObservationSchedule::STATUS_SCHEDULED) {
+                return;
+            }
+
+            $o->loadMissing('student');
+
+            $this->say($o->student, 'schedule.set', [
+                'date'  => $o->observation_date?->format('M d, Y'),
+                'time'  => $o->observation_time ? ' at ' . Carbon::parse($o->observation_time)->format('g:i A') : '',
+                'venue' => $o->venue ?: 'your partner school',
+            ], route('student.notifications'));
         });
 
         /* ---------------------------- Attendance ------------------------- */

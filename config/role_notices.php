@@ -25,6 +25,7 @@ return [
     // ── Stage reminders (sent once each by the daily job) ──
     'student.stage_starting' => ['{stage} starts soon', '{stage} starts on {start}.'],
     'student.stage_ending'   => ['{stage} ends in {days} days', '{stage} ends on {end}. Finish and submit what is still missing.'],
+    'student.stage_grace'    => ['Last day of the {stage} closing week', 'Today is the last day to finish {stage}. After today the stage is closed. Submit what is still missing.'],
     'student.stage_closed'   => ['{stage} is closed', '{stage} has closed and your record was archived. Nothing was deleted.'],
     'head.stage_ending'      => ['{stage} ends in {days} days', '{stage} ends on {end}. {open} student(s) of your program(s) have not finished.'],
     'head.stage_closed'      => ['{stage} closed', '{archived} finished student(s) were archived. {open} unfinished student(s) stay active.'],

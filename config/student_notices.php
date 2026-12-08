@@ -46,6 +46,9 @@ return [
     'activity.graded'   => ['Activity graded', 'Your activity "{name}" was checked: {points}/{max} points.'],
     'activity.returned' => ['Activity sent back', 'Your activity "{name}" was sent back. Reason: {reason}'],
 
+    // Supervisor visits and observations
+    'schedule.set' => ['Visit scheduled', 'A supervisor visit is scheduled on {date}{time} at {venue}.'],
+
     // Field Study forms and requests
     'fsform.confirmed'   => ['Field Study grade confirmed', 'The school grade from your Cooperating Teacher was confirmed by the coordinator.'],
     'fsrequest.rejected' => ['Field Study request rejected', 'Your Field Study completion request was rejected.'],

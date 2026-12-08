@@ -35,3 +35,9 @@ Schedule::command('attendance:auto-close')
     ->dailyAt('01:00')
     ->timezone('Asia/Manila')
     ->withoutOverlapping();
+
+// Sends the queued SMS (TextBee). Needs the scheduler: php artisan schedule:run every minute.
+Schedule::command('sms:flush')
+    ->everyMinute()
+    ->timezone('Asia/Manila')
+    ->withoutOverlapping();

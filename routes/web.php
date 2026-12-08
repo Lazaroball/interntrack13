@@ -122,6 +122,11 @@ Route::middleware(['auth', 'role:admin'])->group(function () {
     Route::get('/admin/term', [\App\Http\Controllers\Admin\TermController::class, 'edit'])->name('admin.term.edit');
     Route::put('/admin/term', [\App\Http\Controllers\Admin\TermController::class, 'update'])->name('admin.term.update');
 
+    // SMS (TextBee): on/off, which events send a text, limits and the quota counter
+    Route::get('/admin/sms', [\App\Http\Controllers\Admin\SmsController::class, 'edit'])->name('admin.sms.edit');
+    Route::put('/admin/sms', [\App\Http\Controllers\Admin\SmsController::class, 'update'])->name('admin.sms.update');
+    Route::post('/admin/sms/test', [\App\Http\Controllers\Admin\SmsController::class, 'test'])->name('admin.sms.test');
+
     // Change a student's block (reason required after acceptance)
     Route::get('/admin/student-blocks', [\App\Http\Controllers\Admin\StudentBlockController::class, 'index'])->name('admin.student-blocks.index');
     Route::put('/admin/student-blocks/{student}', [\App\Http\Controllers\Admin\StudentBlockController::class, 'update'])->whereNumber('student')->name('admin.student-blocks.update');
