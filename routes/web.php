@@ -585,6 +585,13 @@ Route::middleware(['auth', 'role:program_head'])
     ->name('program-head.')
     ->group(function () {
 
+        // ── Notifications (bell) ──
+        Route::get('/notifications', [StaffNotificationController::class, 'index'])->name('notifications');
+        Route::get('/notifications/summary', [StaffNotificationController::class, 'summary'])->name('notifications.summary');
+        Route::get('/notifications/{id}/open', [StaffNotificationController::class, 'open'])->name('notifications.open');
+        Route::post('/notifications/read-all', [StaffNotificationController::class, 'readAll'])->name('notifications.read-all');
+        Route::post('/push/subscribe', [StaffNotificationController::class, 'subscribe'])->middleware('throttle:20,1')->name('push.subscribe');
+
         Route::get('/dashboard', [ProgramHeadDashboardController::class, 'index'])
             ->name('dashboard');
             
@@ -618,6 +625,13 @@ Route::middleware(['auth', 'role:supervising_teacher'])
     ->prefix('supervising-teacher')
     ->name('supervising-teacher.')
     ->group(function () {
+
+        // ── Notifications (bell) ──
+        Route::get('/notifications', [StaffNotificationController::class, 'index'])->name('notifications');
+        Route::get('/notifications/summary', [StaffNotificationController::class, 'summary'])->name('notifications.summary');
+        Route::get('/notifications/{id}/open', [StaffNotificationController::class, 'open'])->name('notifications.open');
+        Route::post('/notifications/read-all', [StaffNotificationController::class, 'readAll'])->name('notifications.read-all');
+        Route::post('/push/subscribe', [StaffNotificationController::class, 'subscribe'])->middleware('throttle:20,1')->name('push.subscribe');
         Route::get('/', fn () => redirect()->route('supervising-teacher.students.index'))->name('dashboard');
 
         Route::get('/students', [StStudentController::class, 'index'])->name('students.index');
@@ -824,6 +838,9 @@ Route::prefix('student-logs')->name('logs.')->group(function () {
 
         // Notifications (CT)
         Route::get('/notifications', [TeacherNotificationController::class, 'index'])->name('notifications.index');
+        Route::get('/notifications/{id}/open', [StaffNotificationController::class, 'open'])->name('notifications.open');
+        Route::post('/notifications/read-all', [StaffNotificationController::class, 'readAll'])->name('notifications.read-all');
+        Route::post('/push/subscribe', [StaffNotificationController::class, 'subscribe'])->middleware('throttle:20,1')->name('push.subscribe');
 
         // Field Study grading form
         Route::prefix('field-study')->name('field-study.')->group(function () {

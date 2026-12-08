@@ -107,6 +107,17 @@ class StudentNoticeServiceProvider extends ServiceProvider
             if ($s->wasChanged('internship_completed_at') && $s->internship_completed_at) {
                 $this->say($s, 'completed.internship', [], route('student.internship'));
             }
+
+            // The Program Head of the student's program hears about each completed stage.
+            foreach ([['field_study_completed_at', 'Field Study'], ['internship_completed_at', 'Internship']] as [$column, $stage]) {
+                if ($s->wasChanged($column) && $s->{$column}) {
+                    \App\Support\Notices::programHeads((string) $s->program, 'head.student_completed', [
+                        'stage'   => $stage,
+                        'student' => trim($s->first_name . ' ' . $s->last_name) . " ({$s->student_number})",
+                        'program' => $s->program,
+                    ], route('program-head.students.show', $s));
+                }
+            }
         });
 
         /* ------------------------- Deployment --------------------------- */

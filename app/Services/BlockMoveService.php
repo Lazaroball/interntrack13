@@ -7,6 +7,7 @@ use App\Models\ProgramBlock;
 use App\Models\Student;
 use App\Models\StudentBlockChange;
 use App\Models\User;
+use App\Support\Notices;
 use Illuminate\Support\Facades\DB;
 use RuntimeException;
 
@@ -65,6 +66,24 @@ class BlockMoveService
                 $student
             );
         });
+
+        // The student always hears about it; the Program Head hears about a change made by the admin.
+        $student->refresh();
+        $code = $student->block_course_code;
+
+        Notices::student($student, 'student.block_changed', [
+            'block'     => $newBlock,
+            'code_text' => $code ? ". Your course code is {$code}" : '',
+        ], route('student.notifications'));
+
+        if ($isAdmin) {
+            Notices::programHeads((string) $student->program, 'head.block_changed_by_admin', [
+                'student' => trim($student->first_name . ' ' . $student->last_name) . " ({$student->student_number})",
+                'old'     => $old ? "Block {$old}" : 'no block',
+                'block'   => $newBlock,
+                'reason'  => $reason ?: 'none given',
+            ], route('program-head.students.show', $student));
+        }
 
         return true;
     }

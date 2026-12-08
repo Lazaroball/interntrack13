@@ -19,6 +19,12 @@ Schedule::command('attendance:auto-close')
     ->timezone('Asia/Manila')
     ->withoutOverlapping();
 
+    // Stage reminders (starts soon, ends in 7 days) and the "no block" reminder to Program Heads.
+    Schedule::command('terms:remind')
+    ->dailyAt('08:00')
+    ->timezone('Asia/Manila')
+    ->withoutOverlapping();
+
     // A week after the admin's end date: close the stage and archive the students who finished it.
     Schedule::command('terms:close-ended')
     ->dailyAt('01:30')

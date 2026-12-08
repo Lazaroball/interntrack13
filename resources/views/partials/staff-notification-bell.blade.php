@@ -1,5 +1,5 @@
 @php
-    $bellPrefix = auth()->user()->role;   // coordinator | supervisor
+    $bellPrefix = \App\Http\Controllers\StaffNotificationController::prefix(auth()->user());   // route-name prefix of the role
     $bell       = \App\Http\Controllers\StaffNotificationController::bellData(auth()->user());
 @endphp
 
@@ -60,7 +60,7 @@
                     class="hidden w-full px-3 py-2 rounded-lg bg-blue-600 text-white text-xs font-semibold hover:bg-blue-700">
                 Turn on alerts on this device
             </button>
-            <a href="{{ route($bellPrefix . '.notifications') }}" class="block text-center text-xs font-semibold text-blue-600 hover:text-blue-700">View all</a>
+            <a href="{{ route(\App\Http\Controllers\StaffNotificationController::allRoute(auth()->user())) }}" class="block text-center text-xs font-semibold text-blue-600 hover:text-blue-700">View all</a>
         </div>
     </div>
 </div>

@@ -12,6 +12,8 @@ use App\Models\DailyLog;
 use App\Models\HeadUnavailabilityReport;
 use App\Models\PartnerSchool;
 use App\Models\BlockCourseCode;
+use App\Models\Student;
+use App\Support\Notices;
 use App\Models\ProgramBlock;
 use App\Models\ProgramHead;
 use App\Models\ProgramHeadProgram;
@@ -478,8 +480,14 @@ class AdminUserController extends Controller
                     'status'        => (bool) $validated['status'],
                 ]);
 
+                $before = $user->programHead->programList();
                 $user->programHead->syncPrograms($programs);
-                $this->saveBlocks($blocks);
+                $this->saveBlocks($blocks, true);
+
+                $after = $user->programHead->fresh()->programList();
+                if ($before !== $after) {
+                    Notices::programHead($user->programHead, 'head.programs_changed', ['programs' => implode(', ', $after) ?: 'none'], route('program-head.students.index'));
+                }
             }
 
             // Update existing Supervising Teacher profile + programs
@@ -492,8 +500,14 @@ class AdminUserController extends Controller
                     'status'      => (bool) $validated['status'],
                 ]);
 
+                $before = $user->supervisingTeacher->programList();
                 $user->supervisingTeacher->syncPrograms($programs);
-                $this->saveCodes($codes);
+                $this->saveCodes($codes, $user->supervisingTeacher);
+
+                $after = $user->supervisingTeacher->fresh()->programList();
+                if ($before !== $after) {
+                    Notices::supervisingTeacher($user->supervisingTeacher, 'teacher.programs_changed', ['programs' => implode(', ', $after) ?: 'none'], route('supervising-teacher.students.index'));
+                }
             }
 
             // Update existing Cooperating Teacher profile
@@ -846,10 +860,22 @@ class AdminUserController extends Controller
         return $result;
     }
 
-    private function saveBlocks(?array $blocks): void
+    private function saveBlocks(?array $blocks, bool $notify = false): void
     {
         foreach ($blocks ?? [] as $program => $names) {
+            $before = ProgramBlock::where('program', $program)->orderBy('name')->pluck('name')->all();
+
             ProgramBlock::syncProgram($program, $names);
+
+            $after = ProgramBlock::where('program', $program)->orderBy('name')->pluck('name')->all();
+
+            // Tell the Program Head only when the blocks really changed (not when a new account is created).
+            if ($notify && $before !== $after) {
+                Notices::programHeads((string) $program, 'head.blocks_changed', [
+                    'program' => $program,
+                    'blocks'  => implode(', ', $after) ?: 'none',
+                ], route('program-head.students.index'));
+            }
         }
     }
 
@@ -918,11 +944,15 @@ class AdminUserController extends Controller
         return $entries;
     }
 
-    private function saveCodes(?array $entries): void
+    private function saveCodes(?array $entries, ?\App\Models\SupervisingTeacher $notifyTeacher = null): void
     {
         if (! $entries) {
             return;
         }
+
+        // Remember the old codes to tell who is affected by a real change.
+        $old = BlockCourseCode::whereIn('program_block_id', collect($entries)->pluck(0))->get()
+            ->mapWithKeys(fn ($c) => [$c->program_block_id . '|' . $c->stage_key => $c->course_code]);
 
         DB::transaction(function () use ($entries) {
             foreach ($entries as [$blockId, $stage]) {
@@ -935,6 +965,42 @@ class AdminUserController extends Controller
                 }
             }
         });
+
+        if (! $notifyTeacher) {
+            return;   // a new account: nobody to tell yet
+        }
+
+        // Students of a block whose code for their CURRENT stage changed get the new code.
+        $changedPrograms = [];
+
+        foreach ($entries as [$blockId, $stage, $code]) {
+            if ($code === null || ($old[$blockId . '|' . $stage] ?? null) === $code) {
+                continue;
+            }
+
+            $block = ProgramBlock::find($blockId);
+
+            if (! $block) {
+                continue;
+            }
+
+            $changedPrograms[$block->program] = true;
+
+            Student::where('program', $block->program)->where('block', $block->name)->get()
+                ->filter(fn ($s) => $s->currentStageKey() === $stage)
+                ->each(fn ($s) => Notices::student($s, 'student.code_assigned', [
+                    'stage'   => ProgramBlock::stages()[$stage] ?? $stage,
+                    'code'    => $code,
+                    'program' => $block->program,
+                    'block'   => $block->name,
+                ], route('student.notifications')));
+        }
+
+        if ($changedPrograms) {
+            Notices::supervisingTeacher($notifyTeacher, 'teacher.codes_changed', [
+                'programs' => implode(', ', array_keys($changedPrograms)),
+            ], route('supervising-teacher.students.index'));
+        }
     }
 
     /**

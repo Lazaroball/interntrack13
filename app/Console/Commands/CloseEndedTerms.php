@@ -3,6 +3,9 @@
 namespace App\Console\Commands;
 
 use App\Models\ActivityPeriod;
+use App\Models\ProgramHead;
+use App\Models\Student;
+use App\Support\Notices;
 use App\Models\StagePeriod;
 use App\Models\TermWindow;
 use Carbon\Carbon;
@@ -29,6 +32,10 @@ class CloseEndedTerms extends Command
                 continue;   // still running or inside the closing week
             }
 
+            // Remember who finished BEFORE they are archived, so they can be told afterwards.
+            $column   = $window->stage === 'Internship' ? 'internship_completed_at' : 'field_study_completed_at';
+            $finished = Student::query()->with('user')->onActivityStage($window->stage)->whereNotNull($column)->get();
+
             Artisan::call('students:archive-completed', ['--days' => 0, '--stage' => $window->stage]);
             $this->line(trim(Artisan::output()));
 
@@ -45,11 +52,40 @@ class CloseEndedTerms extends Command
             $window->forceFill(['closed_at' => now()])->save();
             $closed++;
 
+            $this->tell($window, $finished, $column);
+
             $this->info("{$window->stage} {$window->school_year} closed.");
         }
 
         $this->info("Closed {$closed} stage(s).");
 
         return self::SUCCESS;
+    }
+
+    /** Everyone hears that the stage closed. Counts are per Program Head. */
+    private function tell(TermWindow $window, $finished, string $column): void
+    {
+        $stage = $window->stage;
+        $open  = fn (array $programs = null) => Student::query()->onActivityStage($stage)->whereNull($column)
+            ->when($programs !== null, fn ($q) => $q->whereIn('program', $programs))->count();
+
+        Notices::students($finished, 'student.stage_closed', ['stage' => $stage], route('student.notifications'));
+
+        foreach (ProgramHead::with('user', 'programs')->get() as $head) {
+            $programs = $head->programList();
+
+            Notices::programHead($head, 'head.stage_closed', [
+                'stage'    => $stage,
+                'archived' => $finished->whereIn('program', $programs)->count(),
+                'open'     => $open($programs),
+            ], route('program-head.students.index'));
+        }
+
+        $totals = ['stage' => $stage, 'archived' => $finished->count(), 'open' => $open(), 'year' => $window->school_year];
+
+        Notices::supervisingTeachers(null, 'teacher.stage_closed', $totals, route('supervising-teacher.students.index'));
+        Notices::coordinators('coordinator.stage_closed', $totals, route('coordinator.dashboard'));
+        Notices::supervisors('supervisor.stage_closed', $totals, route('supervisor.dashboard'));
+        Notices::cooperatingTeachers('cooperating.stage_closed', $totals, route('teacher.dashboard'));
     }
 }

@@ -81,6 +81,9 @@
                     </svg>
                 </button>
 
+                {{-- Notification bell --}}
+                @include('partials.staff-notification-bell')
+
                 {{-- Avatar + Dropdown --}}
                 <div class="relative" x-data="{ open: false }">
                     <button @click="open = !open" type="button"

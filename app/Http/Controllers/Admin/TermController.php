@@ -4,6 +4,8 @@ namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
 use App\Models\ActivityLog;
+use App\Models\ActivityPeriod;
+use App\Support\Notices;
 use App\Models\StagePeriod;
 use App\Models\TermSetting;
 use App\Models\TermWindow;
@@ -20,6 +22,9 @@ class TermController extends Controller
 {
     /** Stages saved with dates that were already over (nothing is archived for them). */
     private array $pastStages = [];
+
+    /** Stages whose dates really changed in this save. */
+    private array $changedStages = [];
 
     public function edit()
     {
@@ -96,6 +101,10 @@ class TermController extends Controller
 
                 $window->fill(['start_date' => $start, 'end_date' => $end, 'updated_by' => auth()->id()]);
 
+                if (! $window->exists || $window->isDirty(['start_date', 'end_date'])) {
+                    $this->changedStages[] = $stage;
+                }
+
                 // Extending the end date gives the stage its closing week again.
                 if ($window->isDirty('end_date') && Carbon::parse($end)->addDays(TermWindow::GRACE_DAYS)->gte(Carbon::today())) {
                     $window->closed_at = null;
@@ -117,11 +126,63 @@ class TermController extends Controller
             }
         });
 
+        $this->tellCoordinators($schoolYear);
+
         $note = $this->pastStages
             ? ' ' . implode(' and ', $this->pastStages) . ' dates are already over, so nobody was archived automatically. Archive finished students yourself if needed.'
             : '';
 
         return redirect()->route('admin.term.edit')
             ->with('success', 'Stage dates saved. The current stage is now ' . TermSetting::stage() . '.' . $note);
+    }
+
+    /** Coordinators hear about changed dates, and about their own dates that now sit outside them. */
+    private function tellCoordinators(string $schoolYear): void
+    {
+        if (! $this->changedStages) {
+            return;
+        }
+
+        $windows = TermWindow::forYear($schoolYear);
+
+        foreach ($this->changedStages as $stage) {
+            $w = $windows->get($stage);
+
+            if (! $w) {
+                continue;
+            }
+
+            Notices::coordinators('coordinator.dates_changed', [
+                'stage' => $stage,
+                'start' => $w->start_date->format('M d, Y'),
+                'end'   => $w->end_date->format('M d, Y'),
+            ], route('coordinator.requirements.definitions.index', ['school_year' => $schoolYear]));
+        }
+
+        foreach ([['Requirements', StagePeriod::class, 'coordinator.requirements.definitions.index'], ['Activities', ActivityPeriod::class, 'coordinator.activities.index']] as [$kind, $model, $route]) {
+            foreach ($model::allFor($schoolYear) as $key => $period) {
+                if (! $period->start_date) {
+                    continue;
+                }
+
+                $stage = TermWindow::stageForKey($key);
+                $w     = $windows->get($stage);
+                $end   = $period->endDate();
+
+                if (! $w || ! in_array($stage, $this->changedStages, true)) {
+                    continue;
+                }
+
+                if ($period->start_date->lt($w->start_date) || ($end && $end->gt($w->end_date))) {
+                    Notices::coordinators('coordinator.dates_outside', [
+                        'label' => $period->label(),
+                        'kind'  => $kind,
+                        'stage' => $stage,
+                        'start' => $w->start_date->format('M d, Y'),
+                        'end'   => $w->end_date->format('M d, Y'),
+                    ], route($route, ['school_year' => $schoolYear]));
+                }
+            }
+        }
     }
 }

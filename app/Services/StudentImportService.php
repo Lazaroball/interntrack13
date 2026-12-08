@@ -162,6 +162,20 @@ class StudentImportService
                 'failed_records'     => $r['failed'],
                 'duplicate_records'  => $r['duplicate'] + $r['held'] + $r['archived'],
             ]);
+
+            // Tell the people of this program and block that students were added.
+            $added = $r['success'] + $r['moved'] + $r['restored'];
+
+            if ($added > 0 && $this->program && $this->block) {
+                $vars = ['count' => $added, 'program' => $this->program, 'block' => $this->block];
+
+                \App\Support\Notices::supervisingTeachers($this->program, 'teacher.students_added', $vars, route('supervising-teacher.students.index'));
+
+                // The Program Head who uploaded the file already knows; a coordinator's upload is news to them.
+                if (auth()->user()?->role !== 'program_head') {
+                    \App\Support\Notices::programHeads($this->program, 'head.students_added', $vars, route('program-head.students.index'));
+                }
+            }
         }
 
         return $r;

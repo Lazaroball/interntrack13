@@ -10,13 +10,34 @@ use Illuminate\Http\Request;
  */
 class StaffNotificationController extends Controller
 {
-    private const ROLES = ['coordinator', 'supervisor'];
+    /** role => route-name prefix. */
+    private const PREFIXES = [
+        'coordinator'         => 'coordinator',
+        'supervisor'          => 'supervisor',
+        'program_head'        => 'program-head',
+        'supervising_teacher' => 'supervising-teacher',
+        'cooperating_teacher' => 'teacher',
+    ];
 
-    private static function prefix($user): string
+    /** role => page navbar for the shared notifications page (roles without their own page). */
+    private const NAVBARS = [
+        'program_head'        => ['program-head.partials.navbar', 'Program Head'],
+        'supervising_teacher' => ['supervising-teacher.partials.navbar', 'Supervising Teacher'],
+    ];
+
+    public static function prefix($user): string
     {
-        abort_unless($user && in_array($user->role, self::ROLES, true), 403);
+        abort_unless($user && isset(self::PREFIXES[$user->role]), 403);
 
-        return $user->role;
+        return self::PREFIXES[$user->role];
+    }
+
+    /** The "View all" page of this user. The Cooperating Teacher page keeps its own route name. */
+    public static function allRoute($user): string
+    {
+        $prefix = self::prefix($user);
+
+        return $user->role === 'cooperating_teacher' ? 'teacher.notifications.index' : "{$prefix}.notifications";
     }
 
     /** Data for the bell: unread count + the latest 5. */
@@ -49,6 +70,12 @@ class StaffNotificationController extends Controller
             $user->unreadNotifications()->whereIn('id', $unreadIds)->update(['read_at' => now()]);
         }
 
+        if (isset(self::NAVBARS[$user->role])) {
+            [$navbar, $roleLabel] = self::NAVBARS[$user->role];
+
+            return view('notifications.index', compact('notifications', 'unreadIds', 'navbar', 'roleLabel'));
+        }
+
         return view("{$prefix}.notifications.index", compact('notifications', 'unreadIds'));
     }
 
@@ -68,7 +95,7 @@ class StaffNotificationController extends Controller
 
         $url = $notification->data['url'] ?? null;
 
-        return redirect($url && str_starts_with($url, url('/')) ? $url : route("{$prefix}.notifications"));
+        return redirect($url && str_starts_with($url, url('/')) ? $url : route(self::allRoute($request->user())));
     }
 
     public function readAll(Request $request)
