@@ -99,6 +99,7 @@ class BlockUploadTest extends TestCase
         $page = $this->actingAs($this->head)->post(route('program-head.students.import.upload'), ['file' => $file, 'program' => 'BPED', 'block' => '2']);
         $page->assertOk()->assertSee('BPED')->assertSee('Block 2');
         $this->assertSame(0, Student::where('student_number', '20231202')->count(), 'the preview saves nothing');
+        $page->assertSee('Uploaded file: list.xlsx')->assertSee('COSTALES')->assertSee('Sex Of birth');
 
         $path = DB::getPdo() ? collect(\Storage::disk('local')->files('imports'))->last() : null;
 

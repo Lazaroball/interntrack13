@@ -79,6 +79,41 @@
         <p class="text-xs text-slate-400 mt-3">Block: <span class="font-semibold text-slate-600">{{ $summary['program'] }} &middot; Block {{ $summary['block'] }}</span> (every student in this file). Current semester: <span class="font-semibold text-slate-600">{{ $summary['semester'] }}</span>. This list goes to <span class="font-semibold text-slate-600">{{ $summary['stage'] }}</span>. The Year column is ignored.</p>
     </div>
 
+    {{-- The uploaded file, exactly as it was in the Excel/CSV --}}
+    @if (!empty($summary['sheet']))
+        @php $sheet = $summary['sheet']; @endphp
+        <details class="bg-white rounded-2xl border border-slate-100 shadow-sm overflow-hidden">
+            <summary class="px-6 py-4 cursor-pointer flex items-center justify-between">
+                <span class="text-sm font-bold text-slate-800">Uploaded file: {{ $originalFileName }}</span>
+                <span class="text-xs text-slate-400">
+                    {{ $sheet['total'] }} row(s){{ $sheet['total'] > count($sheet['rows']) ? ', showing the first ' . count($sheet['rows']) : '' }}. Click to open or close
+                </span>
+            </summary>
+            <div class="overflow-x-auto max-h-[28rem] overflow-y-auto border-t border-slate-100">
+                <table class="w-full text-xs">
+                    <thead class="sticky top-0">
+                        <tr class="bg-slate-50 border-b border-slate-100">
+                            <th class="text-left px-3 py-2.5 text-[11px] font-bold uppercase tracking-widest text-slate-400">Row</th>
+                            @foreach ($sheet['headers'] as $h)
+                                <th class="text-left px-3 py-2.5 text-[11px] font-bold uppercase tracking-widest text-slate-500 whitespace-nowrap">{{ $h !== '' ? $h : '—' }}</th>
+                            @endforeach
+                        </tr>
+                    </thead>
+                    <tbody class="divide-y divide-slate-50">
+                        @foreach ($sheet['rows'] as $r)
+                            <tr>
+                                <td class="px-3 py-2 text-slate-400">{{ $r['line'] }}</td>
+                                @foreach ($sheet['headers'] as $i => $h)
+                                    <td class="px-3 py-2 text-slate-600 whitespace-nowrap">{{ $r['cells'][$i] ?? '' }}</td>
+                                @endforeach
+                            </tr>
+                        @endforeach
+                    </tbody>
+                </table>
+            </div>
+        </details>
+    @endif
+
     {{-- Rows --}}
     <div class="bg-white rounded-2xl border border-slate-100 shadow-sm overflow-hidden">
         <div class="px-6 py-4 border-b border-slate-100 flex items-center justify-between">

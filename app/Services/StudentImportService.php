@@ -89,6 +89,17 @@ class StudentImportService
 
         if ($dry) {
             $r['detected'] = $this->mapper->describe($cols, $headers);
+
+            // The file exactly as uploaded (first 300 rows), so it can be read on the preview screen.
+            $r['sheet'] = [
+                'headers' => array_map(fn ($h) => (string) $h, $headers),
+                'total'   => count($rows),
+                'rows'    => array_map(
+                    fn ($row, $i) => ['line' => $i + 2, 'cells' => array_map(fn ($c) => mb_substr(trim((string) $c), 0, 80), (array) $row)],
+                    array_slice($rows, 0, 300, true),
+                    array_keys(array_slice($rows, 0, 300, true))
+                ),
+            ];
         }
 
         $seen = [];
