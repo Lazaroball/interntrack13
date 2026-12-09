@@ -666,7 +666,21 @@ Route::middleware(['auth', 'role:supervising_teacher'])
 |--------------------------------------------------------------------------
 */
 
-Route::middleware(['auth', 'role:student', 'student.profile'])->group(function () {
+// The link in the verification email. Signed, so it also works on a phone where the student is not logged in.
+Route::get('/student/verify-email/{id}/{hash}', [\App\Http\Controllers\Student\EmailVerificationController::class, 'verify'])
+    ->whereNumber('id')
+    ->middleware(['signed', 'throttle:20,1'])
+    ->name('student.email.verify');
+
+Route::middleware(['auth', 'role:student', 'student.profile', 'student.email'])->group(function () {
+
+    // Until the email is verified this is the only page a student can open (the middleware lets it through).
+    Route::get('/student/verify-email', [\App\Http\Controllers\Student\EmailVerificationController::class, 'show'])
+        ->name('student.email.show');
+
+    Route::post('/student/verify-email', [\App\Http\Controllers\Student\EmailVerificationController::class, 'send'])
+        ->middleware('throttle:5,10')
+        ->name('student.email.send');
 
     // Complete profile (email, mobile, block). The middleware lets these through.
     Route::get('/student/profile/complete', [StudentProfileSetupController::class, 'edit'])

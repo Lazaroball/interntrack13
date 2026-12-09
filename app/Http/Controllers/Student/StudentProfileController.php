@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Student;
 
 use App\Http\Controllers\Controller;
 use App\Models\Student;
+use App\Support\StudentEmail;
 use Illuminate\Contracts\View\View;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -55,7 +56,14 @@ class StudentProfileController extends Controller
         ]);
 
         $data = $request->validate([
-            'email'         => ['required', 'email', 'max:255', Rule::unique('users', 'email')->ignore($user->id)],
+            'email'         => [
+                'required', 'email', 'max:255', Rule::unique('users', 'email')->ignore($user->id),
+                function ($attribute, $value, $fail) {
+                    if (! StudentEmail::real($value)) {
+                        $fail('Please enter your real email address.');
+                    }
+                },
+            ],
             'mobile_number' => ['required', 'regex:/^09\d{9}$/'],
             'photo'         => ['nullable', 'image', 'mimes:jpg,jpeg,png', 'max:2048'],
         ], [
@@ -68,17 +76,25 @@ class StudentProfileController extends Controller
 
         $oldPhoto = $user->profile_photo;
 
-        DB::transaction(function () use ($user, $student, $data, $newPhoto) {
+        $emailChanged = $user->email !== $data['email'];
+
+        DB::transaction(function () use ($user, $student, $data, $newPhoto, $emailChanged) {
             $userUpdate = [
                 'email'         => $data['email'],
                 'mobile_number' => $data['mobile_number'],
             ];
+
 
             if ($newPhoto) {
                 $userUpdate['profile_photo'] = $newPhoto;
             }
 
             $user->update($userUpdate);
+
+            // A new address must be verified again (email_verified_at is not mass assignable).
+            if ($emailChanged) {
+                $user->forceFill(['email_verified_at' => null])->save();
+            }
 
             $student->forceFill([
                 'email'         => $data['email'],
@@ -89,6 +105,15 @@ class StudentProfileController extends Controller
         // Remove the old file only after the database saved.
         if ($newPhoto && $oldPhoto) {
             Storage::disk('public')->delete($oldPhoto);
+        }
+
+        if ($emailChanged) {
+            $error = StudentEmail::sendLink($user->fresh());
+
+            return redirect()->route('student.email.show')->with(
+                $error ? 'error' : 'success',
+                $error ?: "Saved. We sent a verification link to {$data['email']}. Open it to keep using InternTrack."
+            );
         }
 
         return redirect()->route('student.profile.settings')->with('success', 'Your profile settings were saved.');

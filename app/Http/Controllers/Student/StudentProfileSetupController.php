@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Student;
 
 use App\Http\Controllers\Controller;
 use App\Models\Student;
+use App\Support\StudentEmail;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
@@ -72,6 +73,7 @@ class StudentProfileSetupController extends Controller
         ]);
 
         DB::transaction(function () use ($user, $student, $data, $needsPassword) {
+            // Unverified until the student clicks the link we email below.
             $userUpdate = ['email' => $data['email']];
 
             if ($needsPassword) {
@@ -79,7 +81,13 @@ class StudentProfileSetupController extends Controller
                 $userUpdate['must_change_password'] = false;
             }
 
+            $emailChanged = $user->email !== $data['email'];
+
             $user->update($userUpdate);
+
+            if ($emailChanged) {
+                $user->forceFill(['email_verified_at' => null])->save();
+            }
 
             $student->forceFill([
                 'email'                => $data['email'],
@@ -88,6 +96,15 @@ class StudentProfileSetupController extends Controller
                 'profile_completed_at' => now(),
             ])->save();
         });
+
+        if (! StudentEmail::verified($user->fresh())) {
+            $error = StudentEmail::sendLink($user->fresh());
+
+            return redirect()->route('student.email.show')->with(
+                $error ? 'error' : 'success',
+                $error ?: "Profile saved. We sent a verification link to {$data['email']}. Open it to start using InternTrack."
+            );
+        }
 
         return redirect()->route('student.dashboard')->with('success', 'Profile saved. Welcome to InternTrack!');
     }

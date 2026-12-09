@@ -18,6 +18,7 @@ return Application::configure(basePath: dirname(__DIR__))
             'evaluator.session'   => \App\Http\Middleware\EnsureEvaluatorSession::class,
             'cooperating.teacher' => \App\Http\Middleware\EnsureCooperatingTeacher::class,
             'student.profile'     => \App\Http\Middleware\EnsureStudentProfileComplete::class,
+            'student.email'       => \App\Http\Middleware\EnsureStudentEmailVerified::class,
         ]);
 
         // Signs out students whose record was archived, even mid-session.

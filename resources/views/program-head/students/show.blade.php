@@ -185,6 +185,13 @@
                     <div class="flex flex-col gap-0.5">
                         <dt class="text-[10px] font-bold uppercase tracking-widest text-slate-400">Email</dt>
                         <dd class="text-sm font-semibold text-slate-800 break-all">{{ $student->user?->email ?? '—' }}</dd>
+                        <dd>
+                            @if (\App\Support\StudentEmail::verified($student->user))
+                                <span class="inline-block rounded-full bg-emerald-50 px-2.5 py-1 text-[11px] font-semibold text-emerald-700">Email verified</span>
+                            @else
+                                <span class="inline-block rounded-full bg-amber-50 px-2.5 py-1 text-[11px] font-semibold text-amber-700">Email not verified</span>
+                            @endif
+                        </dd>
                     </div>
                     <div class="flex flex-col gap-0.5">
                         <dt class="text-[10px] font-bold uppercase tracking-widest text-slate-400">Mobile Number</dt>
