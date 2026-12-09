@@ -65,6 +65,24 @@
                 </div>
             @endif
 
+            {{-- ── Password reset result (shown once) ── --}}
+            @if(session('password_reset'))
+                @php $pr = session('password_reset'); @endphp
+                <div x-data="{ show: true }" x-show="show"
+                     class="rounded-xl border border-blue-200 bg-blue-50 px-5 py-4 text-sm text-blue-800 space-y-1">
+                    <p class="font-bold text-blue-700">Password reset: {{ $pr['name'] }}</p>
+                    <p>Student ID: <code class="font-mono font-bold text-blue-900 bg-blue-100 px-2 py-0.5 rounded">{{ $pr['username'] }}</code></p>
+                    <p>Temporary password:
+                        <code class="font-mono font-bold text-blue-900 bg-blue-100 px-2 py-0.5 rounded">{{ $pr['password'] }}</code>
+                    </p>
+                    <p class="text-xs text-blue-500">
+                        Share this securely. It is shown only once. The student is signed out everywhere
+                        and must choose a new password at the next login.
+                    </p>
+                    <button type="button" @click="show = false" class="text-xs font-semibold text-blue-600 hover:text-blue-800">Dismiss</button>
+                </div>
+            @endif
+
             {{-- ── Summary ── --}}
             <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
                 @foreach([
@@ -319,12 +337,34 @@
                                             </td>
 
                                             <td class="px-5 py-4">
+                                                <div class="flex items-center gap-2">
+                                                <div x-data="{ ask: false }">
+                                                    <button type="button" x-show="!ask" @click="ask = true"
+                                                            class="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-600
+                                                                   hover:bg-amber-50 hover:border-amber-200 hover:text-amber-700 transition-all duration-150">
+                                                        Reset password
+                                                    </button>
+                                                    <form x-show="ask" x-cloak method="POST" style="display:none"
+                                                          action="{{ route('admin.student-records.reset-password', $student) }}"
+                                                          class="flex items-center gap-1.5">
+                                                        @csrf
+                                                        <button type="submit"
+                                                                class="rounded-lg bg-amber-500 px-3 py-1.5 text-xs font-semibold text-white hover:bg-amber-600">
+                                                            Yes, reset
+                                                        </button>
+                                                        <button type="button" @click="ask = false"
+                                                                class="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-500 hover:bg-slate-50">
+                                                            Cancel
+                                                        </button>
+                                                    </form>
+                                                </div>
                                                 <button type="button"
                                                         @click="open('archive', { id: {{ $student->id }}, name: @js($student->full_name) })"
                                                         class="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-600
                                                                hover:bg-blue-50 hover:border-blue-200 hover:text-blue-700 transition-all duration-150">
                                                     Archive
                                                 </button>
+                                                </div>
                                             </td>
                                         @else
                                             <td class="px-5 py-4">

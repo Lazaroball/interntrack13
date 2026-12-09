@@ -8,6 +8,8 @@ use App\Models\Student;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
@@ -29,6 +31,50 @@ class StudentRecordController extends Controller
 
     /** Disks checked when removing uploaded files on permanent delete. */
     private const DISKS = ['local', 'public'];
+
+    // ─────────────────────────────────────────────
+    //  RESET PASSWORD (active students only)
+    // ─────────────────────────────────────────────
+    public function resetPassword(Student $student)
+    {
+        $user = $student->user;
+
+        abort_if($user === null, 404);
+
+        $random    = strtoupper(substr(bin2hex(random_bytes(3)), 0, 6));
+        $temporary = "Intern@{$random}";
+
+        DB::transaction(function () use ($user, $student, $temporary) {
+            $user->forceFill([
+                'password'             => Hash::make($temporary),
+                'must_change_password' => true,
+                'remember_token'       => Str::random(60),
+            ])->save();
+
+            // The "Complete your profile" page is where a student must choose a new password.
+            // The email stays as it is (and stays verified), so the student is not asked to verify again.
+            $student->forceFill(['profile_completed_at' => null])->save();
+
+            // Sign the student out of every device that still has the old password.
+            if (Schema::hasTable('sessions')) {
+                DB::table('sessions')->where('user_id', $user->id)->delete();
+            }
+        });
+
+        // The password itself is deliberately NOT logged.
+        ActivityLog::record(
+            'Reset password',
+            'Student Records',
+            "Reset the password of student {$student->full_name} ({$student->student_number}).",
+            $student
+        );
+
+        return back()->with('password_reset', [
+            'name'     => $student->full_name,
+            'username' => $student->student_number,
+            'password' => $temporary,
+        ]);
+    }
 
     // ─────────────────────────────────────────────
     //  INDEX  (?tab=active | archived)

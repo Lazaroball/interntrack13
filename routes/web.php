@@ -140,6 +140,7 @@ Route::middleware(['auth', 'role:admin'])
         Route::get('/', [StudentRecordController::class, 'index'])->name('index');
         Route::post('/archive', [StudentRecordController::class, 'archive'])->name('archive');
         Route::post('/restore', [StudentRecordController::class, 'restore'])->name('restore');
+        Route::post('/{student}/reset-password', [StudentRecordController::class, 'resetPassword'])->whereNumber('student')->name('reset-password');
         Route::delete('/force-delete', [StudentRecordController::class, 'forceDelete'])->name('force-delete');
     });
 
