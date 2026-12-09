@@ -170,6 +170,18 @@ class StudentEmailVerificationTest extends TestCase
         $this->get($fresh)->assertForbidden();
     }
 
+    public function test_the_link_works_when_the_server_sees_a_different_scheme_or_host(): void
+    {
+        $s = $this->student(['email' => 'ana@gmail.com']);
+        $url = (new VerifyStudentEmail)->url($s->user);
+
+        // Same path and signature, but opened as http on another host (proxy / old APP_URL).
+        $path = parse_url($url, PHP_URL_PATH) . '?' . parse_url($url, PHP_URL_QUERY);
+        $this->get('http://other-host.example' . $path)->assertRedirect(route('login'));
+
+        $this->assertNotNull($s->user->fresh()->email_verified_at);
+    }
+
     public function test_a_link_for_a_made_up_address_is_refused(): void
     {
         $s = $this->student(['email' => '2021-0003' . LateEnrolleeAccountService::PLACEHOLDER_DOMAIN]);

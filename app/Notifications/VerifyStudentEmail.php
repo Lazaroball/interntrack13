@@ -18,11 +18,18 @@ class VerifyStudentEmail extends Notification
 
     public function url(object $notifiable): string
     {
-        return URL::temporarySignedRoute(
+        // The signature covers only the path (not http/https or the domain), so the link keeps working
+        // behind a hosting proxy and when APP_URL differs from the address the student opens.
+        $path = URL::temporarySignedRoute(
             'student.email.verify',
             now()->addHours(self::VALID_HOURS),
-            ['id' => $notifiable->getKey(), 'hash' => sha1($notifiable->email)]
+            ['id' => $notifiable->getKey(), 'hash' => sha1($notifiable->email)],
+            absolute: false
         );
+
+        $base = rtrim((string) config('app.url'), '/');
+
+        return ($base !== '' ? $base : url('/')) . $path;
     }
 
     public function toMail(object $notifiable): MailMessage

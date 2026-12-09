@@ -669,7 +669,7 @@ Route::middleware(['auth', 'role:supervising_teacher'])
 // The link in the verification email. Signed, so it also works on a phone where the student is not logged in.
 Route::get('/student/verify-email/{id}/{hash}', [\App\Http\Controllers\Student\EmailVerificationController::class, 'verify'])
     ->whereNumber('id')
-    ->middleware(['signed', 'throttle:20,1'])
+    ->middleware(['signed:relative', 'throttle:20,1'])
     ->name('student.email.verify');
 
 Route::middleware(['auth', 'role:student', 'student.profile', 'student.email'])->group(function () {
