@@ -79,6 +79,14 @@ class StudentRecordController extends Controller
     // ─────────────────────────────────────────────
     //  INDEX  (?tab=active | archived)
     // ─────────────────────────────────────────────
+    /** Read-only profile of any student, archived ones included. */
+    public function show(int $student)
+    {
+        $model = Student::withoutGlobalScopes()->findOrFail($student);
+
+        return view('admin.student-records.show', \App\Support\StudentProfileData::for($model) + ['role' => 'admin']);
+    }
+
     public function index(Request $request)
     {
         $tab = $request->input('tab') === 'archived'

@@ -316,7 +316,7 @@
                                             <div class="flex items-center gap-3">
                                             <x-student-avatar :student="$student" />
                                             <div>
-                                            <p class="text-sm font-semibold text-slate-800">{{ $student->full_name }}</p>
+                                            <a href="{{ route('admin.student-records.show', $student) }}" class="text-sm font-semibold text-slate-800 hover:text-blue-600 hover:underline">{{ $student->full_name }}</a>
                                             <p class="text-xs text-slate-400">{{ $student->student_number }}@if ($student->block_course_code) · {{ $student->block_course_code }}@endif</p>
                                             </div>
                                             </div>

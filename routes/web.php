@@ -138,6 +138,7 @@ Route::middleware(['auth', 'role:admin'])
     ->name('admin.student-records.')
     ->group(function () {
         Route::get('/', [StudentRecordController::class, 'index'])->name('index');
+        Route::get('/{student}', [StudentRecordController::class, 'show'])->whereNumber('student')->name('show');
         Route::post('/archive', [StudentRecordController::class, 'archive'])->name('archive');
         Route::post('/restore', [StudentRecordController::class, 'restore'])->name('restore');
         Route::post('/{student}/reset-password', [StudentRecordController::class, 'resetPassword'])->whereNumber('student')->name('reset-password');
@@ -842,6 +843,7 @@ Route::middleware(['auth', 'role:cooperating_teacher', 'cooperating.teacher'])
 
         // Students (read-only)
         Route::get('/students', [TeacherStudentController::class, 'index'])->name('students.index');
+        Route::get('/students/{student}', [TeacherStudentController::class, 'show'])->whereNumber('student')->name('students.show');
 
         // Student Logs (read only)
 Route::prefix('student-logs')->name('logs.')->group(function () {

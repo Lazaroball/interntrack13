@@ -71,4 +71,23 @@ class TeacherStudentController extends Controller
             'program'     => $program,
         ]);
     }
+
+    /** Read-only profile of one student deployed at this teacher's school. */
+    public function show(Request $request, int $student)
+    {
+        $teacher = $request->attributes->get('teacher');
+
+        // Only students deployed at this school; any other id is "not found".
+        $model = $teacher->studentsQuery()->whereKey($student)->firstOrFail();
+
+        $data = \App\Support\StudentProfileData::for($model);
+
+        // Keep deployment history to this teacher's own school.
+        $model->setRelation(
+            'deployments',
+            $model->deployments->where('partner_school_id', $teacher->partner_school_id)->values()
+        );
+
+        return view('teacher.students.show', $data + ['role' => 'teacher']);
+    }
 }

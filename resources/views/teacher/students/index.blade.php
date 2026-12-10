@@ -62,7 +62,7 @@
                                     <div class="flex items-center gap-3">
                                         <x-student-avatar :student="$s" />
                                         <div>
-                                            <p class="font-medium text-slate-700">{{ $s?->full_name }}</p>
+                                            <a href="{{ route('teacher.students.show', $s) }}" class="font-medium text-slate-700 hover:text-blue-600 hover:underline">{{ $s?->full_name }}</a>
                                             <p class="text-xs text-slate-400">{{ $s?->student_number }}@if ($s?->block_course_code) · {{ $s->block_course_code }}@endif</p>
                                         </div>
                                     </div>

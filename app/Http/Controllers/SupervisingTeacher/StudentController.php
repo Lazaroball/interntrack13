@@ -29,8 +29,8 @@ class StudentController extends ProgramHeadStudentController
         return parent::index($request)->with($this->context());
     }
 
-    public function show($studentId)
+    protected function profileRole(): string
     {
-        return parent::show($studentId)->with($this->context());
+        return 'supervising-teacher';
     }
 }

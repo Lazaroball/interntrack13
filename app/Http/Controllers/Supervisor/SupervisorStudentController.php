@@ -73,36 +73,7 @@ class SupervisorStudentController extends Controller
         $student = $deployment->student;
 
         
-               $fieldStudyTarget = (int) config('ojt.required_hours.field_study');
-        $internshipTarget = (int) config('ojt.required_hours.internship');
-
-        $fieldStudyPercent = Student::percent($student->field_study_hours, $fieldStudyTarget);
-        $internshipPercent = Student::percent($student->internship_hours, $internshipTarget);
-
-        // ── Internship documents (READ-ONLY for the supervisor) ──
-        $internshipDefinitions = RequirementDefinition::active()
-            ->forStage('Internship')
-            ->orderByRaw("FIELD(phase, 'initial', 'ongoing')")
-            ->orderByDesc('is_required')
-            ->orderBy('name')
-            ->get();
-
-        $submissions = Requirement::where('student_id', $student->id)
-            ->whereNotNull('requirement_definition_id')
-            ->orderBy('id')
-            ->get()
-            ->keyBy('requirement_definition_id');
-
-        $internshipDeployment = $this->internshipDeploymentFor($supervisor, $student->id);
-
-        $allRequiredApproved = $student->hasAllRequiredApproved('Internship');
-
-        // Latest confirmed evaluation by this supervisor (still visible after the deployment closes).
-        $internshipEvaluation = Evaluation::where('student_id', $student->id)
-            ->where('supervisor_id', $supervisor->id)
-            ->whereNotNull('confirmed_at')
-            ->latest('confirmed_at')
-            ->first();
+               $internshipDeployment = $this->internshipDeploymentFor($supervisor, $student->id);
 
         // ── Supervisor pass (answers the coordinator's completion request) ──
         // Blocker is only computed while a request is pending. The model decides.
@@ -114,21 +85,11 @@ class SupervisorStudentController extends Controller
             && $internshipPassBlocker === null
             && $internshipDeployment !== null;
 
-        return view('supervisor.students.show', compact(
-            'student',
-            'deployment',
-            'fieldStudyTarget',
-            'internshipTarget',
-            'fieldStudyPercent',
-            'internshipPercent',
-            'internshipDefinitions',
-            'submissions',
-            'internshipDeployment',
-            'allRequiredApproved',
-            'canPassInternship',
-            'internshipPassBlocker',
-            'internshipEvaluation'
-        ));
+        return view('students.profile', \App\Support\StudentProfileData::for($student) + [
+            'role'                  => 'supervisor',
+            'canPassInternship'     => $canPassInternship,
+            'internshipPassBlocker' => $internshipPassBlocker,
+        ]);
     }
 
     /**
