@@ -233,10 +233,7 @@
                                 {{-- Student --}}
                                 <td class="px-5 py-4">
                                     <div class="flex items-center gap-3">
-                                        <div class="w-9 h-9 rounded-xl bg-blue-100 flex items-center justify-center
-                                                    text-blue-700 text-xs font-bold flex-shrink-0">
-                                            {{ strtoupper(substr($student->first_name, 0, 1)) }}
-                                        </div>
+                                        <x-student-avatar :student="$student" />
                                         <div class="leading-tight">
                                             <p class="font-semibold text-slate-800 whitespace-nowrap">
                                                 {{ $student->first_name }}

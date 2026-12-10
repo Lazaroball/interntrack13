@@ -339,6 +339,14 @@ public function getCurrentSchoolIdAttribute(): ?int
         return $this->field_study_1_completed_at !== null ? StagePeriod::FIELD_STUDY_2 : StagePeriod::FIELD_STUDY_1;
     }
 
+    /** Public URL of the student's profile picture (set by the student), or null. */
+    public function getPhotoUrlAttribute(): ?string
+    {
+        $path = $this->user?->profile_photo;
+
+        return $path ? asset('storage/' . ltrim($path, '/')) : null;
+    }
+
     /** The course code (for example C211) of this student's program + block + current stage, or null. */
     public function getBlockCourseCodeAttribute(): ?string
     {

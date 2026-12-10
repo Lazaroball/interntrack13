@@ -109,7 +109,7 @@
                     'Email' => $s->email,
                     'Mobile' => $s->mobile_number,
                     'Gender' => $s->gender,
-                    'Course code' => $s->course_code,
+                    'Course code' => $s->block_course_code ?: $s->course_code,
                     'Program type' => $s->program_type,
                     'Field Study status' => $s->field_study_status_label,
                     'Internship status' => $s->internship_status_label,

@@ -162,10 +162,7 @@
 
         <div class="px-6 py-6 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-5">
             <div class="flex items-center gap-5">
-                <div class="w-16 h-16 rounded-2xl bg-blue-600 shadow shadow-blue-200
-                            flex items-center justify-center text-white text-2xl font-extrabold flex-shrink-0">
-                    {{ strtoupper(substr($student->first_name, 0, 1)) }}
-                </div>
+                <x-student-avatar :student="$student" size="lg" />
 
                 <div>
                     <p class="text-[11px] font-bold tracking-[0.2em] uppercase text-blue-500 mb-0.5">Student Profile</p>
@@ -278,6 +275,7 @@
                         ['label' => 'Program Type', 'value' => $student->program_type ? ucfirst(str_replace('_', ' ', $student->program_type)) : '—'],
                         ['label' => 'Year Level',   'value' => $student->year_level ?: '—'],
                         ['label' => 'Block',        'value' => $student->block ? 'Block ' . $student->block : '—'],
+                        ['label' => 'Course Code',  'value' => $student->block_course_code ?: '—'],
                     ] as $row)
                         <div class="flex flex-col gap-0.5">
                             <dt class="text-[10px] font-bold uppercase tracking-widest text-slate-400">{{ $row['label'] }}</dt>

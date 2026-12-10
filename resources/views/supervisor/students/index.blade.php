@@ -135,14 +135,14 @@
                                 {{-- Student --}}
                                 <td class="px-5 py-4">
                                     <div class="flex items-center gap-3">
-                                        <div class="w-9 h-9 rounded-xl bg-blue-100 flex items-center justify-center
-                                                    text-blue-700 text-xs font-bold flex-shrink-0">
-                                            {{ $student ? strtoupper(substr($student->first_name, 0, 1)) : '?' }}
-                                        </div>
+                                        <x-student-avatar :student="$student" />
                                         <div class="leading-tight">
                                             <p class="font-semibold text-slate-800 whitespace-nowrap">
                                                 {{ $student ? trim($student->first_name . ' ' . $student->last_name) : 'Unknown Student' }}
                                             </p>
+                                            @if ($student?->block_course_code)
+                                                <p class="text-xs font-mono font-bold text-blue-700">{{ $student->block_course_code }}</p>
+                                            @endif
                                             @if ($student && $student->is_internship_pass_pending)
                                                 <span class="ml-1 inline-flex px-2 py-0.5 rounded-full bg-amber-50 text-amber-700 text-[10px] font-bold">Waiting for your pass</span>
                                             @endif

@@ -313,8 +313,13 @@
                                         </td>
 
                                         <td class="px-5 py-4">
+                                            <div class="flex items-center gap-3">
+                                            <x-student-avatar :student="$student" />
+                                            <div>
                                             <p class="text-sm font-semibold text-slate-800">{{ $student->full_name }}</p>
-                                            <p class="text-xs text-slate-400">{{ $student->student_number }}</p>
+                                            <p class="text-xs text-slate-400">{{ $student->student_number }}@if ($student->block_course_code) · {{ $student->block_course_code }}@endif</p>
+                                            </div>
+                                            </div>
                                         </td>
 
                                         <td class="px-5 py-4 text-sm text-slate-600 max-w-[16rem]">{{ $student->program }}</td>

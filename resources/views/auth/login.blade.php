@@ -26,7 +26,7 @@
             {{-- Student ID or Email (the field is still named "email") --}}
             <div class="flex flex-col gap-1.5">
                 <label for="email" class="text-sm font-semibold text-slate-700 tracking-wide">
-                    Student ID <span class="text-blue-500 font-bold" aria-hidden="true">*</span>
+                    Username <span class="text-blue-500 font-bold" aria-hidden="true">*</span>
                 </label>
                 <input
                     id="email"

@@ -22,7 +22,6 @@
                     && ! request()->routeIs('coordinator.students.import*'),
             ],
             $link('Import Students', 'coordinator.students.import', 'coordinator.students.import*'),
-            $link('Student Reports', 'coordinator.student-reports.index', 'coordinator.student-reports.*'),
             $link('Student Heads', 'coordinator.student-heads.index', 'coordinator.student-heads.*'),
         ]],
 
@@ -49,6 +48,11 @@
         ['label' => 'Monitoring', 'children' => [
             $link('School Reports', 'coordinator.reports.index', ['coordinator.reports.*', 'coordinator.surprise-visits.*']),
             $link('Expired Attendance', 'coordinator.expired.index', 'coordinator.expired.*'),
+        ]],
+
+        ['label' => 'Reports', 'children' => [
+            $link('InternTrack Reports', 'coordinator.intern-reports.index', 'coordinator.intern-reports.*'),
+            $link('Student Reports', 'coordinator.student-reports.index', 'coordinator.student-reports.*'),
         ]],
     ];
 

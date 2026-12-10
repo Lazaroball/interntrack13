@@ -201,6 +201,20 @@ Route::middleware(['auth', 'role:coordinator'])
                 Route::get('/internship', [CoordinatorGradeController::class, 'internship'])->name('internship');
                 Route::get('/internship/{student}', [CoordinatorGradeController::class, 'internshipShow'])->name('internship.show');
             });
+        // ── InternTrack Reports (CHED SIPP lists and annexes, PDF) ──
+        Route::prefix('intern-reports')
+            ->name('intern-reports.')
+            ->group(function () {
+                $c = \App\Http\Controllers\Coordinator\InternReportController::class;
+                Route::get('/', [$c, 'index'])->name('index');
+                Route::get('/hte-interns', [$c, 'hteInterns'])->name('hte-interns');
+                Route::get('/hte-moa', [$c, 'hteMoa'])->name('hte-moa');
+                Route::get('/moa-files', [$c, 'moaFiles'])->name('moa-files');
+                Route::get('/coordinators', [$c, 'coordinators'])->name('coordinators');
+                Route::get('/annex-c', [$c, 'annexC'])->name('annex-c');
+                Route::get('/annex-d', [$c, 'annexD'])->name('annex-d');
+            });
+
              // ── Student Reports (profile, missing requirements, activities, grades, PDF) ──
         Route::prefix('student-reports')
             ->name('student-reports.')

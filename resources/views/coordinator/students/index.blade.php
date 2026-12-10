@@ -172,10 +172,7 @@
                                 {{-- Student Details --}}
                                 <td class="px-5 py-4">
                                     <div class="flex items-center gap-3">
-                                        <div class="w-9 h-9 rounded-xl bg-blue-100 flex items-center justify-center
-                                                    text-blue-700 text-xs font-bold flex-shrink-0">
-                                            {{ strtoupper(substr($student->first_name, 0, 1)) }}
-                                        </div>
+                                        <x-student-avatar :student="$student" />
                                         <div class="leading-tight">
                                             <p class="font-semibold text-slate-800 whitespace-nowrap">
                                                 {{ $student->first_name }}
@@ -186,6 +183,9 @@
                                                 <span class="text-xs font-mono font-semibold text-slate-500 bg-slate-100 px-1.5 py-0.5 rounded-md">
                                                     {{ $student->student_number }}
                                                 </span>
+                                                @if ($student->block_course_code)
+                                                    <span class="text-xs font-mono font-bold text-blue-700 bg-blue-50 px-1.5 py-0.5 rounded-md">{{ $student->block_course_code }}</span>
+                                                @endif
                                             </div>
                                         </div>
                                     </div>

@@ -59,8 +59,13 @@
                             @php $s = $d->student; @endphp
                             <tr>
                                 <td class="py-3 px-6">
-                                    <p class="font-medium text-slate-700">{{ $s?->full_name }}</p>
-                                    <p class="text-xs text-slate-400">{{ $s?->student_number }}</p>
+                                    <div class="flex items-center gap-3">
+                                        <x-student-avatar :student="$s" />
+                                        <div>
+                                            <p class="font-medium text-slate-700">{{ $s?->full_name }}</p>
+                                            <p class="text-xs text-slate-400">{{ $s?->student_number }}@if ($s?->block_course_code) · {{ $s->block_course_code }}@endif</p>
+                                        </div>
+                                    </div>
                                 </td>
                                 <td class="py-3 px-4 text-slate-600">{{ $s?->program ?: '—' }}</td>
                                 <td class="py-3 px-4 text-slate-600">{{ $s?->block ?: '—' }}</td>
