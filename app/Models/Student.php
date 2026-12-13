@@ -662,6 +662,28 @@ public function getCurrentSchoolIdAttribute(): ?int
         $this->unsetRelation('fieldStudyGrades');
     }
 
+    /**
+     * Passing needs the FULL required hours of the stage (config ojt.required_hours).
+     * Field Study 1 and 2 share one hours total, so the check applies to the Field Study
+     * pass (level 2) and to the Internship pass, not to the Field Study 1 clearance.
+     * Returns null when the hours are done.
+     */
+    public function hoursPassBlocker(string $stage): ?string
+    {
+        $isInternship = $stage === 'Internship';
+        $required     = (int) config('ojt.required_hours.' . ($isInternship ? 'internship' : 'field_study'));
+        $rendered     = (float) ($isInternship ? $this->internship_hours : $this->field_study_hours);
+
+        if (static::reached($rendered, $required)) {
+            return null;
+        }
+
+        return sprintf(
+            'The required %s hours are not complete yet (%s of %d hours).',
+            $stage, static::hm($rendered), $required
+        );
+    }
+
     /** Why this Field Study level cannot be completed yet (null = it can). */
     public function fieldStudyPassBlocker(int $level): ?string
     {
@@ -683,6 +705,10 @@ public function getCurrentSchoolIdAttribute(): ?int
 
         if (! $b) {
             return "No Field Study {$level} activity has been checked yet.";
+        }
+
+        if ($level === 2 && ($hours = $this->hoursPassBlocker('Field Study'))) {
+            return $hours;
         }
 
         if ($level === 2) {
@@ -944,6 +970,10 @@ public function markFieldStudyCompleted(): void
 
         if (! $this->hasAllRequiredApproved('Internship', 'initial')) {
             return 'All required Internship requirements must be approved first.';
+        }
+
+        if ($hours = $this->hoursPassBlocker('Internship')) {
+            return $hours;
         }
 
         $evaluation = $this->confirmedInternshipEvaluation($deployment);
