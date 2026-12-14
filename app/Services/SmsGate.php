@@ -12,10 +12,11 @@ use Illuminate\Support\Str;
 /**
  * Decides which texts are really sent, so the TextBee quota is spent only on what matters.
  *
- * queue()  is called when a notice is created. It only writes a "pending" row (never throws, never slow).
- * flush()  runs every minute (sms:flush) and sends the due rows, one text per student at a time:
+ * queue()  is called when a notice is created. It writes a "pending" row (never throws) and the text is
+ *          sent right after the page has answered, so it does not need the scheduler (no waiting time).
+ * flush()  also runs every minute (sms:flush) to catch what is still waiting (outside the sending hours,
+ *          retries) and sends the due rows, one text per student at a time:
  *          - only between the quiet-hours window (default 8 AM - 8 PM Manila),
- *          - skipped when the student already read the same notice in the app,
  *          - several waiting notices of one student are merged into a single text,
  *          - stops at the per-student daily cap, the daily limit and the monthly limit.
  */
@@ -61,11 +62,33 @@ class SmsGate
                 'title'      => $title,
                 'message'    => $message,
                 'status'     => 'pending',
-                'send_after' => self::inWindow(now()->addMinutes($settings->delay_minutes), $settings),
+                'send_after' => self::inWindow(now(), $settings),
             ]);
+
+            self::sendAfterResponse();
         } catch (\Throwable $e) {
             report($e);
         }
+    }
+
+    /** Sends the new text(s) once, right after the response (works without cron). */
+    private static function sendAfterResponse(): void
+    {
+        if (! config('sms.send_after_response', true) || app()->bound('sms.flush_scheduled')) {
+            return;
+        }
+
+        app()->instance('sms.flush_scheduled', true);
+
+        app()->terminating(function () {
+            app()->forgetInstance('sms.flush_scheduled');
+
+            try {
+                app(self::class)->flush();
+            } catch (\Throwable $e) {
+                report($e);
+            }
+        });
     }
 
     /** Sends every due text. Returns how many were sent, failed, skipped, merged or moved to later. */

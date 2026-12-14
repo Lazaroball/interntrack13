@@ -35,6 +35,7 @@ class SmsNotificationsTest extends TestCase
             'sms.driver'           => 'textbee',
             'sms.textbee.api_key'  => 'secret-key',
             'sms.textbee.device_id' => 'dev-1',
+            'sms.send_after_response' => false, // tests call sms:flush themselves
         ]);
 
         // 10:00 in Manila: inside the sending hours.
@@ -92,7 +93,7 @@ class SmsNotificationsTest extends TestCase
         $this->assertSame(0, SmsLog::count());
     }
 
-    public function test_an_important_event_queues_a_text_after_the_delay(): void
+    public function test_an_important_event_queues_a_text_that_is_due_at_once(): void
     {
         $s = $this->student();
         $this->accept($s);
@@ -101,7 +102,7 @@ class SmsNotificationsTest extends TestCase
         $this->assertSame('stage.accepted', $row->event);
         $this->assertSame('+639171234567', $row->to);
         $this->assertSame('pending', $row->status);
-        $this->assertTrue($row->send_after->gt(now()), 'waits a few minutes first');
+        $this->assertTrue($row->send_after->lte(now()), 'no waiting time: due right away');
 
         // The in-app notice exists as always.
         $this->assertSame(1, $s->user->notifications()->count());
@@ -160,11 +161,7 @@ class SmsNotificationsTest extends TestCase
     {
         $this->accept($this->student());
 
-        // Not yet due.
-        Artisan::call('sms:flush');
-        Http::assertNothingSent();
-
-        $this->later();
+        // No waiting time: due at once.
         Artisan::call('sms:flush');
 
         Http::assertSentCount(1);
@@ -402,7 +399,6 @@ class SmsNotificationsTest extends TestCase
             'monthly_limit'     => 250,
             'quiet_start'       => '09:00',
             'quiet_end'         => '18:00',
-            'delay_minutes'     => 5,
         ])->assertSessionHasNoErrors();
 
         $s = SmsSetting::current();
@@ -417,7 +413,7 @@ class SmsNotificationsTest extends TestCase
     {
         $this->actingAs($this->user('admin'))->put(route('admin.sms.update'), [
             'enabled' => '1', 'per_student_daily' => 2, 'daily_limit' => 45, 'monthly_limit' => 300,
-            'quiet_start' => '08:00', 'quiet_end' => '20:00', 'delay_minutes' => 3,
+            'quiet_start' => '08:00', 'quiet_end' => '20:00',
         ])->assertSessionHasNoErrors();
 
         $this->accept($this->student());
@@ -430,7 +426,7 @@ class SmsNotificationsTest extends TestCase
     {
         $this->actingAs($this->user('admin'))->put(route('admin.sms.update'), [
             'per_student_daily' => 2, 'daily_limit' => 45, 'monthly_limit' => 300,
-            'quiet_start' => '20:00', 'quiet_end' => '08:00', 'delay_minutes' => 3,
+            'quiet_start' => '20:00', 'quiet_end' => '08:00',
         ])->assertSessionHasErrors('quiet_end');
     }
 
@@ -460,5 +456,20 @@ class SmsNotificationsTest extends TestCase
             ->assertSessionHasErrors('number');
 
         Http::assertNothingSent();
+    }
+
+    public function test_the_text_goes_out_right_after_the_response_without_the_scheduler(): void
+    {
+        config(['sms.send_after_response' => true]);
+
+        $s = $this->student();
+        $this->accept($s);
+        $this->assertSame('pending', SmsLog::sole()->status, 'still waiting while the page is being answered');
+
+        $this->app->terminate();   // the response has gone out
+
+        $row = SmsLog::sole();
+        $this->assertSame('sent', $row->status);
+        Http::assertSentCount(1);
     }
 }

@@ -33,7 +33,7 @@
                     name="email"
                     type="text"
                     value="{{ old('email') }}"
-                    placeholder="Student ID"
+                    placeholder="Username"
                     autocomplete="username"
                     autocapitalize="none"
                     autofocus

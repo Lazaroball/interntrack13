@@ -118,16 +118,13 @@
     {{-- ── Field Study / Internship Status ── --}}
     <div class="bg-white rounded-2xl border border-slate-100 shadow-sm shadow-blue-50 overflow-hidden">
         <div class="px-6 py-4 bg-slate-50 border-b border-slate-100">
-            <h2 class="text-sm font-bold text-slate-800">Field Study / Internship Status</h2>
+            <h2 class="text-sm font-bold text-slate-800">{{ $student->active_stage }} Status</h2>
         </div>
         <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 p-6">
+            {{-- One stage at a time: a Field Study student only sees Field Study hours. --}}
             <div>
-                <p class="text-xs font-semibold text-slate-500 mb-1">Field Study Hours</p>
-               <p class="text-lg font-extrabold text-slate-800">{{ \App\Models\Student::hm($student->field_study_hours) }}</p>
-            </div>
-            <div>
-                <p class="text-xs font-semibold text-slate-500 mb-1">Internship Hours</p>
-               <p class="text-lg font-extrabold text-slate-800">{{ \App\Models\Student::hm($student->internship_hours) }}</p>
+                <p class="text-xs font-semibold text-slate-500 mb-1">{{ $student->active_stage }} Hours</p>
+               <p class="text-lg font-extrabold text-slate-800">{{ \App\Models\Student::hm($student->active_stage === 'Internship' ? $student->internship_hours : $student->field_study_hours) }}</p>
             </div>
             <div>
                 <p class="text-xs font-semibold text-slate-500 mb-1">Eligibility</p>
@@ -163,10 +160,6 @@
             <div class="flex items-center justify-between px-6 py-3.5 text-sm">
                 <span class="font-semibold text-slate-500">Imported Student</span>
                 <span class="text-slate-700">{{ $student->is_imported ? 'Yes' : 'No' }}</span>
-            </div>
-            <div class="flex items-center justify-between px-6 py-3.5 text-sm">
-                <span class="font-semibold text-slate-500">Late Enrollee</span>
-                <span class="text-slate-700">{{ $student->is_late_enrollee ? 'Yes' : 'No' }}</span>
             </div>
             <div class="flex items-center justify-between px-6 py-3.5 text-sm">
                 <span class="font-semibold text-slate-500">Enrollment Form</span>

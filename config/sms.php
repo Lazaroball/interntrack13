@@ -7,6 +7,9 @@ return [
     // Shown at the start of every text.
     'prefix' => env('SMS_PREFIX', 'InternTrack'),
 
+    // true = a text is sent right after the page answers (no waiting, no cron needed). false = only sms:flush sends.
+    'send_after_response' => env('SMS_SEND_AFTER_RESPONSE', true),
+
     'timezone' => 'Asia/Manila',
 
     // A single text is 160 characters. Longer messages are cut so one event costs one text.

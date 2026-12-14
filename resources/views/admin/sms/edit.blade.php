@@ -104,11 +104,6 @@
                             <p class="text-[11px] text-slate-400 mt-1">Notices waiting together are merged into one text.</p>
                         </div>
                         <div>
-                            <label class="block text-xs font-semibold text-slate-500 mb-1">Wait before sending (minutes)</label>
-                            <input type="number" name="delay_minutes" min="0" max="60" value="{{ old('delay_minutes', $settings->delay_minutes) }}" class="w-full rounded-xl border-slate-200 text-sm focus:border-blue-500 focus:ring-blue-500">
-                            <p class="text-[11px] text-slate-400 mt-1">No text is sent if the student already read the notice in the app.</p>
-                        </div>
-                        <div>
                             <label class="block text-xs font-semibold text-slate-500 mb-1">Send texts from (Manila time)</label>
                             <input type="time" name="quiet_start" value="{{ old('quiet_start', $settings->quiet_start) }}" class="w-full rounded-xl border-slate-200 text-sm focus:border-blue-500 focus:ring-blue-500">
                         </div>

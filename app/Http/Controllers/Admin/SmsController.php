@@ -41,7 +41,6 @@ class SmsController extends Controller
             'monthly_limit'     => ['required', 'integer', 'min:0', 'max:100000'],
             'quiet_start'       => ['required', 'date_format:H:i'],
             'quiet_end'         => ['required', 'date_format:H:i', 'after:quiet_start'],
-            'delay_minutes'     => ['required', 'integer', 'min:0', 'max:60'],
         ], [
             'quiet_end.after' => 'The last sending time must be later than the first sending time.',
         ]);
@@ -54,7 +53,6 @@ class SmsController extends Controller
             'monthly_limit'     => $data['monthly_limit'],
             'quiet_start'       => $data['quiet_start'],
             'quiet_end'         => $data['quiet_end'],
-            'delay_minutes'     => $data['delay_minutes'],
         ]);
 
         ActivityLog::record('update', 'sms_settings', 'SMS settings updated (' . ($request->boolean('enabled') ? 'on' : 'off') . ').');
