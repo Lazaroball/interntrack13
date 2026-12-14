@@ -43,7 +43,7 @@ class AdminProgramsTest extends TestCase
     public function test_the_admin_adds_a_program_with_a_group_heading_and_it_shows_in_the_catalog(): void
     {
         $this->actingAs($this->user('admin'))->post(route('admin.programs.store'), [
-            'code' => 'bsed  mapeh', 'name' => 'BSEd MAPEH', 'group_label' => 'Arts and Sports',
+            'name' => 'BSEd  MAPEH', 'group_label' => 'Arts and Sports',
         ])->assertSessionHasNoErrors();
 
         $p = Program::where('code', 'BSED MAPEH')->firstOrFail();
@@ -55,8 +55,8 @@ class AdminProgramsTest extends TestCase
     public function test_a_duplicate_or_bad_code_is_refused(): void
     {
         $admin = $this->user('admin');
-        $this->actingAs($admin)->post(route('admin.programs.store'), ['code' => 'bped', 'name' => 'x'])->assertSessionHasErrors('code');
-        $this->actingAs($admin)->post(route('admin.programs.store'), ['code' => 'BAD/CODE', 'name' => 'x'])->assertSessionHasErrors('code');
+        $this->actingAs($admin)->post(route('admin.programs.store'), ['name' => 'bped'])->assertSessionHasErrors('name');
+        $this->actingAs($admin)->post(route('admin.programs.store'), ['name' => 'BAD/NAME'])->assertSessionHasErrors('name');
         $this->assertSame(8, Program::count());
     }
 
@@ -74,7 +74,7 @@ class AdminProgramsTest extends TestCase
     public function test_a_program_in_use_cannot_be_deleted_but_an_unused_one_can(): void
     {
         $admin = $this->user('admin');
-        $this->actingAs($admin)->post(route('admin.programs.store'), ['code' => 'TEMP', 'name' => 'Temp'])->assertSessionHasNoErrors();
+        $this->actingAs($admin)->post(route('admin.programs.store'), ['name' => 'Temp'])->assertSessionHasNoErrors();
 
         DB::table('program_blocks')->insert(['program' => 'BPED', 'name' => '1', 'created_at' => now(), 'updated_at' => now()]);
         $this->actingAs($admin)->delete(route('admin.programs.destroy', Program::where('code', 'BPED')->first()))
@@ -84,6 +84,12 @@ class AdminProgramsTest extends TestCase
         $this->actingAs($admin)->delete(route('admin.programs.destroy', Program::where('code', 'TEMP')->first()))
             ->assertSessionHas('success');
         $this->assertFalse(Program::where('code', 'TEMP')->exists());
+    }
+
+    public function test_the_add_form_has_no_code_box(): void
+    {
+        $this->actingAs($this->user('admin'))->get(route('admin.programs.index'))->assertOk()
+            ->assertDontSee('name="code"', false)->assertSee('name="group_label"', false);
     }
 
     public function test_the_code_cannot_be_changed_by_an_update(): void
@@ -101,7 +107,7 @@ class AdminProgramsTest extends TestCase
     public function test_a_new_program_can_be_given_to_a_new_program_head_with_blocks(): void
     {
         $admin = $this->user('admin');
-        $this->actingAs($admin)->post(route('admin.programs.store'), ['code' => 'BSED MAPEH', 'name' => 'BSEd MAPEH', 'group_label' => 'Arts and Sports']);
+        $this->actingAs($admin)->post(route('admin.programs.store'), ['name' => 'BSEd MAPEH', 'group_label' => 'Arts and Sports']);
 
         $this->actingAs($admin)->get(route('admin.users.create'))->assertOk()->assertSee('BSEd MAPEH')->assertSee('Arts and Sports');
 

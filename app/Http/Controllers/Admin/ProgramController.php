@@ -24,28 +24,35 @@ class ProgramController extends Controller
 
     public function store(Request $request)
     {
-        $request->merge(['code' => Program::normalizeCode($request->input('code'))]);
+        // The code is made from the name (same format as students.program) and is never typed by the admin.
+        $request->merge(['name' => trim((string) $request->input('name'))]);
 
         $data = $request->validate([
-            'code'        => ['required', 'string', 'max:100', 'regex:/^[A-Z0-9][A-Z0-9 \-]*$/', Rule::unique('programs', 'code')],
             'name'        => ['required', 'string', 'max:100'],
             'group_label' => ['nullable', 'string', 'max:100'],
-        ], [
-            'code.regex'  => 'The code may only have letters, numbers, spaces and dashes. It is what the "Course" column of the student list must say.',
-            'code.unique' => 'That program code already exists.',
         ]);
 
+        $code = Program::normalizeCode($data['name']);
+
+        if (! preg_match('/^[A-Z0-9][A-Z0-9 \-]*$/', $code)) {
+            return back()->withInput()->withErrors(['name' => 'Use only letters, numbers, spaces and dashes in the program name.']);
+        }
+
+        if (Program::where('code', $code)->exists()) {
+            return back()->withInput()->withErrors(['name' => 'That program already exists.']);
+        }
+
         $program = Program::create([
-            'code'        => $data['code'],
-            'name'        => trim($data['name']),
+            'code'        => $code,
+            'name'        => $data['name'],
             'group_label' => filled($data['group_label'] ?? null) ? trim($data['group_label']) : null,
             'is_active'   => true,
             'sort_order'  => (int) Program::max('sort_order') + 1,
         ]);
 
-        ActivityLog::record('create', 'program', "Program {$program->code} added.");
+        ActivityLog::record('create', 'program', "Program {$program->name} added.");
 
-        return back()->with('success', "Program {$program->code} added. It now shows when you create or edit a Program Head or Supervising Teacher.");
+        return back()->with('success', "Program {$program->name} added. It now shows when you create or edit a Program Head or Supervising Teacher.");
     }
 
     public function update(Request $request, Program $program)
@@ -62,20 +69,20 @@ class ProgramController extends Controller
             'is_active'   => $request->boolean('is_active'),
         ]);
 
-        ActivityLog::record('update', 'program', "Program {$program->code} updated (" . ($program->is_active ? 'on' : 'off') . ').');
+        ActivityLog::record('update', 'program', "Program {$program->name} updated (" . ($program->is_active ? 'on' : 'off') . ').');
 
-        return back()->with('success', "Program {$program->code} saved.");
+        return back()->with('success', "Program {$program->name} saved.");
     }
 
     public function destroy(Program $program)
     {
         if ($program->inUse()) {
-            return back()->with('error', "Program {$program->code} is in use, so it cannot be deleted. Switch it off instead.");
+            return back()->with('error', "Program {$program->name} is in use, so it cannot be deleted. Switch it off instead.");
         }
 
         $program->delete();
-        ActivityLog::record('delete', 'program', "Program {$program->code} deleted.");
+        ActivityLog::record('delete', 'program', "Program {$program->name} deleted.");
 
-        return back()->with('success', "Program {$program->code} deleted.");
+        return back()->with('success', "Program {$program->name} deleted.");
     }
 }

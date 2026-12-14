@@ -30,15 +30,11 @@
                   class="bg-white rounded-2xl border border-slate-100 shadow-sm shadow-blue-50 p-6">
                 @csrf
                 <h2 class="text-base font-extrabold text-slate-800">Add a program</h2>
-                <div class="grid grid-cols-1 md:grid-cols-4 gap-4 mt-4">
-                    <div>
-                        <label class="block text-xs font-semibold text-slate-500 mb-1">Code <span class="text-blue-500">*</span></label>
-                        <input type="text" name="code" value="{{ old('code') }}" maxlength="100" required placeholder="e.g. BSED MAPEH" class="{{ $field }} uppercase">
-                        <p class="text-[11px] text-slate-400 mt-1">Must match the "Course" column of the student list. It cannot be changed later.</p>
-                    </div>
+                <div class="grid grid-cols-1 md:grid-cols-3 gap-4 mt-4">
                     <div>
                         <label class="block text-xs font-semibold text-slate-500 mb-1">Name <span class="text-blue-500">*</span></label>
                         <input type="text" name="name" value="{{ old('name') }}" maxlength="100" required placeholder="e.g. BSEd MAPEH" class="{{ $field }}">
+                        <p class="text-[11px] text-slate-400 mt-1">In the student list, the "Course" column must say this name.</p>
                     </div>
                     <div>
                         <label class="block text-xs font-semibold text-slate-500 mb-1">Group heading</label>
@@ -68,13 +64,12 @@
                             <form method="POST" action="{{ route('admin.programs.update', $p) }}"
                                   class="grid grid-cols-1 md:grid-cols-12 gap-3 items-end">
                                 @csrf @method('PUT')
-                                <div class="md:col-span-2">
-                                    <p class="text-[11px] font-bold uppercase tracking-widest text-slate-400 mb-1">Code</p>
-                                    <p class="text-sm font-mono font-bold text-blue-700">{{ $p->code }}</p>
-                                </div>
-                                <div class="md:col-span-3">
+                                <div class="md:col-span-5">
                                     <label class="block text-[11px] font-bold uppercase tracking-widest text-slate-400 mb-1">Name</label>
                                     <input type="text" name="name" value="{{ $p->name }}" maxlength="100" required class="{{ $field }}">
+                                    @if (\App\Models\Program::normalizeCode($p->name) !== $p->code)
+                                        <p class="text-[11px] text-amber-600 mt-1">The student list "Course" column must still say {{ $p->code }}.</p>
+                                    @endif
                                 </div>
                                 <div class="md:col-span-3">
                                     <label class="block text-[11px] font-bold uppercase tracking-widest text-slate-400 mb-1">Group heading</label>
@@ -100,7 +95,7 @@
 
                             @unless ($used)
                                 <form method="POST" action="{{ route('admin.programs.destroy', $p) }}" class="mt-2 text-right"
-                                      onsubmit="return confirm('Delete the program {{ $p->code }}? This cannot be undone.')">
+                                      onsubmit="return confirm('Delete the program {{ $p->name }}? This cannot be undone.')">
                                     @csrf @method('DELETE')
                                     <button class="text-xs font-semibold text-red-500 hover:text-red-700">Delete</button>
                                 </form>
