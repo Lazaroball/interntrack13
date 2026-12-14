@@ -94,9 +94,34 @@ class ProgramHead extends Model
     | stored as permissions.
     */
 
-    /** [['label' => 'Human Kinetics', 'programs' => [['value' => 'BPED', 'label' => 'BPED'], ...]], ...] */
-    public static function catalog(): array
+    /**
+     * [['label' => 'Human Kinetics', 'programs' => [['value' => 'BPED', 'label' => 'BPED'], ...]], ...]
+     * Active programs from the database (admin > Programs). A switched-off program is only listed
+     * when it is in $keep (the programs this person already has), so it can stay assigned.
+     * Falls back to config/programs.php when the table is empty.
+     */
+    public static function catalog(array $keep = []): array
     {
+        $keep = array_map('strtoupper', $keep);
+
+        try {
+            $rows = \App\Models\Program::orderBy('sort_order')->orderBy('id')->get()
+                ->filter(fn ($p) => $p->is_active || in_array($p->code, $keep, true));
+        } catch (\Throwable $e) {
+            $rows = collect();
+        }
+
+        if ($rows->isNotEmpty()) {
+            return $rows->groupBy(fn ($p) => $p->group_label ?: 'Other programs')
+                ->map(fn ($group, $label) => [
+                    'label'    => $label,
+                    'programs' => $group->map(fn ($p) => [
+                        'value' => $p->code,
+                        'label' => $p->name . ($p->is_active ? '' : ' (switched off)'),
+                    ])->values()->all(),
+                ])->values()->all();
+        }
+
         return collect(config('programs.groups', []))
             ->map(fn ($group) => [
                 'label'    => $group['label'],
@@ -108,10 +133,10 @@ class ProgramHead extends Model
             ->all();
     }
 
-    /** Every allowed program value (uppercase). */
-    public static function allPrograms(): array
+    /** Every allowed program value (uppercase), plus the $keep ones that are switched off. */
+    public static function allPrograms(array $keep = []): array
     {
-        return collect(self::catalog())
+        return collect(self::catalog($keep))
             ->pluck('programs')
             ->flatten(1)
             ->pluck('value')

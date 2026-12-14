@@ -69,6 +69,17 @@ class AdminUserController extends Controller
         return view('admin.users.index', compact('users'));
     }
 
+    /** The programs this user already has (so a switched-off program can stay assigned). */
+    private function currentPrograms(User $user): array
+    {
+        $user->loadMissing(['programHead.programs', 'supervisingTeacher.programs']);
+
+        return collect()
+            ->merge($user->programHead?->programs->pluck('program') ?? [])
+            ->merge($user->supervisingTeacher?->programs->pluck('program') ?? [])
+            ->all();
+    }
+
     // ─────────────────────────────────────────────
     //  CREATE
     // ─────────────────────────────────────────────
@@ -267,7 +278,7 @@ class AdminUserController extends Controller
         return view('admin.users.edit', [
             'user'    => $user,
             'schools' => $this->availableSchools($user->cooperatingTeacher?->partner_school_id),
-            'catalog' => ProgramHead::catalog(),
+            'catalog' => ProgramHead::catalog($this->currentPrograms($user)),
             'blockData' => $this->blockData(),
         ]);
     }
@@ -292,7 +303,7 @@ class AdminUserController extends Controller
             // Program Head only (ignored for every other role)
             'program_title' => ['exclude_unless:role,program_head', 'required', 'string', 'max:100'],
             'programs'      => ['exclude_unless:role,program_head,supervising_teacher', 'required', 'array', 'min:1'],
-            'programs.*'    => ['exclude_unless:role,program_head,supervising_teacher', 'string', Rule::in(ProgramHead::allPrograms())],
+            'programs.*'    => ['exclude_unless:role,program_head,supervising_teacher', 'string', Rule::in(ProgramHead::allPrograms($this->currentPrograms($user)))],
 
             // Cooperating Teacher only (ignored for every other role)
             'partner_school_id' => [

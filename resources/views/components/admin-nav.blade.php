@@ -4,6 +4,7 @@
         ['label' => 'Dashboard',       'route' => 'admin.dashboard',             'active' => 'admin.dashboard'],
         ['label' => 'Student Records', 'route' => 'admin.student-records.index', 'active' => 'admin.student-records.*'],
         ['label' => 'Manage Users',    'route' => 'admin.users.index',           'active' => 'admin.users.*'],
+        ['label' => 'Programs',        'route' => 'admin.programs.index',        'active' => 'admin.programs.*'],
         ['label' => 'Student Blocks',  'route' => 'admin.student-blocks.index',  'active' => 'admin.student-blocks.*'],
         ['label' => 'Stage Dates',      'route' => 'admin.term.edit',             'active' => 'admin.term.*'],
         ['label' => 'SMS',              'route' => 'admin.sms.edit',              'active' => 'admin.sms.*'],

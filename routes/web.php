@@ -127,6 +127,12 @@ Route::middleware(['auth', 'role:admin'])->group(function () {
     Route::put('/admin/sms', [\App\Http\Controllers\Admin\SmsController::class, 'update'])->name('admin.sms.update');
     Route::post('/admin/sms/test', [\App\Http\Controllers\Admin\SmsController::class, 'test'])->name('admin.sms.test');
 
+    // Programs: add one, rename it, set its group heading, switch it on or off
+    Route::get('/admin/programs', [\App\Http\Controllers\Admin\ProgramController::class, 'index'])->name('admin.programs.index');
+    Route::post('/admin/programs', [\App\Http\Controllers\Admin\ProgramController::class, 'store'])->name('admin.programs.store');
+    Route::put('/admin/programs/{program}', [\App\Http\Controllers\Admin\ProgramController::class, 'update'])->whereNumber('program')->name('admin.programs.update');
+    Route::delete('/admin/programs/{program}', [\App\Http\Controllers\Admin\ProgramController::class, 'destroy'])->whereNumber('program')->name('admin.programs.destroy');
+
     // Change a student's block (reason required after acceptance)
     Route::get('/admin/student-blocks', [\App\Http\Controllers\Admin\StudentBlockController::class, 'index'])->name('admin.student-blocks.index');
     Route::put('/admin/student-blocks/{student}', [\App\Http\Controllers\Admin\StudentBlockController::class, 'update'])->whereNumber('student')->name('admin.student-blocks.update');
