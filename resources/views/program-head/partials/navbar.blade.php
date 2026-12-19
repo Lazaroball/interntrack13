@@ -113,6 +113,7 @@
                          x-transition:leave-end="opacity-0 scale-95"
                          class="absolute right-0 mt-2 w-48 bg-white rounded-xl border border-slate-100
                                 shadow-lg shadow-slate-200/60 py-1 z-50" role="menu">
+@include('partials.role-switcher')
                         <form method="POST" action="{{ route('logout') }}">
                             @csrf
                             <button type="submit" role="menuitem"

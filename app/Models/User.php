@@ -55,6 +55,77 @@ class User extends Authenticatable
 
     /*
     |--------------------------------------------------------------------------
+    | Role switching
+    |--------------------------------------------------------------------------
+    | users.role is the role the account is using right now. The Admin can allow more roles
+    | (user_roles); the account can then switch between them. Staff roles only.
+    */
+
+    /** The roles that can be combined on one account, with their names. */
+    public const SWITCHABLE_ROLES = [
+        'admin'               => 'Admin',
+        'coordinator'         => 'Coordinator',
+        'supervisor'          => 'Supervisor',
+        'program_head'        => 'Program Head',
+        'supervising_teacher' => 'Supervising Teacher',
+    ];
+
+    public function roleGrants()
+    {
+        return $this->hasMany(UserRole::class);
+    }
+
+    /** Every role this account may use (always includes the one in use). */
+    public function authorizedRoles(): array
+    {
+        $roles = $this->roleGrants->pluck('role')->all();
+
+        if (! in_array($this->role, $roles, true)) {
+            $roles[] = $this->role;
+        }
+
+        // Only staff roles can be combined; anything else (a student, say) stays alone.
+        if (! array_key_exists($this->role, self::SWITCHABLE_ROLES)) {
+            return [$this->role];
+        }
+
+        $roles = array_values(array_filter($roles, fn ($r) => array_key_exists($r, self::SWITCHABLE_ROLES)));
+
+        usort($roles, fn ($a, $b) => array_search($a, array_keys(self::SWITCHABLE_ROLES), true) <=> array_search($b, array_keys(self::SWITCHABLE_ROLES), true));
+
+        return $roles;
+    }
+
+    public function hasMultipleRoles(): bool
+    {
+        return count($this->authorizedRoles()) > 1;
+    }
+
+    public function canSwitchTo(string $role): bool
+    {
+        return in_array($role, $this->authorizedRoles(), true);
+    }
+
+    /** Does the account have the profile (coordinator, supervisor...) that the role needs? */
+    public function hasProfileFor(string $role): bool
+    {
+        return match ($role) {
+            'admin'               => true,
+            'coordinator'         => $this->coordinator()->exists(),
+            'supervisor'          => $this->supervisor()->exists(),
+            'program_head'        => $this->programHead()->exists(),
+            'supervising_teacher' => $this->supervisingTeacher()->exists(),
+            default               => false,
+        };
+    }
+
+    public static function roleLabel(?string $role): string
+    {
+        return self::SWITCHABLE_ROLES[$role] ?? ucwords(str_replace('_', ' ', (string) $role));
+    }
+
+    /*
+    |--------------------------------------------------------------------------
     | Role Helper Methods
     |--------------------------------------------------------------------------
     */

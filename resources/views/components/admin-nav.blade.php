@@ -8,7 +8,10 @@
 
     $adminNav = [
         $link('Dashboard', 'admin.dashboard', 'admin.dashboard'),
-        $link('Manage Users', 'admin.users.index', 'admin.users.*'),
+        ['label' => 'Users', 'children' => [
+            $link('Manage Users', 'admin.users.index', 'admin.users.*'),
+            $link('Role Access', 'admin.role-access.index', 'admin.role-access.*'),
+        ]],
 
         ['label' => 'Students', 'children' => [
             $link('Student Records', 'admin.student-records.index', 'admin.student-records.*'),
@@ -147,6 +150,7 @@
     Profile
 </a>
 <div class="my-1 border-t border-slate-100"></div>
+@include('partials.role-switcher')
                         <form method="POST" action="{{ route('logout') }}">
                             @csrf
                             <button type="submit" role="menuitem"

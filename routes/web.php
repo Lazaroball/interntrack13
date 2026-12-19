@@ -127,6 +127,10 @@ Route::middleware(['auth', 'role:admin'])->group(function () {
     Route::put('/admin/sms', [\App\Http\Controllers\Admin\SmsController::class, 'update'])->name('admin.sms.update');
     Route::post('/admin/sms/test', [\App\Http\Controllers\Admin\SmsController::class, 'test'])->name('admin.sms.test');
 
+    // Role access: which staff roles an account may switch between
+    Route::get('/admin/role-access', [\App\Http\Controllers\Admin\RoleAccessController::class, 'index'])->name('admin.role-access.index');
+    Route::put('/admin/role-access/{user}', [\App\Http\Controllers\Admin\RoleAccessController::class, 'update'])->whereNumber('user')->name('admin.role-access.update');
+
     // Programs: add one, rename it, set its group heading, switch it on or off
     Route::get('/admin/programs', [\App\Http\Controllers\Admin\ProgramController::class, 'index'])->name('admin.programs.index');
     Route::post('/admin/programs', [\App\Http\Controllers\Admin\ProgramController::class, 'store'])->name('admin.programs.store');
@@ -902,6 +906,9 @@ Route::prefix('student-logs')->name('logs.')->group(function () {
 | Redirect After Login
 |--------------------------------------------------------------------------
 */
+
+// An account with more than one role switches between them (only roles the Admin assigned)
+Route::middleware('auth')->post('/role/switch', \App\Http\Controllers\RoleSwitchController::class)->name('role.switch');
 
 Route::middleware('auth')->get('/dashboard', function () {
     return match (auth()->user()->role) {
