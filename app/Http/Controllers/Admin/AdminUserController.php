@@ -334,7 +334,8 @@ class AdminUserController extends Controller
             default               => [],
         };
 
-        $blocks = $validated['role'] === 'program_head' ? $this->checkBlocks($request, $programs) : null;
+        // Blocks are no longer edited here. They have their own page (Admin > Blocks).
+        $blocks = null;
         $codes  = $validated['role'] === 'supervising_teacher' ? $this->checkCodes($request, $programs) : null;
 
         // Also checked BEFORE anything is saved.
@@ -425,7 +426,7 @@ class AdminUserController extends Controller
                 ]);
 
                 $head->syncPrograms($programs);
-                $this->saveBlocks($blocks);
+                // Blocks are not touched here (Admin > Blocks).
             }
 
             // Create Supervising Teacher profile + programs
@@ -493,8 +494,7 @@ class AdminUserController extends Controller
 
                 $before = $user->programHead->programList();
                 $user->programHead->syncPrograms($programs);
-                $this->saveBlocks($blocks, true);
-
+                
                 $after = $user->programHead->fresh()->programList();
                 if ($before !== $after) {
                     Notices::programHead($user->programHead, 'head.programs_changed', ['programs' => implode(', ', $after) ?: 'none'], route('program-head.students.index'));
@@ -837,35 +837,37 @@ class AdminUserController extends Controller
     }
 
     /**
-     * Program Head form: blocks[PROGRAM] = "1, 2, 3". Returns [program => names] for the
-     * programs that were sent. A program that was not sent keeps its blocks.
+     * New Program Head form: block_counts[PROGRAM] = 3 (how many blocks that program has).
+     * Returns [program => names] for the programs that were sent with a number. A program with an
+     * empty box keeps the blocks it has.
      */
     private function checkBlocks(Request $request, array $programs): array
     {
-        $input  = (array) $request->input('blocks', []);
+        $input  = (array) $request->input('block_counts', []);
         $result = [];
 
         foreach ($programs as $program) {
-            if (! array_key_exists($program, $input)) {
+            $raw = $input[$program] ?? null;
+
+            if ($raw === null || trim((string) $raw) === '') {
                 continue;
             }
 
-            $parsed = ProgramBlock::parseNames(is_string($input[$program]) ? $input[$program] : '');
-
-            if ($parsed['invalid']) {
+            if (! ctype_digit(trim((string) $raw)) || (int) $raw > ProgramBlock::MAX_BLOCKS) {
                 throw ValidationException::withMessages([
-                    'blocks' => "Blocks of {$program} can only use letters, numbers, spaces and dashes, up to 20 characters. Check: "
-                        . implode(', ', $parsed['invalid']) . '.',
+                    'blocks' => "Number of blocks for {$program} must be a whole number from 0 to " . ProgramBlock::MAX_BLOCKS . '.',
                 ]);
             }
 
-            if ($stuck = ProgramBlock::removalsWithStudents($program, $parsed['names'])) {
+            $names = ProgramBlock::namesForCount($program, (int) $raw);
+
+            if ($stuck = ProgramBlock::removalsWithStudents($program, $names)) {
                 throw ValidationException::withMessages([
                     'blocks' => "{$program}: Block " . implode(', ', $stuck) . ' still has students, so it cannot be removed.',
                 ]);
             }
 
-            $result[$program] = $parsed['names'];
+            $result[$program] = $names;
         }
 
         return $result;

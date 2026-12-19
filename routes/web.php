@@ -134,6 +134,8 @@ Route::middleware(['auth', 'role:admin'])->group(function () {
     Route::delete('/admin/programs/{program}', [\App\Http\Controllers\Admin\ProgramController::class, 'destroy'])->whereNumber('program')->name('admin.programs.destroy');
 
     // Change a student's block (reason required after acceptance)
+    Route::get('/admin/blocks', [\App\Http\Controllers\Admin\BlockController::class, 'index'])->name('admin.blocks.index');
+    Route::put('/admin/blocks', [\App\Http\Controllers\Admin\BlockController::class, 'update'])->name('admin.blocks.update');
     Route::get('/admin/student-blocks', [\App\Http\Controllers\Admin\StudentBlockController::class, 'index'])->name('admin.student-blocks.index');
     Route::put('/admin/student-blocks/{student}', [\App\Http\Controllers\Admin\StudentBlockController::class, 'update'])->whereNumber('student')->name('admin.student-blocks.update');
 });

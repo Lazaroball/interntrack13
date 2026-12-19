@@ -16,7 +16,14 @@ class StudentBlockController extends Controller
     public function index(Request $request)
     {
         $search   = trim((string) $request->query('search', ''));
+        $program  = strtoupper(trim((string) $request->query('program', '')));
+        $block    = trim((string) $request->query('block', ''));
+        $choices  = ProgramBlock::choices();
+
         $students = Student::query()
+            ->when($program !== '', fn ($q) => $q->where('program', $program))
+            ->when($block === '__none', fn ($q) => $q->where(fn ($w) => $w->whereNull('block')->orWhere('block', '')))
+            ->when($block !== '' && $block !== '__none', fn ($q) => $q->where('block', strtoupper($block)))
             ->when($search !== '', fn ($q) => $q->where(function ($w) use ($search) {
                 $w->where('student_number', 'like', "%{$search}%")
                     ->orWhere('first_name', 'like', "%{$search}%")
@@ -28,7 +35,15 @@ class StudentBlockController extends Controller
         return view('admin.student-blocks.index', [
             'students' => $students,
             'search'   => $search,
-            'choices'  => ProgramBlock::choices(),
+            'choices'  => $choices,
+            'program'  => $program,
+            'block'    => $block,
+            // Programs that have students or blocks, and the block names for the Block filter.
+            'programs' => Student::query()->whereNotNull('program')->where('program', '!=', '')->distinct()->orderBy('program')->pluck('program')
+                ->merge(array_keys($choices))->unique()->sort()->values()->all(),
+            'blockFilter' => $program !== ''
+                ? ($choices[$program] ?? [])
+                : collect($choices)->flatten()->unique()->sort(SORT_NATURAL)->values()->all(),
         ]);
     }
 

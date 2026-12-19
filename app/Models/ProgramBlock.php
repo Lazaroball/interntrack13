@@ -8,6 +8,9 @@ use Illuminate\Support\Facades\DB;
 /** A block of a program. Added by the admin, chosen by the Program Head for his students. */
 class ProgramBlock extends Model
 {
+    /** The most blocks one program can have. */
+    public const MAX_BLOCKS = 30;
+
     protected $fillable = ['program', 'name'];
 
     public function courseCodes()
@@ -48,6 +51,35 @@ class ProgramBlock extends Model
     public static function studentsIn(string $program, string $name)
     {
         return Student::query()->where('program', $program)->where('block', $name);
+    }
+
+    /**
+     * The block names a program should have when it has $count blocks.
+     * Keeps the existing blocks, adds the next numbers (1, 2, 3...) when the count goes up,
+     * and drops the last ones when it goes down.
+     */
+    public static function namesForCount(string $program, int $count): array
+    {
+        $existing = static::where('program', $program)->pluck('name')->all();
+        usort($existing, 'strnatcasecmp');
+
+        if ($count <= count($existing)) {
+            return array_slice($existing, 0, max(0, $count));
+        }
+
+        $names = $existing;
+        $n     = 1;
+
+        while (count($names) < $count) {
+            if (! in_array((string) $n, $names, true)) {
+                $names[] = (string) $n;
+            }
+            $n++;
+        }
+
+        usort($names, 'strnatcasecmp');
+
+        return $names;
     }
 
     /** Existing blocks of $program that the new list would remove, and that still have students. */

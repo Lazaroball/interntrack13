@@ -113,7 +113,7 @@ class AdminProgramsTest extends TestCase
 
         $this->actingAs($admin)->post(route('admin.users.store'), [
             'first_name' => 'Mae', 'last_name' => 'Head', 'email' => 'mae@test.local', 'role' => 'program_head',
-            'programs' => ['BSED MAPEH'], 'program_title' => 'Arts and Sports', 'blocks' => ['BSED MAPEH' => '1, 2'],
+            'programs' => ['BSED MAPEH'], 'program_title' => 'Arts and Sports', 'block_counts' => ['BSED MAPEH' => '2'],
             'password' => 'password123', 'password_confirmation' => 'password123',
         ])->assertSessionDoesntHaveErrors();
 

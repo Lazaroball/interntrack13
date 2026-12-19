@@ -11,7 +11,7 @@ use Illuminate\Support\Facades\DB;
 use Tests\TestCase;
 
 /**
- * Blocks are added by the admin on the Program Head account.
+ * The admin gives the number of blocks when adding a Program Head, and changes it later on the Blocks page.
  * Course codes (per block and stage) are assigned by the admin on the Supervising Teacher account.
  * Needs MySQL/MariaDB (some older migrations use MySQL-only SQL).
  */
@@ -64,40 +64,69 @@ class ProgramBlocksTest extends TestCase
         ]);
     }
 
-    public function test_admin_adds_blocks_on_the_program_head_account(): void
+    public function test_admin_gives_the_number_of_blocks_when_adding_a_program_head(): void
     {
-        $this->account('program_head', [$this->p1()], ['blocks' => [$this->p1() => '2, 1, 2, b']])->assertSessionDoesntHaveErrors();
+        $this->account('program_head', [$this->p1()], ['block_counts' => [$this->p1() => '3']])->assertSessionDoesntHaveErrors();
 
-        $this->assertSame(['1', '2', 'B'], $this->blockNames($this->p1()));
+        $this->assertSame(['1', '2', '3'], $this->blockNames($this->p1()));
     }
 
-    public function test_blocks_can_be_edited_and_removed_until_students_are_in_them(): void
+    public function test_an_empty_number_keeps_the_blocks_and_a_bad_number_is_refused(): void
     {
-        $this->account('program_head', [$this->p1()], ['blocks' => [$this->p1() => '1, 2, 3']]);
+        ProgramBlock::create(['program' => $this->p1(), 'name' => '1']);
+
+        $this->account('program_head', [$this->p1()], ['block_counts' => [$this->p1() => '']])->assertSessionDoesntHaveErrors();
+        $this->assertSame(['1'], $this->blockNames($this->p1()));
+
+        $this->account('program_head', [$this->p2()], ['block_counts' => [$this->p2() => 'abc']], 'Bad')->assertSessionHasErrors('blocks');
+        $this->assertSame(1, User::where('role', 'program_head')->count(), 'nothing is created for the bad number');
+        $this->assertSame([], $this->blockNames($this->p2()));
+    }
+
+    public function test_editing_a_user_no_longer_changes_blocks(): void
+    {
+        $this->account('program_head', [$this->p1()], ['block_counts' => [$this->p1() => '2']]);
         $head = User::where('role', 'program_head')->first();
-        $edit = fn (string $blocks) => $this->actingAs($this->admin)->put(route('admin.users.update', $head), [
+
+        $this->actingAs($this->admin)->put(route('admin.users.update', $head), [
             'first_name' => 'Pat', 'last_name' => 'Tester', 'email' => $head->email, 'role' => 'program_head',
             'program_title' => 'Human Kinetics', 'programs' => [$this->p1()], 'status' => 1,
-            'blocks' => [$this->p1() => $blocks],
-        ]);
+            'block_counts' => [$this->p1() => '5'], 'blocks' => [$this->p1() => '1, 2, 3, 4'],
+        ])->assertSessionDoesntHaveErrors();
 
-        $edit('1, 2, 3, 4')->assertSessionDoesntHaveErrors();
+        $this->assertSame(['1', '2'], $this->blockNames($this->p1()));
+
+        $this->actingAs($this->admin)->get(route('admin.users.edit', $head))
+            ->assertOk()->assertDontSee('name="block_counts[', false)->assertDontSee('name="blocks[', false)
+            ->assertSee(route('admin.blocks.index'), false);
+    }
+
+    public function test_blocks_page_changes_the_number_until_students_are_in_the_blocks(): void
+    {
+        $set = fn (int $n) => $this->actingAs($this->admin)->put(route('admin.blocks.update'), ['program' => $this->p1(), 'count' => $n]);
+
+        $set(4)->assertSessionHas('success');
         $this->assertSame(['1', '2', '3', '4'], $this->blockNames($this->p1()));
 
-        $edit('1, 2')->assertSessionDoesntHaveErrors();
+        $set(2)->assertSessionHas('success');
         $this->assertSame(['1', '2'], $this->blockNames($this->p1()));
 
         $this->studentIn($this->p1(), '2');
-        $edit('1')->assertSessionHasErrors('blocks');
+        $set(1)->assertSessionHas('error');
         $this->assertSame(['1', '2'], $this->blockNames($this->p1()), 'a block with students stays');
+
+        $set(-1)->assertSessionHasErrors('count');
+        $this->actingAs($this->admin)->put(route('admin.blocks.update'), ['program' => 'NOPE', 'count' => 2])->assertNotFound();
     }
 
-    public function test_a_block_name_with_odd_characters_is_refused_and_nothing_is_created(): void
+    public function test_blocks_page_opens_and_is_for_the_admin_only(): void
     {
-        $this->account('program_head', [$this->p1()], ['blocks' => [$this->p1() => '1, <b>']])->assertSessionHasErrors('blocks');
+        ProgramBlock::create(['program' => $this->p1(), 'name' => '1']);
 
-        $this->assertSame(0, User::where('role', 'program_head')->count());
-        $this->assertSame([], $this->blockNames($this->p1()));
+        $this->actingAs($this->admin)->get(route('admin.blocks.index'))
+            ->assertOk()->assertSee('Number of blocks')->assertDontSee('C211');
+
+        $this->actingAs(User::factory()->create(['role' => 'student']))->get(route('admin.blocks.index'))->assertForbidden();
     }
 
     public function test_admin_assigns_course_codes_per_block_and_stage_on_the_supervising_teacher_account(): void
@@ -180,12 +209,29 @@ class ProgramBlocksTest extends TestCase
         $b1 = ProgramBlock::create(['program' => $this->p1(), 'name' => '1']);
         $b1->courseCodes()->create(['stage_key' => 'field_study_1', 'course_code' => 'C211']);
 
-        $this->actingAs($this->admin)->get(route('admin.users.create'))->assertOk()->assertSee('name="blocks[' . $this->p1() . ']"', false);
+        $this->actingAs($this->admin)->get(route('admin.users.create'))->assertOk()->assertSee('name="block_counts[' . $this->p1() . ']"', false);
 
         $this->account('supervising_teacher', [$this->p1()]);
         $teacher = User::where('role', 'supervising_teacher')->first();
 
         $this->actingAs($this->admin)->get(route('admin.users.edit', $teacher))
             ->assertOk()->assertSee('name="codes[' . $b1->id . '][field_study_1]"', false)->assertSee('C211');
+    }
+
+    public function test_student_blocks_page_can_be_filtered_by_program_and_block(): void
+    {
+        ProgramBlock::create(['program' => $this->p1(), 'name' => '1']);
+        ProgramBlock::create(['program' => $this->p1(), 'name' => '2']);
+        $this->studentIn($this->p1(), '1');
+        $this->studentIn($this->p1(), '2');
+        $this->studentIn($this->p2(), '1');
+
+        $get = fn (array $q) => $this->actingAs($this->admin)->get(route('admin.student-blocks.index', $q));
+
+        $get([])->assertOk()->assertSee('3 students');
+        $get(['program' => $this->p1()])->assertOk()->assertSee('2 students')->assertSee('Block 2');
+        $get(['program' => $this->p1(), 'block' => '2'])->assertOk()->assertSee('1 student');
+        $get(['block' => '1'])->assertOk()->assertSee('2 students');
+        $get(['block' => '__none'])->assertOk()->assertSee('0 students');
     }
 }

@@ -188,15 +188,16 @@ class RoleNotificationsTest extends TestCase
 
     public function test_changing_blocks_or_programs_tells_the_program_head(): void
     {
-        $edit = fn (string $blocks, array $programs) => $this->actingAs($this->admin)->put(route('admin.users.update', $this->headUser), [
+        $edit = fn (array $programs) => $this->actingAs($this->admin)->put(route('admin.users.update', $this->headUser), [
             'first_name' => 'Pat', 'last_name' => 'Head', 'email' => $this->headUser->email, 'role' => 'program_head',
-            'program_title' => 'Human Kinetics', 'programs' => $programs, 'status' => 1, 'blocks' => ['BPED' => $blocks],
+            'program_title' => 'Human Kinetics', 'programs' => $programs, 'status' => 1,
         ]);
 
-        $edit('1, 2, 3', ['BPED'])->assertSessionDoesntHaveErrors();
+        $edit(['BPED'])->assertSessionDoesntHaveErrors();
+        $this->actingAs($this->admin)->put(route('admin.blocks.update'), ['program' => 'BPED', 'count' => 3])->assertSessionHas('success');
         $this->assertTrue($this->has($this->headUser, 'Your blocks were updated'));
 
-        $edit('1, 2, 3', ['BPED', 'BECED'])->assertSessionDoesntHaveErrors();
+        $edit(['BPED', 'BECED'])->assertSessionDoesntHaveErrors();
         $this->assertTrue($this->has($this->headUser, 'Your programs were updated'));
     }
 

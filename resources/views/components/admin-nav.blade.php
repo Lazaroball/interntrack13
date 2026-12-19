@@ -5,6 +5,7 @@
         ['label' => 'Student Records', 'route' => 'admin.student-records.index', 'active' => 'admin.student-records.*'],
         ['label' => 'Manage Users',    'route' => 'admin.users.index',           'active' => 'admin.users.*'],
         ['label' => 'Programs',        'route' => 'admin.programs.index',        'active' => 'admin.programs.*'],
+        ['label' => 'Blocks',          'route' => 'admin.blocks.index',          'active' => 'admin.blocks.*'],
         ['label' => 'Student Blocks',  'route' => 'admin.student-blocks.index',  'active' => 'admin.student-blocks.*'],
         ['label' => 'Stage Dates',      'route' => 'admin.term.edit',             'active' => 'admin.term.*'],
         ['label' => 'SMS',              'route' => 'admin.sms.edit',              'active' => 'admin.sms.*'],

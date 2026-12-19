@@ -16,10 +16,28 @@
                 <div class="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm font-semibold text-red-600">{{ $errors->first() }}</div>
             @endif
 
-            <form method="GET" class="flex gap-3">
+            <form method="GET" class="flex flex-wrap items-center gap-3">
                 <input name="search" value="{{ $search }}" placeholder="Search student number or name"
-                       class="w-full max-w-md rounded-lg border border-slate-200 bg-white px-3 py-2.5 text-sm outline-none focus:ring-2 focus:ring-blue-300">
+                       class="w-full max-w-xs rounded-lg border border-slate-200 bg-white px-3 py-2.5 text-sm outline-none focus:ring-2 focus:ring-blue-300">
+
+                <select name="program" aria-label="Program" onchange="this.form.elements.block.value=''; this.form.submit()"
+                        class="rounded-lg border border-slate-200 bg-white px-3 py-2.5 text-sm outline-none focus:ring-2 focus:ring-blue-300">
+                    <option value="">All programs</option>
+                    @foreach ($programs as $p)<option value="{{ $p }}" @selected($program === $p)>{{ $p }}</option>@endforeach
+                </select>
+
+                <select name="block" aria-label="Block" onchange="this.form.submit()"
+                        class="rounded-lg border border-slate-200 bg-white px-3 py-2.5 text-sm outline-none focus:ring-2 focus:ring-blue-300">
+                    <option value="">All blocks</option>
+                    @foreach ($blockFilter as $b)<option value="{{ $b }}" @selected(strtoupper($block) === $b)>Block {{ $b }}</option>@endforeach
+                    <option value="__none" @selected($block === '__none')>No block yet</option>
+                </select>
+
                 <button class="px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold">Search</button>
+                @if ($search !== '' || $program !== '' || $block !== '')
+                    <a href="{{ route('admin.student-blocks.index') }}" class="text-sm font-semibold text-slate-500 hover:text-slate-800">Clear</a>
+                @endif
+                <span class="text-xs text-slate-400">{{ $students->total() }} student{{ $students->total() === 1 ? '' : 's' }}</span>
             </form>
 
             <div class="bg-white rounded-2xl border border-slate-100 shadow-sm shadow-blue-50 overflow-x-auto">

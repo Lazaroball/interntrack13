@@ -5,6 +5,7 @@
 @php
     $selected  = collect($selected ?? [])->map(fn ($p) => strtoupper($p))->all();
     $blockData = $blockData ?? [];
+    $canSetBlocks = $canSetBlocks ?? false;
     $stages    = \App\Models\ProgramBlock::stages();
     $field     = 'w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-800 outline-none focus:ring-2 focus:ring-blue-300 focus:border-blue-400';
 @endphp
@@ -63,14 +64,23 @@
                                     {{ $p['label'] }}
                                 </label>
 
-                                {{-- Program Head: the blocks of this program --}}
+                                {{-- Program Head: how many blocks this program has (new account only) --}}
                                 <div x-show="on && role === 'program_head'" style="display: none;" class="border-t border-slate-100 px-3 py-3">
-                                    <label class="block text-xs font-semibold text-slate-600 mb-1">Blocks of {{ $p['label'] }}</label>
-                                    <input type="text" name="blocks[{{ $program }}]" value="{{ $blocksValue }}" maxlength="200"
-                                           :disabled="!on || role !== 'program_head'"
-                                           placeholder="e.g. 1, 2, 3"
-                                           class="{{ $field }}">
-                                    <p class="mt-1 text-[11px] text-slate-400">Separate blocks with commas. A block that already has students cannot be removed.</p>
+                                    @if ($canSetBlocks)
+                                        <label class="block text-xs font-semibold text-slate-600 mb-1">Number of blocks of {{ $p['label'] }}</label>
+                                        <input type="number" min="0" max="{{ \App\Models\ProgramBlock::MAX_BLOCKS }}" step="1"
+                                               name="block_counts[{{ $program }}]"
+                                               value="{{ old('block_counts.' . $program, count($blocks) ?: '') }}"
+                                               :disabled="!on || role !== 'program_head'"
+                                               placeholder="e.g. 3"
+                                               class="{{ $field }} sm:w-40">
+                                        <p class="mt-1 text-[11px] text-slate-400">The blocks are named Block 1, Block 2 and so on. Leave empty to keep the blocks this program already has.</p>
+                                    @else
+                                        <p class="text-xs text-slate-500">
+                                            Blocks: <span class="font-semibold text-slate-700">{{ count($blocks) ? count($blocks) : 'none yet' }}</span>.
+                                            Change them on the <a href="{{ route('admin.blocks.index') }}" class="font-semibold text-blue-600 hover:underline">Blocks</a> page.
+                                        </p>
+                                    @endif
                                 </div>
 
                                 {{-- Supervising Teacher: a course code for each block and stage --}}
@@ -108,7 +118,7 @@
                                         <p class="mt-1 text-[11px] text-slate-400">Leave a box empty if that block has no code for that stage yet.</p>
                                     @else
                                         <p class="text-xs text-amber-600 font-semibold">
-                                            {{ $p['label'] }} has no blocks yet. Add them first on the Program Head account, then come back to assign the course codes.
+                                            {{ $p['label'] }} has no blocks yet. Add them first on the Blocks page, then come back to assign the course codes.
                                         </p>
                                     @endif
                                 </div>
