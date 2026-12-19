@@ -1,17 +1,47 @@
 {{-- resources/views/components/admin-nav.blade.php --}}
 @php
-    $links = [
-        ['label' => 'Dashboard',       'route' => 'admin.dashboard',             'active' => 'admin.dashboard'],
-        ['label' => 'Student Records', 'route' => 'admin.student-records.index', 'active' => 'admin.student-records.*'],
-        ['label' => 'Manage Users',    'route' => 'admin.users.index',           'active' => 'admin.users.*'],
-        ['label' => 'Programs',        'route' => 'admin.programs.index',        'active' => 'admin.programs.*'],
-        ['label' => 'Blocks',          'route' => 'admin.blocks.index',          'active' => 'admin.blocks.*'],
-        ['label' => 'Student Blocks',  'route' => 'admin.student-blocks.index',  'active' => 'admin.student-blocks.*'],
-        ['label' => 'Stage Dates',      'route' => 'admin.term.edit',             'active' => 'admin.term.*'],
-        ['label' => 'SMS',              'route' => 'admin.sms.edit',              'active' => 'admin.sms.*'],
+    $link = fn (string $label, string $route, string|array $patterns) => [
+        'label'  => $label,
+        'url'    => route($route),
+        'active' => request()->routeIs(...(array) $patterns),
     ];
+
+    $adminNav = [
+        $link('Dashboard', 'admin.dashboard', 'admin.dashboard'),
+        $link('Manage Users', 'admin.users.index', 'admin.users.*'),
+
+        ['label' => 'Students', 'children' => [
+            $link('Student Records', 'admin.student-records.index', 'admin.student-records.*'),
+            $link('Student Blocks', 'admin.student-blocks.index', 'admin.student-blocks.*'),
+        ]],
+
+        ['label' => 'Programs', 'children' => [
+            $link('Program List', 'admin.programs.index', 'admin.programs.*'),
+            $link('Blocks', 'admin.blocks.index', 'admin.blocks.*'),
+        ]],
+
+        ['label' => 'Settings', 'children' => [
+            $link('Stage Dates', 'admin.term.edit', 'admin.term.*'),
+            $link('SMS', 'admin.sms.edit', 'admin.sms.*'),
+        ]],
+    ];
+
+    // A dropdown is highlighted when any of its links is active
+    $adminNav = array_map(function ($item) {
+        if (isset($item['children'])) {
+            $item['active'] = in_array(true, array_column($item['children'], 'active'), true);
+        }
+
+        return $item;
+    }, $adminNav);
+
+    $topBase = 'inline-flex items-center gap-1 h-9 px-3 rounded-lg text-sm whitespace-nowrap transition-colors duration-150';
+    $topOn   = 'bg-blue-600 text-white font-semibold shadow-sm';
+    $topOff  = 'font-medium text-slate-600 hover:text-slate-900 hover:bg-slate-100';
     $user = auth()->user();
 @endphp
+
+<style>[x-cloak] { display: none !important; }</style>
 
 <header class="sticky top-0 z-50 bg-white border-b border-slate-100 shadow-sm shadow-blue-50"
         x-data="{ mobile: false }">
@@ -31,17 +61,41 @@
             </a>
 
             {{-- Desktop links --}}
-            <nav class="hidden md:flex items-center gap-1" aria-label="Main navigation">
-                @foreach($links as $link)
-                    <a href="{{ route($link['route']) }}"
-                       @class([
-                           'px-3.5 py-1.5 rounded-lg text-sm transition-colors duration-150',
-                           'focus:outline-none focus:ring-2 focus:ring-blue-400 focus:ring-offset-1',
-                           'font-semibold text-white bg-blue-600' => request()->routeIs($link['active']),
-                           'font-medium text-slate-500 hover:text-slate-800 hover:bg-slate-100' => ! request()->routeIs($link['active']),
-                       ])>
-                        {{ $link['label'] }}
-                    </a>
+            <nav class="hidden lg:flex items-center gap-1" aria-label="Main navigation">
+                @foreach ($adminNav as $item)
+                    @if (isset($item['children']))
+                        <div class="relative" x-data="{ open: false }"
+                             @click.outside="open = false" @keydown.escape.window="open = false">
+                            <button type="button" @click="open = !open" :aria-expanded="open"
+                                    class="{{ $topBase }} {{ $item['active'] ? $topOn : $topOff }}">
+                                {{ $item['label'] }}
+                                <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                                     stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"
+                                     class="w-3.5 h-3.5 transition-transform duration-150" :class="open ? 'rotate-180' : ''">
+                                    <polyline points="6 9 12 15 18 9"/>
+                                </svg>
+                            </button>
+
+                            <div x-show="open" x-cloak x-transition
+                                 class="absolute left-0 mt-2 w-56 bg-white rounded-xl border border-slate-100
+                                        shadow-lg shadow-slate-200/60 py-1.5 z-50">
+                                @foreach ($item['children'] as $child)
+                                    <a href="{{ $child['url'] }}" @if ($child['active']) aria-current="page" @endif
+                                       class="block px-4 py-2 text-sm transition-colors
+                                              {{ $child['active']
+                                                    ? 'bg-blue-50 text-blue-700 font-semibold'
+                                                    : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900' }}">
+                                        {{ $child['label'] }}
+                                    </a>
+                                @endforeach
+                            </div>
+                        </div>
+                    @else
+                        <a href="{{ $item['url'] }}" @if ($item['active']) aria-current="page" @endif
+                           class="{{ $topBase }} {{ $item['active'] ? $topOn : $topOff }}">
+                            {{ $item['label'] }}
+                        </a>
+                    @endif
                 @endforeach
             </nav>
 
@@ -113,7 +167,7 @@
 
                 {{-- Mobile menu button --}}
                 <button type="button" @click="mobile = !mobile" aria-label="Toggle menu"
-                        class="md:hidden w-9 h-9 rounded-xl border border-slate-200 bg-white flex items-center
+                        class="lg:hidden w-9 h-9 rounded-xl border border-slate-200 bg-white flex items-center
                                justify-center text-slate-500 hover:bg-blue-50">
                     <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none"
                          stroke="currentColor" stroke-width="2" stroke-linecap="round"
@@ -128,17 +182,20 @@
     </div>
 
     {{-- Mobile links --}}
-    <nav x-show="mobile" x-transition style="display:none"
-         class="md:hidden border-t border-slate-100 bg-white px-4 py-3 space-y-1" aria-label="Mobile navigation">
-        @foreach($links as $link)
-            <a href="{{ route($link['route']) }}"
-               @class([
-                   'block px-3.5 py-2 rounded-lg text-sm',
-                   'font-semibold text-white bg-blue-600' => request()->routeIs($link['active']),
-                   'font-medium text-slate-600 hover:bg-slate-100' => ! request()->routeIs($link['active']),
-               ])>
-                {{ $link['label'] }}
-            </a>
+    <nav x-show="mobile" x-cloak x-transition style="display:none"
+         class="lg:hidden border-t border-slate-100 bg-white px-4 py-3 space-y-1 max-h-[calc(100vh-4rem)] overflow-y-auto" aria-label="Mobile navigation">
+        @foreach ($adminNav as $item)
+            @if (isset($item['children']))
+                <p class="px-3.5 pt-3 pb-1 text-[11px] font-bold uppercase tracking-widest text-slate-500">{{ $item['label'] }}</p>
+            @endif
+
+            @foreach ($item['children'] ?? [$item] as $child)
+                <a href="{{ $child['url'] }}" @if ($child['active']) aria-current="page" @endif
+                   class="block px-3.5 py-2 rounded-lg text-sm
+                          {{ $child['active'] ? 'font-semibold text-white bg-blue-600' : 'font-medium text-slate-600 hover:bg-slate-100' }}">
+                    {{ $child['label'] }}
+                </a>
+            @endforeach
         @endforeach
     </nav>
 </header>
