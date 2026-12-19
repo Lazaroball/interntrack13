@@ -27,7 +27,7 @@
         'status'      => $meta[0],
     ] : null;
 
-    $accept = '.jpg,.jpeg,.png,.doc,.docx,.xls,.xlsx';
+    $accept = '.pdf,.jpg,.jpeg,.png,.doc,.docx,.xls,.xlsx';
 @endphp
 
 <div class="p-6">

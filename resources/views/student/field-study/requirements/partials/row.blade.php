@@ -164,6 +164,6 @@
     </div>
 
     @if (! $isLocked && ! $readOnly)
-        <p class="mt-2 text-[11px] text-slate-400">Accepted files: images (JPG, PNG), Word (DOC, DOCX) and Excel (XLS, XLSX), max 5 MB.</p>
+        <p class="mt-2 text-[11px] text-slate-400">Accepted files: PDF, images (JPG, PNG), Word (DOC, DOCX) and Excel (XLS, XLSX), max 5 MB.</p>
     @endif
 </div>

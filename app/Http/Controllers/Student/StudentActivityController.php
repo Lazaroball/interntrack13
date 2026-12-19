@@ -22,7 +22,7 @@ use App\Http\Controllers\Student\Concerns\HandlesOfflineSubmissions;
 class StudentActivityController extends Controller
 {
         use HandlesOfflineSubmissions;
-    private const ALLOWED_EXTENSIONS = ['jpg', 'jpeg', 'png', 'doc', 'docx', 'xls', 'xlsx'];
+    private const ALLOWED_EXTENSIONS = ['pdf', 'jpg', 'jpeg', 'png', 'doc', 'docx', 'xls', 'xlsx'];
 
     private function currentStudent(): Student
     {
@@ -185,7 +185,7 @@ return $a->is_per_week
             'client_uuid'       => ['nullable', 'string', 'max:64', 'regex:/^[A-Za-z0-9-]+$/'],
             'offline_queued_at' => ['nullable', 'date'],
         ], [
-            'file.mimes' => 'Only images (JPG, PNG), Word (DOC, DOCX) and Excel (XLS, XLSX) files are allowed.',
+            'file.mimes' => 'Only PDF, images (JPG, PNG), Word (DOC, DOCX) and Excel (XLS, XLSX) files are allowed.',
             'file.max'   => 'The file must not be larger than 5 MB.',
         ]);
 

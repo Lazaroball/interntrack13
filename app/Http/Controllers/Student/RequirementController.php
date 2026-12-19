@@ -23,8 +23,8 @@ class RequirementController extends Controller
         use HandlesOfflineSubmissions;
     private const STAGES = ['Field Study', 'Internship'];
 
-    /** Images, Word and Excel only. */
-    private const ALLOWED_EXTENSIONS = ['jpg', 'jpeg', 'png', 'doc', 'docx', 'xls', 'xlsx'];
+    /** PDF, images, Word and Excel. */
+    private const ALLOWED_EXTENSIONS = ['pdf', 'jpg', 'jpeg', 'png', 'doc', 'docx', 'xls', 'xlsx'];
 
     /** Weeks listed per level. Shared with the coordinator's week picker. */
     private const MAX_WEEKS = RequirementSchedule::MAX_WEEKS;
@@ -533,7 +533,7 @@ class RequirementController extends Controller
             'client_uuid'               => ['nullable', 'string', 'max:64', 'regex:/^[A-Za-z0-9-]+$/'],
             'offline_queued_at'         => ['nullable', 'date'],
         ], [
-            'file.mimes' => 'Only images (JPG, PNG), Word (DOC, DOCX) and Excel (XLS, XLSX) files are allowed.',
+            'file.mimes' => 'Only PDF, images (JPG, PNG), Word (DOC, DOCX) and Excel (XLS, XLSX) files are allowed.',
             'file.max'   => 'The file must not be larger than 5 MB.',
         ]);
 

@@ -38,7 +38,7 @@
     ];
     $statusClass = $statusStyles[$stageStatus] ?? $statusStyles['pending_review'];
 
-    $acceptAttr = '.jpg,.jpeg,.png,.doc,.docx,.xls,.xlsx';
+    $acceptAttr = '.pdf,.jpg,.jpeg,.png,.doc,.docx,.xls,.xlsx';
 
     // A closed period (end date passed, not reopened) is view-only.
     $periodState = $period?->state();
