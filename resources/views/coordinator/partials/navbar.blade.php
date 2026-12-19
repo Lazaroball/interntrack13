@@ -19,8 +19,9 @@
                 'label'  => 'Student List',
                 'url'    => route('coordinator.students.index'),
                 'active' => request()->routeIs('coordinator.students.*')
-                    && ! request()->routeIs('coordinator.students.import*'),
+                    && ! request()->routeIs('coordinator.students.import*', 'coordinator.students.add*'),
             ],
+            $link('Add Student', 'coordinator.students.add', 'coordinator.students.add*'),
             $link('Import Students', 'coordinator.students.import', 'coordinator.students.import*'),
             $link('Student Heads', 'coordinator.student-heads.index', 'coordinator.student-heads.*'),
         ]],

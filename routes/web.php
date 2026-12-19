@@ -334,6 +334,10 @@ Route::middleware(['auth', 'role:coordinator'])
 
         // ── Student Import (upload -> check every row -> confirm) ──
         // The Program Head has the same feature under program-head.students.import.*
+        // Add one student by hand (same rules and login as the import). Not under /students/{student}.
+        Route::get('/student-add', [\App\Http\Controllers\Coordinator\ManualStudentController::class, 'create'])->name('students.add');
+        Route::post('/student-add', [\App\Http\Controllers\Coordinator\ManualStudentController::class, 'store'])->name('students.add.store');
+
         Route::get('/student-import', [StudentImportController::class, 'index'])->name('students.import');
         Route::get('/student-import/template', [StudentImportController::class, 'downloadTemplate'])->name('students.import.template');
         Route::post('/student-import/upload', [StudentImportController::class, 'upload'])->name('students.import.upload');

@@ -181,6 +181,52 @@ class StudentImportService
         return $r;
     }
 
+    /**
+     * Add ONE student by hand, with the same rules and the same login as a row of the Excel file:
+     * username = Student Id, password = LASTNAME + last 4 digits, changed at the first login.
+     * The stage comes from the admin's current semester, the block from the person's choice.
+     *
+     * @param  array{student_id:string,last_name:string,first_name:string,middle?:?string,sex?:?string} $input
+     * @return array{outcome:string,message:?string,username:string,password:?string}
+     */
+    public function addOne(array $input, string $program, string $block): array
+    {
+        $this->stage = TermSetting::stage();
+        $this->forBlock($program, $block);
+
+        $d = [
+            'id'     => StudentCredentials::studentId($input['student_id'] ?? ''),
+            'last'   => StudentCredentials::clean($input['last_name'] ?? ''),
+            'first'  => StudentCredentials::clean($input['first_name'] ?? ''),
+            'mi'     => rtrim(StudentCredentials::clean($input['middle'] ?? ''), '. '),
+            'course' => $this->program,
+            'year'   => 4,
+            'sex'    => match (strtoupper(substr((string) ($input['sex'] ?? ''), 0, 1))) {
+                'M'     => 'Male',
+                'F'     => 'Female',
+                default => null,
+            },
+            'type'   => $this->stage,
+        ];
+
+        $password = StudentCredentials::defaultPassword($d['last'], $d['id']);
+
+        if ($problem = $this->mapper->problem($d, null, $this->program)) {
+            [$outcome, $message] = ['failed', $problem];
+        } else {
+            [$outcome, $message] = $this->handle($d, false);
+        }
+
+        if (in_array($outcome, ['success', 'moved', 'restored'], true)) {
+            $vars = ['count' => 1, 'program' => $this->program, 'block' => $this->block];
+
+            \App\Support\Notices::supervisingTeachers($this->program, 'teacher.students_added', $vars, route('supervising-teacher.students.index'));
+            \App\Support\Notices::programHeads($this->program, 'head.students_added', $vars, route('program-head.students.index'));
+        }
+
+        return ['outcome' => $outcome, 'message' => $message, 'username' => $d['id'], 'password' => $password];
+    }
+
     /** @return array{0:string,1:?string} [outcome, message] */
     private function handle(array $d, bool $dry): array
     {
