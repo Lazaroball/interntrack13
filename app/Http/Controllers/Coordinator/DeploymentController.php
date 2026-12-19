@@ -194,18 +194,32 @@ class DeploymentController extends Controller
 
         $supervisorId = $validated['supervisor_id'] ?? null;
 
-        $deployment = Deployment::create([
-            'student_id'        => $student->id,
-            'partner_school_id' => $validated['partner_school_id'],
-            'supervisor_id'     => $supervisorId,
-            'program'           => $validated['program'],
-            'school_year'       => $validated['school_year'],
-            'semester'          => $validated['semester'],
-            'status'            => $supervisorId ? 'deployed' : 'pending',
-            'remarks'           => $validated['remarks'] ?? null,
-            'coordinator_id'    => optional(auth()->user()->coordinator)->id,
-            'deployment_date'   => $supervisorId ? now() : null,
-        ]);
+        // A deployed student takes a slot, so a full school is refused (checked under a lock).
+        $error      = null;
+        $deployment = DB::transaction(function () use ($validated, $student, $supervisorId, &$error) {
+            $school = PartnerSchool::lockForUpdate()->findOrFail($validated['partner_school_id']);
+
+            if ($supervisorId && ($error = $this->slotError($school))) {
+                return null;
+            }
+
+            return Deployment::create([
+                'student_id'        => $student->id,
+                'partner_school_id' => $school->id,
+                'supervisor_id'     => $supervisorId,
+                'program'           => $validated['program'],
+                'school_year'       => $validated['school_year'],
+                'semester'          => $validated['semester'],
+                'status'            => $supervisorId ? 'deployed' : 'pending',
+                'remarks'           => $validated['remarks'] ?? null,
+                'coordinator_id'    => optional(auth()->user()->coordinator)->id,
+                'deployment_date'   => $supervisorId ? now() : null,
+            ]);
+        });
+
+        if (! $deployment) {
+            return back()->withInput()->withErrors(['partner_school_id' => $error]);
+        }
 
         return redirect()
             ->route('coordinator.deployments.show', $deployment->id)
@@ -271,15 +285,33 @@ class DeploymentController extends Controller
 
         $supervisorId = $validated['supervisor_id'] ?? null;
 
-        $deployment->update([
-            'partner_school_id' => $validated['partner_school_id'],
-            'supervisor_id'     => $supervisorId,
-            'remarks'           => $validated['remarks'] ?? null,
-            'coordinator_id'    => optional(auth()->user()->coordinator)->id,
-            'deployment_date'   => $deployment->deployment_date
-                ?? ($supervisorId ? now() : null),
-            'status'            => $supervisorId ? 'deployed' : 'pending',
-        ]);
+        // Becoming deployed (or moving a deployed student to another school) needs a free slot there.
+        $error = null;
+
+        DB::transaction(function () use ($validated, $deployment, $supervisorId, &$error) {
+            $school = PartnerSchool::lockForUpdate()->findOrFail($validated['partner_school_id']);
+
+            $alreadyHere = $deployment->status === 'deployed'
+                && (int) $deployment->partner_school_id === (int) $school->id;
+
+            if ($supervisorId && ! $alreadyHere && ($error = $this->slotError($school, $deployment->id))) {
+                return;
+            }
+
+            $deployment->update([
+                'partner_school_id' => $school->id,
+                'supervisor_id'     => $supervisorId,
+                'remarks'           => $validated['remarks'] ?? null,
+                'coordinator_id'    => optional(auth()->user()->coordinator)->id,
+                'deployment_date'   => $deployment->deployment_date
+                    ?? ($supervisorId ? now() : null),
+                'status'            => $supervisorId ? 'deployed' : 'pending',
+            ]);
+        });
+
+        if ($error) {
+            return back()->withInput()->withErrors(['partner_school_id' => $error]);
+        }
 
         return redirect()
             ->route('coordinator.deployments.index')
@@ -301,11 +333,9 @@ class DeploymentController extends Controller
             ->waiting()
             ->get();
 
-        $this->approveDeployments($deployments, (int) $validated['supervisor_id']);
+        $result = $this->approveDeployments($deployments, (int) $validated['supervisor_id']);
 
-        return redirect()
-            ->route('coordinator.deployments.index')
-            ->with('success', 'Selected deployments approved successfully.');
+        return $this->approvalResponse($result, 'Selected deployments approved successfully.');
     }
 
     /**
@@ -319,11 +349,9 @@ class DeploymentController extends Controller
 
         $deployments = $this->applyFilters(Deployment::waiting(), $request)->get();
 
-        $this->approveDeployments($deployments, (int) $validated['supervisor_id']);
+        $result = $this->approveDeployments($deployments, (int) $validated['supervisor_id']);
 
-        return redirect()
-            ->route('coordinator.deployments.index')
-            ->with('success', 'All waiting deployments approved successfully.');
+        return $this->approvalResponse($result, 'All waiting deployments approved successfully.');
     }
 
     /**
@@ -367,7 +395,11 @@ class DeploymentController extends Controller
             return back()->with('error', 'A completed or cancelled deployment cannot be changed.');
         }
 
-        $this->approveDeployments(collect([$deployment]), (int) $validated['supervisor_id']);
+        $result = $this->approveDeployments(collect([$deployment]), (int) $validated['supervisor_id']);
+
+        if ($result['skipped']) {
+            return back()->with('error', $this->fullMessage($result['skipped']));
+        }
 
         return back()->with('success', 'Supervisor updated.');
     }
@@ -423,19 +455,85 @@ class DeploymentController extends Controller
      * Approve deployments with a supervisor.
      *
      * deployment_date is set the first time a deployment is approved.
+     * A waiting deployment takes a slot, so it is approved only while its school has a free one
+     * (counted under a lock, so two approvals cannot overfill it). Students already deployed only
+     * get the new supervisor.
+     *
+     * @return array{approved:int, skipped:array<string,int>} skipped = school name => students left waiting
      */
-    private function approveDeployments($deployments, int $supervisorId): void
+    private function approveDeployments($deployments, int $supervisorId): array
     {
         $coordinatorId = optional(auth()->user()->coordinator)->id;
+        $approved      = 0;
+        $skipped       = [];
 
-        foreach ($deployments as $deployment) {
-            $deployment->update([
-                'supervisor_id'   => $supervisorId,
-                'coordinator_id'  => $coordinatorId,
-                'deployment_date' => $deployment->deployment_date ?? now(),
-                'status'          => 'deployed',
-            ]);
+        DB::transaction(function () use ($deployments, $supervisorId, $coordinatorId, &$approved, &$skipped) {
+            $free = [];
+
+            foreach ($deployments as $deployment) {
+                if ($deployment->status === 'deployed') {
+                    $deployment->update(['supervisor_id' => $supervisorId, 'coordinator_id' => $coordinatorId]);
+                    $approved++;
+                    continue;
+                }
+
+                $school = PartnerSchool::lockForUpdate()->find($deployment->partner_school_id);
+
+                if (! $school) {
+                    continue;
+                }
+
+                $free[$school->id] ??= $school->freeSlots();
+
+                if ($free[$school->id] <= 0) {
+                    $skipped[$school->school_name] = ($skipped[$school->school_name] ?? 0) + 1;
+                    continue;
+                }
+
+                $free[$school->id]--;
+
+                $deployment->update([
+                    'supervisor_id'   => $supervisorId,
+                    'coordinator_id'  => $coordinatorId,
+                    'deployment_date' => $deployment->deployment_date ?? now(),
+                    'status'          => 'deployed',
+                ]);
+                $approved++;
+            }
+        });
+
+        return ['approved' => $approved, 'skipped' => $skipped];
+    }
+
+    /** Why a school cannot take one more deployed student, or null when it can. Call under a lock. */
+    private function slotError(PartnerSchool $school, ?int $exceptDeploymentId = null): ?string
+    {
+        if ($school->freeSlots($exceptDeploymentId) > 0) {
+            return null;
         }
+
+        return "{$school->school_name} has no free slots ({$school->deployedCount($exceptDeploymentId)} of "
+            . (int) $school->available_slots . ' used). Choose another school, or raise its slots on the Partner Schools page.';
+    }
+
+    private function fullMessage(array $skipped): string
+    {
+        $parts = collect($skipped)->map(fn ($n, $name) => "{$n} at {$name}")->implode(', ');
+
+        return "No free slots, so these students stay waiting: {$parts}. Move them to another school or raise the slots first.";
+    }
+
+    private function approvalResponse(array $result, string $success)
+    {
+        if (! $result['skipped']) {
+            return redirect()->route('coordinator.deployments.index')->with('success', $success);
+        }
+
+        $redirect = redirect()->route('coordinator.deployments.index');
+
+        return $result['approved'] > 0
+            ? $redirect->with('success', "{$result['approved']} approved.")->with('error', $this->fullMessage($result['skipped']))
+            : $redirect->with('error', $this->fullMessage($result['skipped']));
     }
 
     /** Does anything (attendance, evaluations, observations, grades) hang on this deployment? */

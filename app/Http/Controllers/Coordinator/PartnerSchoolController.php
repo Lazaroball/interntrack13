@@ -98,8 +98,13 @@ class PartnerSchoolController extends Controller
     */
 
     /** GET /coordinator/partner-schools/{partnerSchool}/transfer */
-    public function transferForm(PartnerSchool $partnerSchool)
+    public function transferForm(Request $request, PartnerSchool $partnerSchool)
     {
+        // Coming from "lower the slots": the students who no longer fit are ticked for the coordinator.
+        $reduceTo = $request->filled('reduce_to') && ctype_digit((string) $request->query('reduce_to'))
+            ? (int) $request->query('reduce_to')
+            : null;
+
         $deployments = Deployment::with(['student', 'supervisor'])
             ->open()
             ->where('partner_school_id', $partnerSchool->id)
@@ -128,9 +133,18 @@ class PartnerSchoolController extends Controller
                     'reason'    => ! $validMoa ? 'MOA not valid' : ($remaining <= 0 ? 'Full' : null),
                 ];
             })
+            ->sortBy([['ok', 'desc'], ['remaining', 'desc'], ['name', 'asc']])
             ->values();
 
-        return view('coordinator.partner-schools.transfer', compact('partnerSchool', 'deployments', 'targets'));
+        $affectedIds = $reduceTo !== null
+            ? $partnerSchool->affectedDeployments($reduceTo)->pluck('id')->map(fn ($id) => (string) $id)->values()->all()
+            : [];
+
+        if ($reduceTo !== null && $affectedIds === []) {
+            $reduceTo = null;
+        }
+
+        return view('coordinator.partner-schools.transfer', compact('partnerSchool', 'deployments', 'targets', 'reduceTo', 'affectedIds'));
     }
 
     /** POST /coordinator/partner-schools/{partnerSchool}/transfer */
@@ -144,6 +158,7 @@ class PartnerSchoolController extends Controller
             ],
             'deployment_ids'   => ['required', 'array', 'min:1'],
             'deployment_ids.*' => ['integer'],
+            'reduce_to'        => ['nullable', 'integer', 'min:0'],
         ], [
             'target_school_id.required' => 'Choose the school to transfer the students to.',
             'target_school_id.not_in'   => 'Choose a different school than the one you are transferring from.',
@@ -219,17 +234,37 @@ class PartnerSchoolController extends Controller
             "Transferred {$moved->count()} student(s) from {$partnerSchool->school_name} to {$target->school_name}: {$names}"
         );
 
+        // Part of "lower the slots": once the school fits the new number, the new number is saved.
+        $reducedNote = '';
+
+        if (isset($data['reduce_to']) && $data['reduce_to'] !== null) {
+            $newSlots = (int) $data['reduce_to'];
+
+            if ($partnerSchool->fresh()->deployedCount() <= $newSlots) {
+                $partnerSchool->update(['available_slots' => $newSlots]);
+
+                ActivityLogger::log('Updated', 'Partner Schools', "Lowered the slots of {$partnerSchool->school_name} to {$newSlots}.");
+
+                $reducedNote = " The slots of {$partnerSchool->school_name} are now {$newSlots}.";
+            } else {
+                $reducedNote = " {$partnerSchool->school_name} still has more students than {$newSlots} slots, so its slots were not lowered yet.";
+            }
+        }
+
         $stillOpen = $partnerSchool->deployments()->open()->count();
 
         if ($stillOpen === 0) {
             return redirect()
                 ->route('coordinator.partner-schools.index')
-                ->with('success', "{$moved->count()} student(s) moved to {$target->school_name}. {$partnerSchool->school_name} has no students left and can now be deleted.");
+                ->with('success', "{$moved->count()} student(s) moved to {$target->school_name}. {$partnerSchool->school_name} has no students left and can now be deleted." . $reducedNote);
         }
 
+        $stillOver = isset($data['reduce_to']) && $data['reduce_to'] !== null
+            && $partnerSchool->fresh()->deployedCount() > (int) $data['reduce_to'];
+
         return redirect()
-            ->route('coordinator.partner-schools.transfer', $partnerSchool)
-            ->with('success', "{$moved->count()} student(s) moved to {$target->school_name}. {$stillOpen} still at {$partnerSchool->school_name}.");
+            ->route('coordinator.partner-schools.transfer', ['partnerSchool' => $partnerSchool] + ($stillOver ? ['reduce_to' => (int) $data['reduce_to']] : []))
+            ->with('success', "{$moved->count()} student(s) moved to {$target->school_name}. {$stillOpen} still at {$partnerSchool->school_name}." . $reducedNote);
     }
 
     /*
@@ -283,6 +318,16 @@ class PartnerSchoolController extends Controller
             unset($validated['moa_file']);
         }
 
+        // Fewer slots than students deployed here: keep the old number for now and help the
+        // coordinator move the students who no longer fit (the most recently deployed ones).
+        $newSlots = (int) $validated['available_slots'];
+        $deployed = $partnerSchool->deployedCount();
+        $tooFew   = $newSlots < $deployed;
+
+        if ($tooFew) {
+            unset($validated['available_slots']);
+        }
+
         $partnerSchool->update($validated);
 
         ActivityLogger::log(
@@ -290,6 +335,16 @@ class PartnerSchoolController extends Controller
             'Partner Schools',
             'Updated partner school: ' . $partnerSchool->school_name
         );
+
+        if ($tooFew) {
+            $over = $deployed - $newSlots;
+
+            return redirect()
+                ->route('coordinator.partner-schools.transfer', ['partnerSchool' => $partnerSchool, 'reduce_to' => $newSlots])
+                ->with('error', "{$partnerSchool->school_name} has {$deployed} deployed students, so it cannot drop to {$newSlots} slots yet. "
+                    . "Your other changes were saved. Move the {$over} ticked " . ($over === 1 ? 'student' : 'students')
+                    . " to another school and the slots will then be lowered to {$newSlots}.");
+        }
 
         return redirect()
             ->route('coordinator.partner-schools.index')

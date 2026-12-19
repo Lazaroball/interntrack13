@@ -40,6 +40,20 @@
         </div>
     @endif
 
+    @if ($reduceTo !== null)
+        <div class="px-4 py-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-800 text-sm">
+            <p class="font-semibold">
+                {{ $partnerSchool->school_name }} is going down to {{ $reduceTo }} {{ $reduceTo === 1 ? 'slot' : 'slots' }},
+                but {{ $partnerSchool->deployedCount() }} students are deployed there.
+            </p>
+            <p class="text-xs mt-1">
+                The {{ count($affectedIds) }} most recently deployed {{ count($affectedIds) === 1 ? 'student is' : 'students are' }} already ticked below.
+                Choose a school with free slots and transfer them. If no single school has enough room, transfer in rounds.
+                The slots are lowered automatically once the school fits.
+            </p>
+        </div>
+    @endif
+
     @if ($deployments->isEmpty())
         <div class="bg-white rounded-2xl border border-slate-100 shadow-sm p-10 text-center">
             <p class="text-sm font-semibold text-slate-700">No students are at this school.</p>
@@ -49,9 +63,12 @@
         </div>
     @else
         <form method="POST" action="{{ route('coordinator.partner-schools.transfer.store', $partnerSchool) }}"
-              x-data="transferForm(@js($targets), @js($deployments->pluck('id')->values()))"
+              x-data="transferForm(@js($targets), @js($deployments->pluck('id')->values()), @js($affectedIds))"
               class="space-y-6">
             @csrf
+            @if ($reduceTo !== null)
+                <input type="hidden" name="reduce_to" value="{{ $reduceTo }}">
+            @endif
 
             {{-- Target school --}}
             <div class="bg-white rounded-2xl border border-slate-100 shadow-sm shadow-blue-50 p-6 space-y-3">
@@ -139,9 +156,9 @@
 </main>
 
 <script>
-    function transferForm(targets, ids) {
+    function transferForm(targets, ids, preselected) {
         return {
-            targets, ids: ids.map(String), target: '', selected: [],
+            targets, ids: ids.map(String), target: '', selected: (preselected || []).map(String),
 
             get remaining() {
                 const t = this.targets.find(t => String(t.id) === String(this.target));

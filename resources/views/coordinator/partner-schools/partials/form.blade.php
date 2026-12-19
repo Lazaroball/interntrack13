@@ -94,6 +94,12 @@
             <input type="number" name="available_slots" id="available_slots" min="0" required
                    value="{{ old('available_slots', $partnerSchool?->available_slots ?? 0) }}"
                    class="{{ $input }} @error('available_slots') border-red-300 @else border-slate-200 @enderror" />
+            @if ($partnerSchool && $partnerSchool->deployedCount() > 0)
+                <p class="mt-1 text-[11px] text-slate-400">
+                    {{ $partnerSchool->deployedCount() }} {{ $partnerSchool->deployedCount() === 1 ? 'student is' : 'students are' }} deployed here.
+                    If you go lower, you will be asked to move the students who no longer fit to another school.
+                </p>
+            @endif
         </div>
     </div>
 </div>

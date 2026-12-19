@@ -121,6 +121,42 @@ class PartnerSchool extends Model
         return max(0, $remaining);
     }
 
+    /** Students deployed here right now, counted fresh from the database. */
+    public function deployedCount(?int $exceptDeploymentId = null): int
+    {
+        return $this->deployments()
+            ->where('status', 'deployed')
+            ->when($exceptDeploymentId, fn ($q) => $q->where('id', '!=', $exceptDeploymentId))
+            ->count();
+    }
+
+    /** Free slots right now, counted fresh (never below 0). */
+    public function freeSlots(?int $exceptDeploymentId = null): int
+    {
+        return max(0, (int) ($this->available_slots ?? 0) - $this->deployedCount($exceptDeploymentId));
+    }
+
+    /**
+     * The deployed students who no longer fit when the school has only $newSlots slots:
+     * the most recently deployed ones, as many as the school is over.
+     */
+    public function affectedDeployments(int $newSlots)
+    {
+        $over = $this->deployedCount() - max(0, $newSlots);
+
+        if ($over <= 0) {
+            return $this->deployments()->whereRaw('1 = 0')->get();
+        }
+
+        return $this->deployments()
+            ->with('student')
+            ->where('status', 'deployed')
+            ->orderByDesc('deployment_date')
+            ->orderByDesc('id')
+            ->limit($over)
+            ->get();
+    }
+
     public function isFull(): bool
     {
         return $this->remaining_slots <= 0;
