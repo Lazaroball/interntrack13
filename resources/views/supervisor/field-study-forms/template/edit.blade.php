@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Evaluation Form – InternTrack</title>
+    <title>Edit Field Study Evaluation Form – InternTrack</title>
     @vite(['resources/css/app.css', 'resources/js/app.js'])
     <style>[x-cloak]{display:none !important}</style>
     <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.x.x/dist/cdn.min.js"></script>
@@ -12,7 +12,8 @@
 @php
     $field = 'w-full px-3.5 py-2.5 rounded-xl border-2 border-slate-200 bg-white text-sm text-slate-700 outline-none focus:ring-2 focus:ring-blue-300 focus:border-blue-400';
     $label = 'block text-xs font-bold uppercase tracking-widest text-slate-400 mb-1.5';
-    $rows  = old('criteria', $version->criteria->map->only(['section', 'name', 'description', 'points'])->all());
+    $rows  = old('criteria', $draft->criteria->map->only(['section', 'name', 'description', 'points'])->all());
+    $version = $draft;
 @endphp
 
 <body class="min-h-screen bg-slate-50 text-slate-900 antialiased">
@@ -21,21 +22,18 @@
 
 <main class="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-6">
 
-    <div class="flex flex-wrap items-end justify-between gap-3">
-        <div>
-            <p class="text-[11px] font-bold tracking-[0.2em] uppercase text-blue-500 mb-0.5">Supervisor · Field Study</p>
-            <h1 class="text-2xl font-extrabold text-slate-800 leading-tight">Cooperating Teacher Evaluation Form</h1>
-            <p class="text-sm text-slate-400 mt-0.5">The form the Cooperating Teacher fills in and the Principal signs. One form per school year.</p>
-        </div>
-        <form method="GET" action="{{ route('supervisor.field-study-forms.template') }}" class="flex items-center gap-2">
-            <label class="text-xs font-semibold text-slate-500">School year</label>
-            <select name="school_year" onchange="this.form.submit()" class="{{ $field }} !w-auto">
-                @foreach ($years as $y)<option value="{{ $y }}" @selected($y === $schoolYear)>{{ $y }}</option>@endforeach
-            </select>
-        </form>
+    <div>
+        <a href="{{ route('supervisor.field-study-forms.template') }}" class="text-xs font-semibold text-slate-400 hover:text-blue-600">&larr; Back to Field Study Evaluation Form</a>
+        <p class="text-[11px] font-bold tracking-[0.2em] uppercase text-blue-500 mt-2 mb-0.5">Supervisor · Field Study</p>
+        <h1 class="text-2xl font-extrabold text-slate-800 leading-tight">Edit the Evaluation Form (draft)</h1>
+        <p class="text-sm text-slate-400 mt-0.5">Teachers keep using the published form until you publish this draft.</p>
     </div>
 
     <x-flash />
+
+    @foreach (['info' => 'blue', 'error' => 'rose'] as $key => $color)
+        @if (session($key))<div class="px-4 py-3 rounded-xl bg-{{ $color }}-50 border border-{{ $color }}-200 text-{{ $color }}-700 text-sm font-medium">{{ session($key) }}</div>@endif
+    @endforeach
 
     @if ($errors->any())
         <div class="px-4 py-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-600 text-sm space-y-0.5">
@@ -43,15 +41,15 @@
         </div>
     @endif
 
-    <div class="px-4 py-3 rounded-xl {{ $used ? 'bg-amber-50 border-amber-200 text-amber-800' : 'bg-blue-50 border-blue-200 text-blue-700' }} border text-sm">
-        @if ($used)
-            Version {{ $version->version }} was already used for {{ $usedCount }} student{{ $usedCount === 1 ? '' : 's' }}. Saving your changes makes <span class="font-bold">version {{ $version->version + 1 }}</span>. Forms already filled keep version {{ $version->version }}.
+    <div class="px-4 py-3 rounded-xl {{ $updatesInPlace ? 'bg-blue-50 border-blue-200 text-blue-700' : 'bg-amber-50 border-amber-200 text-amber-800' }} border text-sm">
+        @if ($updatesInPlace)
+            No teacher has used "{{ $current->name }}" yet, so publishing updates it directly. No new version is made.
         @else
-            Version {{ $version->version }} has not been used yet, so saving changes it directly.
+            Publishing makes a <span class="font-bold">new version</span>. Forms already filled keep the version they were signed on.
         @endif
     </div>
 
-    <form method="POST" action="{{ route('supervisor.field-study-forms.template.save') }}" class="space-y-6"
+    <form method="POST" action="{{ route('supervisor.field-study-forms.template.draft.save') }}" class="space-y-6"
           x-data="{ rows: {{ \Illuminate\Support\Js::from(array_values($rows)) }}, max: {{ \App\Models\CtFormVersion::MAX_CRITERIA }},
                     get sum() { return this.rows.reduce((a, r) => a + (parseInt(r.points) || 0), 0); },
                     add() { if (this.rows.length < this.max) this.rows.push({ section: '', name: '', description: '', points: '' }); },
@@ -59,7 +57,12 @@
                     move(i, d) { const j = i + d; if (j < 0 || j >= this.rows.length) return; [this.rows[i], this.rows[j]] = [this.rows[j], this.rows[i]]; } }">
         @csrf
         @method('PUT')
-        <input type="hidden" name="school_year" value="{{ $schoolYear }}">
+        <input type="hidden" name="stamp" value="{{ $draft->updated_at?->timestamp }}">
+
+        <section class="bg-white rounded-2xl border border-slate-100 shadow-sm shadow-blue-50 p-6">
+            <label class="{{ $label }}">Form name</label>
+            <input type="text" name="name" required maxlength="255" value="{{ old('name', $draft->name) }}" class="{{ $field }}">
+        </section>
 
         <section class="bg-white rounded-2xl border border-slate-100 shadow-sm shadow-blue-50 p-6 space-y-4">
             <h2 class="text-xs font-bold uppercase tracking-widest text-blue-500">Header and wording</h2>
@@ -105,11 +108,12 @@
             <button type="button" @click="add()" class="px-4 py-2 rounded-xl border-2 border-blue-200 text-blue-600 hover:bg-blue-50 text-sm font-semibold">+ Add row</button>
         </section>
 
-        <div class="flex items-center gap-3">
-            <button type="submit" :disabled="sum !== {{ $total }}"
-                    :class="sum === {{ $total }} ? 'bg-blue-600 hover:bg-blue-700 text-white' : 'bg-slate-200 text-slate-400 cursor-not-allowed'"
-                    class="px-6 py-2.5 rounded-xl text-sm font-semibold">Save form</button>
-            <span class="text-xs text-slate-400">Version history of {{ $schoolYear }}: @foreach ($versions as $v)v{{ $v->version }}{{ $loop->last ? '' : ', ' }}@endforeach</span>
+        <div class="flex flex-wrap items-center gap-3">
+            <button type="submit" name="action" value="save" class="px-6 py-2.5 rounded-xl text-sm font-semibold border-2 border-blue-200 text-blue-700 hover:bg-blue-50">Save draft</button>
+            <button type="submit" name="action" value="publish" :disabled="sum !== {{ $total }}"
+                    :class="sum === {{ $total }} ? 'bg-emerald-600 hover:bg-emerald-700 text-white' : 'bg-slate-200 text-slate-400 cursor-not-allowed'"
+                    class="px-6 py-2.5 rounded-xl text-sm font-semibold">Save &amp; publish</button>
+            <span class="text-xs text-slate-400">The points must add up to {{ $total }} to publish. A draft can be saved at any time.</span>
         </div>
     </form>
 </main>

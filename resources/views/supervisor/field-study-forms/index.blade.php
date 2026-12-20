@@ -5,7 +5,7 @@
 <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Field Study Grading Forms – InternTrack</title>
+    <title>Field Study Form Dates &amp; Grades – InternTrack</title>
     @vite(['resources/css/app.css', 'resources/js/app.js'])
     <style>[x-cloak]{display:none !important}</style>
     <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.x.x/dist/cdn.min.js"></script>
@@ -32,13 +32,12 @@
 
     <div>
         <p class="text-[11px] font-bold tracking-[0.2em] uppercase text-blue-500 mb-0.5">Supervisor</p>
-        <h1 class="text-2xl font-extrabold text-slate-800 leading-tight">Field Study Grading Forms</h1>
+        <h1 class="text-2xl font-extrabold text-slate-800 leading-tight">Field Study Form Dates &amp; Grades</h1>
         <p class="text-sm text-slate-400 mt-0.5">
             Choose the date each school's form opens. On that date the Cooperating Teacher of that school fills it in.
             The grade shows here only after the coordinator confirms it.
         </p>
-        <a href="{{ route('supervisor.field-study-forms.template') }}"
-           class="inline-block mt-3 px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold">Edit the Evaluation Form</a>
+        <p class="text-xs text-slate-400 mt-1">To change the questions or points of the form, go to Field Study → Evaluation Form.</p>
     </div>
 
     <x-flash />

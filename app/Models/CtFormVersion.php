@@ -4,7 +4,6 @@ namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Collection;
-use Illuminate\Support\Facades\DB;
 
 /**
  * The Cooperating Teacher evaluation form of one school year (version 1, 2, ...).
@@ -19,9 +18,12 @@ class CtFormVersion extends Model
     public const MAX_CRITERIA = 30;
 
     protected $fillable = [
+        'name', 'status', 'published_at', 'published_by', 'based_on_id',
         'school_year', 'version', 'title', 'subtitle', 'direction',
         'teacher_signature_label', 'principal_signature_label', 'principal_heading', 'created_by',
     ];
+
+    protected $casts = ['published_at' => 'datetime'];
 
     public function criteria()
     {
@@ -72,86 +74,101 @@ class CtFormVersion extends Model
         ];
     }
 
-    /** The latest version of a school year, or null. */
-    public static function latestFor(string $schoolYear): ?self
+    /* ------------------------------ Versions ------------------------------ */
+
+    public const STATUS_DRAFT     = 'draft';
+    public const STATUS_PUBLISHED = 'published';
+
+    public function scopePublished($q)
     {
-        return static::with('criteria')->where('school_year', $schoolYear)->orderByDesc('version')->first();
+        return $q->where('status', self::STATUS_PUBLISHED);
     }
 
-    /**
-     * The form to use for a school year. A new school year starts from a copy of the last form
-     * that was used before it (or the paper form the first time).
-     */
-    public static function currentFor(string $schoolYear): self
+    public function isDraft(): bool     { return $this->status === self::STATUS_DRAFT; }
+    public function isPublished(): bool { return $this->status === self::STATUS_PUBLISHED; }
+
+    public function publishedBy() { return $this->belongsTo(User::class, 'published_by'); }
+    public function createdBy()   { return $this->belongsTo(User::class, 'created_by'); }
+
+    /** The form used for new evaluations: the published version with the newest published_at. */
+    public static function current(): ?self
     {
-        if ($existing = static::latestFor($schoolYear)) {
-            return $existing;
+        return static::with('criteria')->published()->latest('published_at')->latest('id')->first();
+    }
+
+    /** The one shared draft (all supervisors edit the same form). */
+    public static function draft(): ?self
+    {
+        return static::with('criteria')->where('status', self::STATUS_DRAFT)->latest('id')->first();
+    }
+
+    public function isCurrent(): bool
+    {
+        return $this->isPublished() && static::current()?->id === $this->id;
+    }
+
+    /** The form in use. The first time, the paper form is published as the starting form. */
+    public static function currentOrDefault(): self
+    {
+        if ($current = static::current()) {
+            return $current;
         }
 
-        $previous = static::with('criteria')->where('school_year', '<', $schoolYear)
-            ->orderByDesc('school_year')->orderByDesc('version')->first();
+        $defaults = static::defaults();
 
-        $data = $previous
-            ? [
-                'title'                     => $previous->title,
-                'subtitle'                  => $previous->subtitle,
-                'direction'                 => $previous->direction,
-                'teacher_signature_label'   => $previous->teacher_signature_label,
-                'principal_signature_label' => $previous->principal_signature_label,
-                'principal_heading'         => $previous->principal_heading,
-                'criteria'                  => $previous->criteria->map->only(['section', 'name', 'description', 'points'])->all(),
-            ]
-            : static::defaults();
+        $form = static::create([
+            'name'         => 'Evaluation Form',
+            'status'       => self::STATUS_PUBLISHED,
+            'published_at' => now()->startOfSecond(),
+        ] + collect($defaults)->except('criteria')->all());
 
-        return static::build($schoolYear, 1, $data, null);
+        static::addCriteria($form, $defaults['criteria']);
+
+        return $form->load('criteria');
     }
 
-    /**
-     * Save the Coordinator's edit. Nobody used the form yet: change it in place.
-     * Used already: save it as the next version, and old forms keep the old one.
-     *
-     * @param  array $data title, subtitle, direction, labels, criteria[ [section,name,description,points], ... ]
-     */
-    public static function saveEdit(string $schoolYear, array $data, ?int $userId): self
+    /** The fields an editor shows, as arrays. */
+    public function toEditorArray(): array
     {
-        $current = static::currentFor($schoolYear);
-
-        return DB::transaction(function () use ($current, $schoolYear, $data, $userId) {
-            if ($current->usedByTeachers()) {
-                return static::build($schoolYear, $current->version + 1, $data, $userId);
-            }
-
-            $current->update(collect($data)->except('criteria')->all() + ['created_by' => $userId]);
-            $current->criteria()->delete();
-            static::addCriteria($current, $data['criteria']);
-
-            return $current->fresh('criteria');
-        });
+        return [
+            'title'                     => $this->title,
+            'subtitle'                  => $this->subtitle,
+            'direction'                 => $this->direction,
+            'teacher_signature_label'   => $this->teacher_signature_label,
+            'principal_heading'         => $this->principal_heading,
+            'principal_signature_label' => $this->principal_signature_label,
+            'criteria'                  => $this->criteria->map->only(['section', 'name', 'description', 'points'])->all(),
+        ];
     }
 
-    private static function build(string $schoolYear, int $version, array $data, ?int $userId): self
+    /** Copy this version (header and criteria) into a new draft. */
+    public function duplicateAsDraft(?int $userId, ?string $name = null): self
     {
-        return DB::transaction(function () use ($schoolYear, $version, $data, $userId) {
-            $form = static::create(collect($data)->except('criteria')->all() + [
-                'school_year' => $schoolYear,
-                'version'     => $version,
-                'created_by'  => $userId,
-            ]);
+        $draft = static::create(['name' => $name ?? $this->name, 'status' => self::STATUS_DRAFT, 'created_by' => $userId, 'based_on_id' => $this->id]
+            + collect($this->toEditorArray())->except('criteria')->all());
 
-            static::addCriteria($form, $data['criteria']);
+        static::addCriteria($draft, $this->toEditorArray()['criteria']);
 
-            return $form->load('criteria');
-        });
+        return $draft->load('criteria');
     }
 
-    private static function addCriteria(self $form, array $criteria): void
+    /** Replace the header and the criteria (a draft has no evaluations, so this is safe). */
+    public function replaceContent(array $data): void
+    {
+        $this->update(collect($data)->except('criteria')->all());
+        $this->criteria()->delete();
+        static::addCriteria($this, $data['criteria']);
+        $this->unsetRelation('criteria');
+    }
+
+    public static function addCriteria(self $form, array $criteria): void
     {
         foreach (array_values($criteria) as $i => $row) {
             $form->criteria()->create([
                 'section'     => filled($row['section'] ?? null) ? trim($row['section']) : null,
-                'name'        => trim($row['name']),
+                'name'        => trim((string) ($row['name'] ?? '')),
                 'description' => filled($row['description'] ?? null) ? trim($row['description']) : null,
-                'points'      => (int) $row['points'],
+                'points'      => (int) ($row['points'] ?? 0),
                 'sort_order'  => $i,
             ]);
         }

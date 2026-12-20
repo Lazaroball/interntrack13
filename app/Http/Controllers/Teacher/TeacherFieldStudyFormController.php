@@ -119,7 +119,7 @@ class TeacherFieldStudyFormController extends Controller
             return $evaluation->version()->with('criteria')->first();
         }
 
-        return CtFormVersion::currentFor($deployment->school_year ?: StagePeriod::currentSchoolYear());
+        return CtFormVersion::currentOrDefault();
     }
 
     /** Validate the filled form. Returns the clean data (scores keyed by criterion id and the total). */

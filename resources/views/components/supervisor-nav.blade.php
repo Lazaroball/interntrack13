@@ -21,14 +21,15 @@
             $link('Reports', 'supervisor.reports.index', 'supervisor.reports.*'),
         ]],
 
-        ['label' => 'Internship', 'children' => [
-            $link('Final Observation & Evaluation', 'supervisor.evaluations.index', ['supervisor.evaluations.*', 'supervisor.final-observations.*']),
-            $link('Internship Passing', 'supervisor.internship-passing-requests.index', 'supervisor.internship-passing-requests.*'),
+        ['label' => 'Field Study', 'children' => [
+            $link('Evaluation Form', 'supervisor.field-study-forms.template', 'supervisor.field-study-forms.template*'),
+            $link('Form Dates & Grades', 'supervisor.field-study-forms.index', ['supervisor.field-study-forms.index', 'supervisor.field-study-forms.schedule', 'supervisor.field-study-forms.photo']),
         ]],
 
-        ['label' => 'Forms', 'children' => [
+        ['label' => 'Internship', 'children' => [
             $link('Evaluation Form', 'supervisor.evaluation-form.index', 'supervisor.evaluation-form.*'),
-            $link('Field Study Forms', 'supervisor.field-study-forms.index', 'supervisor.field-study-forms.*'),
+            $link('Final Observation & Evaluation', 'supervisor.evaluations.index', ['supervisor.evaluations.*', 'supervisor.final-observations.*']),
+            $link('Internship Passing', 'supervisor.internship-passing-requests.index', 'supervisor.internship-passing-requests.*'),
         ]],
     ];
 

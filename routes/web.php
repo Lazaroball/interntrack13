@@ -564,9 +564,15 @@ Route::middleware(['auth', 'role:supervisor'])
             ->group(function () {
                 Route::get('/', [FieldStudySchoolGradeController::class, 'index'])->name('index');
                 Route::put('/schedule', [FieldStudySchoolGradeController::class, 'saveSchedule'])->name('schedule');
-                // The Cooperating Teacher evaluation form: the supervisor makes and edits it.
-                Route::get('/template', [CtFormEditorController::class, 'edit'])->name('template');
-                Route::put('/template', [CtFormEditorController::class, 'update'])->name('template.save');
+                // The Field Study evaluation form (Cooperating Teacher). Works like the Internship evaluation form.
+                Route::get('/template', [CtFormEditorController::class, 'index'])->name('template');
+                Route::post('/template/draft', [CtFormEditorController::class, 'startDraft'])->name('template.draft.start');
+                Route::get('/template/draft', [CtFormEditorController::class, 'editDraft'])->name('template.draft');
+                Route::put('/template/draft', [CtFormEditorController::class, 'saveDraft'])->name('template.draft.save');
+                Route::delete('/template/draft', [CtFormEditorController::class, 'discardDraft'])->name('template.draft.discard');
+                Route::get('/template/versions/{version}', [CtFormEditorController::class, 'show'])->name('template.versions.show');
+                Route::patch('/template/versions/{version}/name', [CtFormEditorController::class, 'rename'])->name('template.versions.rename');
+                Route::post('/template/versions/{version}/activate', [CtFormEditorController::class, 'activate'])->name('template.versions.activate');
                 Route::get('/{student}/photo', [FieldStudySchoolGradeController::class, 'photo'])->name('photo');
             });
 

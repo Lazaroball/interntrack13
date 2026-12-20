@@ -97,7 +97,7 @@ class CtEvaluationFormTest extends TestCase
     /** Full marks on every criterion, or the given points. */
     private function payload(?float $each = null, array $override = []): array
     {
-        $version = CtFormVersion::currentFor(self::YEAR);
+        $version = CtFormVersion::currentOrDefault();
         $scores  = [];
         foreach ($version->criteria as $c) {
             $scores[$c->id] = $each ?? $c->points;
@@ -112,7 +112,7 @@ class CtEvaluationFormTest extends TestCase
 
     public function test_the_default_form_is_the_paper_form_and_adds_up_to_100(): void
     {
-        $v = CtFormVersion::currentFor(self::YEAR);
+        $v = CtFormVersion::currentOrDefault();
 
         $this->assertSame(100, $v->totalPoints());
         $this->assertCount(7, $v->criteria);
@@ -229,68 +229,127 @@ class CtEvaluationFormTest extends TestCase
             ->assertSee('data:image/png;base64', false)->assertSee('FS Subject code', false);
     }
 
-    public function test_the_supervisor_edits_the_form_in_place_before_it_is_used(): void
+    /** The form in the editor, as a request body. */
+    private function draftBody(array $over = [], ?callable $rows = null): array
     {
-        $rows = CtFormVersion::currentFor(self::YEAR)->criteria->map->only(['section', 'name', 'description', 'points'])->all();
-        $rows[0]['points'] = 30;
-        $rows[1]['points'] = 20;
+        $draft = CtFormVersion::draft();
+        $list  = $draft->criteria->map->only(['section', 'name', 'description', 'points'])->all();
+        if ($rows) { $list = $rows($list); }
 
-        $this->actingAs($this->supervisorUser)->put(route('supervisor.field-study-forms.template.save'), [
-            'school_year' => self::YEAR, 'title' => 'EVALUATION FORM 2', 'subtitle' => 'FIELD STUDY', 'direction' => 'Rate.',
-            'principal_heading' => 'Approved:', 'teacher_signature_label' => 'CT', 'principal_signature_label' => 'Principal',
-            'criteria' => $rows,
-        ])->assertSessionHasNoErrors();
-
-        $this->assertSame(1, CtFormVersion::where('school_year', self::YEAR)->count());
-        $this->assertSame('EVALUATION FORM 2', CtFormVersion::latestFor(self::YEAR)->title);
-        $this->assertSame(100, CtFormVersion::latestFor(self::YEAR)->totalPoints());
+        return array_replace([
+            'action' => 'save', 'stamp' => (string) $draft->updated_at->timestamp, 'name' => $draft->name,
+            'title' => $draft->title, 'subtitle' => $draft->subtitle, 'direction' => $draft->direction,
+            'principal_heading' => $draft->principal_heading, 'teacher_signature_label' => $draft->teacher_signature_label,
+            'principal_signature_label' => $draft->principal_signature_label, 'criteria' => $list,
+        ], $over);
     }
 
-    public function test_an_edit_after_use_makes_a_new_version_and_old_forms_keep_theirs(): void
+    private function startDraft(): void
+    {
+        $this->actingAs($this->supervisorUser)->post(route('supervisor.field-study-forms.template.draft.start'))
+            ->assertRedirect(route('supervisor.field-study-forms.template.draft'));
+    }
+
+    public function test_the_page_shows_the_form_in_use_and_starts_with_the_paper_form(): void
+    {
+        $this->actingAs($this->supervisorUser)->get(route('supervisor.field-study-forms.template'))
+            ->assertOk()->assertSee('In use')->assertSee('Attendance/Punctuality')->assertSee('Edit form');
+
+        $this->assertSame(1, CtFormVersion::published()->count());
+    }
+
+    public function test_editing_happens_on_a_draft_and_the_form_in_use_does_not_change_until_published(): void
+    {
+        $this->startDraft();
+        $this->assertSame(1, CtFormVersion::where('status', 'draft')->count());
+
+        $this->actingAs($this->supervisorUser)->put(route('supervisor.field-study-forms.template.draft.save'),
+            $this->draftBody(['title' => 'CHANGED TITLE']))->assertSessionHasNoErrors();
+
+        $this->assertSame('CHANGED TITLE', CtFormVersion::draft()->title);
+        $this->assertSame('EVALUATION FORM', CtFormVersion::current()->title);
+    }
+
+    public function test_a_draft_can_be_saved_unfinished_but_cannot_be_published_unless_it_adds_up_to_100(): void
+    {
+        $this->startDraft();
+        $over = $this->draftBody([], function ($rows) { $rows[0]['points'] = 50; return $rows; });
+
+        $this->actingAs($this->supervisorUser)->put(route('supervisor.field-study-forms.template.draft.save'), $over)->assertSessionHasNoErrors();
+        $this->assertSame(110, CtFormVersion::draft()->totalPoints());
+
+        $this->actingAs($this->supervisorUser)->put(route('supervisor.field-study-forms.template.draft.save'), $this->draftBody(['action' => 'publish']))
+            ->assertSessionHasErrors('criteria');
+        $this->assertSame(1, CtFormVersion::published()->count());
+    }
+
+    public function test_publishing_updates_the_form_in_place_when_no_teacher_used_it_yet(): void
+    {
+        $this->startDraft();
+        $this->actingAs($this->supervisorUser)->put(route('supervisor.field-study-forms.template.draft.save'),
+            $this->draftBody(['action' => 'publish', 'title' => 'EVALUATION FORM 2']))->assertSessionHasNoErrors();
+
+        $this->assertSame(1, CtFormVersion::published()->count());
+        $this->assertNull(CtFormVersion::draft());
+        $this->assertSame('EVALUATION FORM 2', CtFormVersion::current()->title);
+    }
+
+    public function test_publishing_after_use_makes_a_new_version_and_filled_forms_keep_theirs(): void
     {
         $this->actingAs($this->teacherUser)->post(route('teacher.field-study.save', $this->student), $this->payload());
         $oldId = CtEvaluation::first()->ct_form_version_id;
 
-        $rows = CtFormVersion::currentFor(self::YEAR)->criteria->map->only(['section', 'name', 'description', 'points'])->all();
-        $rows[0]['name'] = 'I. Attendance (new wording)';
+        $this->startDraft();
+        $this->actingAs($this->supervisorUser)->put(route('supervisor.field-study-forms.template.draft.save'),
+            $this->draftBody(['action' => 'publish', 'name' => 'Version two'], function ($rows) { $rows[0]['name'] = 'I. Attendance (new wording)'; return $rows; }))
+            ->assertSessionHasNoErrors();
 
-        $this->actingAs($this->supervisorUser)->put(route('supervisor.field-study-forms.template.save'), [
-            'school_year' => self::YEAR, 'title' => 'EVALUATION FORM', 'subtitle' => 'FIELD STUDY PROGRAM', 'direction' => '',
-            'principal_heading' => 'Checked & Approved:', 'teacher_signature_label' => 'CT', 'principal_signature_label' => 'P',
-            'criteria' => $rows,
-        ])->assertSessionHasNoErrors();
-
-        $this->assertSame(2, CtFormVersion::where('school_year', self::YEAR)->count());
+        $this->assertSame(2, CtFormVersion::published()->count());
+        $this->assertSame('Version two', CtFormVersion::current()->name);
         $this->assertSame($oldId, CtEvaluation::first()->ct_form_version_id);
-        $this->assertSame(2, CtFormVersion::latestFor(self::YEAR)->version);
+        $this->assertNotSame($oldId, CtFormVersion::current()->id);
     }
 
-    public function test_the_points_must_add_up_to_100(): void
+    public function test_an_older_version_can_be_used_again_and_renamed(): void
     {
-        $rows = CtFormVersion::currentFor(self::YEAR)->criteria->map->only(['section', 'name', 'description', 'points'])->all();
-        $rows[0]['points'] = 50;
+        $this->actingAs($this->teacherUser)->post(route('teacher.field-study.save', $this->student), $this->payload());
+        $first = CtFormVersion::current();
 
-        $this->actingAs($this->supervisorUser)->put(route('supervisor.field-study-forms.template.save'), [
-            'school_year' => self::YEAR, 'title' => 'T', 'subtitle' => '', 'direction' => '',
-            'principal_heading' => 'A', 'teacher_signature_label' => 'CT', 'principal_signature_label' => 'P', 'criteria' => $rows,
-        ])->assertSessionHasErrors('criteria');
+        $this->startDraft();
+        $this->actingAs($this->supervisorUser)->put(route('supervisor.field-study-forms.template.draft.save'),
+            $this->draftBody(['action' => 'publish', 'name' => 'Newer']));
+        $this->assertSame('Newer', CtFormVersion::current()->name);
+
+        $this->actingAs($this->supervisorUser)->get(route('supervisor.field-study-forms.template.versions.show', $first))->assertOk()->assertSee('Use this version');
+        $this->actingAs($this->supervisorUser)->post(route('supervisor.field-study-forms.template.versions.activate', $first))->assertSessionHas('success');
+        $this->assertSame($first->id, CtFormVersion::current()->id);
+
+        $this->actingAs($this->supervisorUser)->patch(route('supervisor.field-study-forms.template.versions.rename', $first), ['name' => 'School year 2026'])
+            ->assertSessionHasNoErrors();
+        $this->assertSame('School year 2026', $first->fresh()->name);
     }
 
-    public function test_a_new_school_year_starts_from_the_last_form(): void
+    public function test_a_draft_can_be_discarded_without_touching_the_form_in_use(): void
     {
-        CtFormVersion::saveEdit(self::YEAR, array_merge(CtFormVersion::defaults(), ['title' => 'LAST YEAR FORM']), null);
+        $this->startDraft();
+        $this->actingAs($this->supervisorUser)->delete(route('supervisor.field-study-forms.template.draft.discard'))->assertSessionHas('success');
 
-        $next = CtFormVersion::currentFor('2027-2028');
+        $this->assertNull(CtFormVersion::draft());
+        $this->assertSame(1, CtFormVersion::published()->count());
+    }
 
-        $this->assertSame('LAST YEAR FORM', $next->title);
-        $this->assertSame(1, $next->version);
-        $this->assertSame(100, $next->totalPoints());
+    public function test_a_stale_draft_is_refused(): void
+    {
+        $this->startDraft();
+        $body = $this->draftBody(['stamp' => '1']);
+
+        $this->actingAs($this->supervisorUser)->put(route('supervisor.field-study-forms.template.draft.save'), $body)->assertSessionHas('error');
     }
 
     public function test_only_the_supervisor_can_open_the_editor(): void
     {
         $this->actingAs($this->teacherUser)->get(route('supervisor.field-study-forms.template'))->assertForbidden();
         $this->actingAs($this->coordinatorUser)->get(route('supervisor.field-study-forms.template'))->assertForbidden();
-        $this->actingAs($this->supervisorUser)->get(route('supervisor.field-study-forms.template'))->assertOk()->assertSee('Criteria and points');
+        $this->actingAs($this->supervisorUser)->get(route('supervisor.field-study-forms.template'))->assertOk();
     }
 }
