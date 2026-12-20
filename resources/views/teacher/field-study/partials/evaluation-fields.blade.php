@@ -22,6 +22,7 @@
         <div>
             <label class="{{ $label }}">FS subject code</label>
             <p class="px-3.5 py-2.5 rounded-xl bg-slate-50 border-2 border-slate-100 text-sm font-semibold text-slate-700">{{ $student->block_course_code ?: 'Not set for this block yet' }}</p>
+        </div>
 
     </div>
 

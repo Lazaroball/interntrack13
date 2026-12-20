@@ -41,7 +41,7 @@
 
         @php $digital = $form->ctEvaluation()->with('version.criteria', 'scores')->first(); @endphp
         @if ($digital)
-            <div class="bg-white rounded-2xl border border-slate-100 shadow-sm shadow-blue-50 p-6 space-y-3">
+            <div class="lg:col-span-2 bg-white rounded-2xl border border-slate-100 shadow-sm shadow-blue-50 p-6 space-y-3">
                 <h2 class="text-xs font-bold uppercase tracking-widest text-blue-500">Signed evaluation form</h2>
                 @include('partials.ct-evaluation-sheet', ['evaluation' => $digital])
             </div>
