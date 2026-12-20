@@ -27,7 +27,7 @@
     <div>
         <p class="text-[11px] font-bold tracking-[0.2em] uppercase text-blue-500 mb-0.5">{{ $roleLabel ?? 'Coordinator' }}</p>
         <h1 class="text-2xl font-extrabold text-slate-800 leading-tight">Field Study Forms</h1>
-        <p class="text-sm text-slate-400 mt-0.5">Check the grade the Cooperating Teacher encoded against the photo of the signed form, then confirm it or return it for changes.</p>
+        <p class="text-sm text-slate-400 mt-0.5">Check the grade the Cooperating Teacher encoded against the signed evaluation form, then confirm it or return it for changes.</p>
     </div>
 
     @unless ($canReview ?? false)

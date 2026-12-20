@@ -101,11 +101,25 @@ class FieldStudySchoolGrade extends Model
         return $this->returned_at !== null && $this->confirmed_at === null;
     }
 
-    /** Submitted with a photo of the signed physical form. */
+    /** The on-screen evaluation form of this student (signed by the teacher and the principal). */
+    public function ctEvaluation()
+    {
+        return $this->hasOne(CtEvaluation::class, 'student_id', 'student_id');
+    }
+
+    /** Has the signed form: the digital evaluation form, or (older forms) a photo of the paper form. */
+    public function hasSignedForm(): bool
+    {
+        return ! empty($this->form_photo_path)
+            || $this->ctEvaluation()->whereNotNull('submitted_at')
+                ->whereNotNull('teacher_signature_path')->whereNotNull('principal_signature_path')->exists();
+    }
+
+    /** Submitted together with the signed form. */
     public function isComplete(): bool
     {
         return $this->submitted_at !== null
             && $this->school_grade !== null
-            && ! empty($this->form_photo_path);
+            && $this->hasSignedForm();
     }
 }

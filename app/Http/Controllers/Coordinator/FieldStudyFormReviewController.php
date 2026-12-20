@@ -155,8 +155,8 @@ class FieldStudyFormReviewController extends Controller
                     throw new DomainException('This form was returned to the teacher. Wait for the teacher to resubmit it.');
                 }
 
-                if (empty($form->form_photo_path)) {
-                    throw new DomainException('The photo of the signed form is missing.');
+                if (! $form->hasSignedForm()) {
+                    throw new DomainException('The signed evaluation form is missing.');
                 }
 
                 $form->forceFill(array_merge(['confirmed_at' => now()], $by['confirm']))->save();

@@ -41,6 +41,7 @@ use App\Http\Controllers\Supervisor\OtherEvaluatorResultController;
 use App\Http\Controllers\Supervisor\InternshipPassingRequestController;
 use App\Http\Controllers\Supervisor\EvaluatorAccessCodeController;
 use App\Http\Controllers\Supervisor\FieldStudySchoolGradeController;
+use App\Http\Controllers\Supervisor\CtFormEditorController;
 use App\Http\Controllers\Supervisor\EvaluationFormController;
 use App\Http\Controllers\Supervisor\SupervisorReportController;
 use App\Http\Controllers\Supervisor\SupervisorSurpriseVisitController;
@@ -563,6 +564,9 @@ Route::middleware(['auth', 'role:supervisor'])
             ->group(function () {
                 Route::get('/', [FieldStudySchoolGradeController::class, 'index'])->name('index');
                 Route::put('/schedule', [FieldStudySchoolGradeController::class, 'saveSchedule'])->name('schedule');
+                // The Cooperating Teacher evaluation form: the supervisor makes and edits it.
+                Route::get('/template', [CtFormEditorController::class, 'edit'])->name('template');
+                Route::put('/template', [CtFormEditorController::class, 'update'])->name('template.save');
                 Route::get('/{student}/photo', [FieldStudySchoolGradeController::class, 'photo'])->name('photo');
             });
 

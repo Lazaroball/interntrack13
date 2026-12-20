@@ -718,8 +718,8 @@ public function getCurrentSchoolIdAttribute(): ?int
                 return 'The school grading form (Total Points) has not been submitted by the Cooperating Teacher yet.';
             }
 
-            if (empty($form->form_photo_path)) {
-                return 'The photo of the signed physical grading form is missing.';
+            if (! $form->hasSignedForm()) {
+                return 'The signed evaluation form is missing.';
             }
 
             if ($form->confirmed_at === null) {

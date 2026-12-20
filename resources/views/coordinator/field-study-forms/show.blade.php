@@ -39,14 +39,23 @@
 
     <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
 
-        {{-- Photo --}}
-        <div class="bg-white rounded-2xl border border-slate-100 shadow-sm shadow-blue-50 p-6 space-y-3">
-            <h2 class="text-xs font-bold uppercase tracking-widest text-blue-500">Photo of the signed form</h2>
-            <a href="{{ route(($rp ?? 'coordinator.field-study-forms') . '.photo', $student) }}" target="_blank">
-                <img src="{{ route(($rp ?? 'coordinator.field-study-forms') . '.photo', $student) }}" alt="Signed grading form"
-                     class="w-full rounded-xl border border-slate-200">
-            </a>
-        </div>
+        @php $digital = $form->ctEvaluation()->with('version.criteria', 'scores')->first(); @endphp
+        @if ($digital)
+            <div class="bg-white rounded-2xl border border-slate-100 shadow-sm shadow-blue-50 p-6 space-y-3">
+                <h2 class="text-xs font-bold uppercase tracking-widest text-blue-500">Signed evaluation form</h2>
+                @include('partials.ct-evaluation-sheet', ['evaluation' => $digital])
+            </div>
+        @endif
+        @if ($form->form_photo_path)
+    {{-- Photo --}}
+            <div class="bg-white rounded-2xl border border-slate-100 shadow-sm shadow-blue-50 p-6 space-y-3">
+                <h2 class="text-xs font-bold uppercase tracking-widest text-blue-500">Photo of the signed form</h2>
+                <a href="{{ route(($rp ?? 'coordinator.field-study-forms') . '.photo', $student) }}" target="_blank">
+                    <img src="{{ route(($rp ?? 'coordinator.field-study-forms') . '.photo', $student) }}" alt="Signed grading form"
+                         class="w-full rounded-xl border border-slate-200">
+                </a>
+            </div>
+        @endif
 
         {{-- Encoded grade + actions --}}
         <div class="space-y-6">
@@ -90,7 +99,7 @@
                 @else
                     <div x-show="! returning" class="flex flex-wrap gap-3">
                         <form method="POST" action="{{ route(($rp ?? 'coordinator.field-study-forms') . '.confirm', $student) }}"
-                              onsubmit="return confirm('Confirm that the grade matches the photo? The grade becomes final and visible to the student.');">
+                              onsubmit="return confirm('Confirm that the grade matches the signed form? The grade becomes final and visible to the student.');">
                             @csrf
                             <button type="submit" class="px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-semibold shadow shadow-emerald-200">
                                 Confirm (grade is correct)

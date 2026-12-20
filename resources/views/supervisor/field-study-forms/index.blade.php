@@ -37,6 +37,8 @@
             Choose the date each school's form opens. On that date the Cooperating Teacher of that school fills it in.
             The grade shows here only after the coordinator confirms it.
         </p>
+        <a href="{{ route('supervisor.field-study-forms.template') }}"
+           class="inline-block mt-3 px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold">Edit the Evaluation Form</a>
     </div>
 
     <x-flash />

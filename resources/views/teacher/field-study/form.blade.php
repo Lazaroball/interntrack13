@@ -6,15 +6,14 @@
     $confirmed = (bool) $form?->confirmed_at;
     $returned  = $submitted && ! $confirmed && (bool) $form?->returned_at;
     $editable  = $submitted && ! $confirmed;
-    $mode      = $editable ? 'edit' : 'create';
+    $needSignatures = ! ($evaluation?->teacher_signature_path && $evaluation?->principal_signature_path);
     $level     = $student->current_field_study_level;
     $field     = 'w-full px-3.5 py-2.5 rounded-xl border-2 border-slate-200 bg-white text-sm text-slate-700 outline-none focus:ring-2 focus:ring-blue-300 focus:border-blue-400';
     $correction = $history->where('action', 'corrected_by_coordinator')->last();
 @endphp
 
 @section('content')
-<div x-data="cameraCapture({ mode: '{{ $mode }}', startEditing: {{ ($errors->any() || $returned) && $editable ? 'true' : 'false' }} })"
-     @beforeunload.window="stop()" class="space-y-6">
+<div x-data="{ editing: {{ ($errors->any() || $returned) && $editable ? 'true' : 'false' }} }" class="space-y-6">
 
     <div>
         <a href="{{ route('teacher.field-study.index') }}" class="text-xs font-semibold text-slate-400 hover:text-blue-600">&larr; Back to Field Study forms</a>
@@ -85,8 +84,11 @@
                     </div>
                     <div><p class="text-xs font-semibold text-slate-500 mb-1">Comment / Feedback</p>
                         <p class="text-sm text-slate-700 whitespace-pre-line">{{ $form->remarks ?: 'No comment.' }}</p></div>
+                    @if ($evaluation)
+                        @include('partials.ct-evaluation-sheet', ['evaluation' => $evaluation->loadMissing('version.criteria', 'scores')])
+                    @endif
                     @if ($form->form_photo_path)
-                        <div><p class="text-xs font-semibold text-slate-500 mb-2">Photo of the signed form</p>
+                        <div><p class="text-xs font-semibold text-slate-500 mb-2">Photo of the paper form</p>
                             <img src="{{ route('teacher.field-study.photo', $student) }}" alt="Signed grading form" class="max-h-[28rem] rounded-xl border border-slate-200"></div>
                     @endif
 
@@ -111,25 +113,12 @@
                         @csrf
                         @method('PUT')
 
-                        <div>
-                            <label for="school_grade" class="block text-xs font-bold uppercase tracking-widest text-slate-400 mb-1.5">Total Points <span class="normal-case font-medium">(0 to 100)</span></label>
-                            <input type="number" name="school_grade" id="school_grade" step="0.01" min="0" max="100" required
-                                   value="{{ old('school_grade', $form->school_grade) }}" class="{{ $field }} sm:w-48">
-                        </div>
-
-                        <div>
-                            <label for="remarks" class="block text-xs font-bold uppercase tracking-widest text-slate-400 mb-1.5">Comment / Feedback <span class="normal-case font-medium">(optional)</span></label>
-                            <textarea name="remarks" id="remarks" rows="4" maxlength="2000" class="{{ $field }} resize-none">{{ old('remarks', $form->remarks) }}</textarea>
-                        </div>
-
-                        @include('teacher.field-study.partials.camera', [
-                            'optional'        => true,
-                            'currentPhotoUrl' => $form->form_photo_path ? route('teacher.field-study.photo', $student) : null,
-                        ])
+                        @if (! $evaluation)<p class="px-4 py-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-800 text-sm">This form was sent with a photo of the paper form. Fill in the on-screen form once so the scores are recorded.</p>@endif
+                        @include('teacher.field-study.partials.evaluation-fields', ['evaluation' => $evaluation, 'needSignatures' => $needSignatures])
 
                         <div class="flex items-center gap-3 pt-1">
                             <button type="submit" class="px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold">{{ $returned ? 'Save and resubmit' : 'Save changes' }}</button>
-                            <button type="button" @click="editing = false; stop()" class="px-5 py-2.5 rounded-xl border-2 border-slate-200 hover:bg-slate-100 text-slate-600 text-sm font-semibold">Cancel</button>
+                            <button type="button" @click="editing = false" class="px-5 py-2.5 rounded-xl border-2 border-slate-200 hover:bg-slate-100 text-slate-600 text-sm font-semibold">Cancel</button>
                         </div>
                     </form>
                 @endif
@@ -146,32 +135,13 @@
                 <div class="px-4 py-3 rounded-xl bg-slate-100 border border-slate-200 text-slate-600 text-sm">Field Study is already completed for this student. No form was recorded.</div>
 
             @else
-                <form method="POST" action="{{ route('teacher.field-study.save', $student) }}" class="space-y-5"
-                      @submit="if (! canSubmit) { $event.preventDefault(); error = 'Take the photo and confirm first.'; }">
+                <form method="POST" action="{{ route('teacher.field-study.save', $student) }}" class="space-y-5">
                     @csrf
 
-                    <div>
-                        <label for="school_grade" class="block text-xs font-bold uppercase tracking-widest text-slate-400 mb-1.5">Total Points <span class="normal-case font-medium">(0 to 100)</span></label>
-                        <input type="number" name="school_grade" id="school_grade" step="0.01" min="0" max="100" required
-                               value="{{ old('school_grade') }}" class="{{ $field }} sm:w-48">
-                    </div>
-
-                    <div>
-                        <label for="remarks" class="block text-xs font-bold uppercase tracking-widest text-slate-400 mb-1.5">Comment / Feedback <span class="normal-case font-medium">(optional)</span></label>
-                        <textarea name="remarks" id="remarks" rows="4" maxlength="2000" class="{{ $field }} resize-none">{{ old('remarks') }}</textarea>
-                    </div>
-
-                    @include('teacher.field-study.partials.camera', ['optional' => false, 'currentPhotoUrl' => null])
-
-                    <label class="flex items-start gap-2 text-sm text-slate-600">
-                        <input type="checkbox" name="confirm" value="1" x-model="confirmed" class="mt-1 rounded border-slate-300">
-                        <span>I confirm the Total Points match the paper form. The Supervising Teacher will check it. I can edit or delete it until it is confirmed.</span>
-                    </label>
+                    @include('teacher.field-study.partials.evaluation-fields', ['evaluation' => null, 'needSignatures' => true])
 
                     <div class="flex items-center gap-3 pt-1">
-                        <button type="submit" :disabled="! canSubmit"
-                                :class="canSubmit ? 'bg-blue-600 hover:bg-blue-700 text-white' : 'bg-slate-200 text-slate-400 cursor-not-allowed'"
-                                class="px-5 py-2.5 rounded-xl text-sm font-semibold transition-all">Submit Form</button>
+                        <button type="submit" class="px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold">Submit Form</button>
                         <a href="{{ route('teacher.field-study.index') }}" class="px-5 py-2.5 rounded-xl border-2 border-slate-200 hover:bg-slate-100 text-slate-600 text-sm font-semibold">Cancel</a>
                     </div>
                 </form>
@@ -205,16 +175,59 @@
 
 @push('scripts')
 <script>
-    function cameraCapture({ mode, startEditing }) {
+    // A box to sign in with a finger or a pen. Undo takes back the last stroke. `data` holds the PNG once something is drawn.
+    function signaturePad() {
         return {
-            mode: mode,
-            editing: mode === 'create' ? true : startEditing,
-            stream: null, active: false, photo: '', error: '', confirmed: false,
-
-            get canSubmit() {
-                return this.mode === 'edit' ? true : (this.photo !== '' && this.confirmed);
+            data: '', drawing: false, strokes: [], sized: false,
+            init() {
+                const c = this.$refs.pad;
+                const pos = e => { const r = c.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
+                c.addEventListener('pointerdown', e => {
+                    e.preventDefault();
+                    if (! this.sized) { this.size(); }
+                    c.setPointerCapture(e.pointerId);
+                    this.drawing = true;
+                    this.strokes.push([pos(e)]);
+                });
+                c.addEventListener('pointermove', e => {
+                    if (! this.drawing) return;
+                    const stroke = this.strokes[this.strokes.length - 1];
+                    stroke.push(pos(e));
+                    this.paint(stroke);
+                });
+                const end = () => { if (! this.drawing) return; this.drawing = false; this.save(); };
+                c.addEventListener('pointerup', end); c.addEventListener('pointercancel', end);
             },
+            size() {
+                const c = this.$refs.pad, ratio = window.devicePixelRatio || 1, r = c.getBoundingClientRect();
+                c.width = r.width * ratio; c.height = r.height * ratio;
+                const x = c.getContext('2d'); x.setTransform(ratio, 0, 0, ratio, 0, 0);
+                x.lineWidth = 2.2; x.lineCap = 'round'; x.lineJoin = 'round'; x.strokeStyle = '#0f172a';
+                this.sized = true;
+            },
+            paint(stroke) {
+                const x = this.$refs.pad.getContext('2d');
+                x.beginPath(); x.moveTo(...stroke[0]);
+                if (stroke.length === 1) { x.lineTo(stroke[0][0] + 0.1, stroke[0][1]); }
+                stroke.forEach(p => x.lineTo(...p));
+                x.stroke();
+            },
+            redraw() {
+                const c = this.$refs.pad;
+                c.getContext('2d').save(); c.getContext('2d').setTransform(1, 0, 0, 1, 0, 0);
+                c.getContext('2d').clearRect(0, 0, c.width, c.height); c.getContext('2d').restore();
+                this.strokes.forEach(s => this.paint(s));
+            },
+            save() { this.data = this.strokes.length ? this.$refs.pad.toDataURL('image/png') : ''; },
+            undo() { if (! this.strokes.length) return; this.strokes.pop(); this.redraw(); this.save(); },
+            clear() { this.strokes = []; if (this.sized) { this.redraw(); } this.data = ''; },
+        };
+    }
 
+    // Live camera for the optional photo of the paper form.
+    function cameraCapture() {
+        return {
+            stream: null, active: false, photo: '', error: '',
             async start() {
                 this.error = '';
                 if (! navigator.mediaDevices || ! navigator.mediaDevices.getUserMedia) {
@@ -231,7 +244,6 @@
                     this.error = 'Could not open the camera. Please allow camera access and try again.';
                 }
             },
-
             capture() {
                 const video = this.$refs.video;
                 if (! video.videoWidth) { this.error = 'The camera is not ready yet. Try again in a moment.'; return; }
@@ -244,9 +256,7 @@
                 this.error = '';
                 this.stop();
             },
-
             retake() { this.photo = ''; this.start(); },
-
             stop() {
                 if (this.stream) { this.stream.getTracks().forEach(t => t.stop()); }
                 this.stream = null;
