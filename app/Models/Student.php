@@ -347,6 +347,17 @@ public function getCurrentSchoolIdAttribute(): ?int
         return $path ? asset('storage/' . ltrim($path, '/')) : null;
     }
 
+    /** Filter by what the student already finished: field_study, internship or none (neither yet). */
+    public function scopeCompletion($query, ?string $value)
+    {
+        return match ($value) {
+            'field_study' => $query->whereNotNull('students.field_study_completed_at'),
+            'internship'  => $query->whereNotNull('students.internship_completed_at'),
+            'none'        => $query->whereNull('students.field_study_completed_at')->whereNull('students.internship_completed_at'),
+            default       => $query,
+        };
+    }
+
     /** The course code (for example C211) of this student's program + block + current stage, or null. */
     public function getBlockCourseCodeAttribute(): ?string
     {

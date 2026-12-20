@@ -53,7 +53,7 @@
                               focus:ring-2 focus:ring-blue-300 focus:border-blue-400" />
             </div>
 
-            <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+            <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
                 <div>
                     <label for="stageFilter" class="{{ $labelClass }}">Stage</label>
                     <select id="stageFilter" autocomplete="off" class="{{ $selectClass }}">
@@ -76,6 +76,12 @@
                     <label for="blockFilter" class="{{ $labelClass }}">Block</label>
                     <select id="blockFilter" autocomplete="off" class="{{ $selectClass }}">
                         <option value="">All blocks</option>
+                    </select>
+                </div>
+                <div>
+                    <label for="completionFilter" class="{{ $labelClass }}">Completed</label>
+                    <select id="completionFilter" autocomplete="off" class="{{ $selectClass }}">
+                        <option value="">All</option>
                     </select>
                 </div>
             </div>
@@ -118,6 +124,7 @@
                             <th class="text-left px-4 py-3 text-[11px] font-bold uppercase tracking-widest text-slate-400 whitespace-nowrap">Academic Year</th>
                             <th class="text-left px-4 py-3 text-[11px] font-bold uppercase tracking-widest text-slate-400 whitespace-nowrap">Semester</th>
                             <th class="text-left px-4 py-3 text-[11px] font-bold uppercase tracking-widest text-slate-400 whitespace-nowrap">Status</th>
+                            <th class="text-left px-4 py-3 text-[11px] font-bold uppercase tracking-widest text-slate-400 whitespace-nowrap">Completed</th>
                             <th class="text-right px-6 py-3 text-[11px] font-bold uppercase tracking-widest text-slate-400">Actions</th>
                         </tr>
                     </thead>
@@ -130,6 +137,7 @@
                                 data-school-name="{{ $deployment->partnerSchool?->school_name ?? 'No partner school assigned' }}"
                                 data-program="{{ trim((string) $student?->program) ?: '__none__' }}"
                                 data-block="{{ trim((string) $student?->block) ?: '__none__' }}"
+                                data-completion="{{ $student?->internship_completed_at ? 'Internship completed' : ($student?->field_study_completed_at ? 'Field Study completed' : 'Not completed yet') }}"
                                 data-search="{{ mb_strtolower(implode(' ', array_filter([$student?->first_name, $student?->middle_name, $student?->last_name, $student?->student_number, $deployment->partnerSchool?->school_name]))) }} {{ mb_strtolower(trim($student?->first_name . ' ' . $student?->last_name)) }}">
 
                                 {{-- Student --}}
@@ -215,6 +223,11 @@
                                     @endif
                                 </td>
 
+                                {{-- Completed --}}
+                                <td class="px-4 py-4 whitespace-nowrap">
+                                    <x-completion-badges :student="$student" />
+                                </td>
+
                                 {{-- Actions --}}
                                 <td class="px-6 py-4 whitespace-nowrap text-right">
                                     @if (Route::has('supervisor.students.show'))
@@ -251,6 +264,7 @@
                      data-school-name="{{ $deployment->partnerSchool?->school_name ?? 'No partner school assigned' }}"
                      data-program="{{ trim((string) $student?->program) ?: '__none__' }}"
                      data-block="{{ trim((string) $student?->block) ?: '__none__' }}"
+                     data-completion="{{ $student?->internship_completed_at ? 'Internship completed' : ($student?->field_study_completed_at ? 'Field Study completed' : 'Not completed yet') }}"
                      data-search="{{ mb_strtolower(implode(' ', array_filter([$student?->first_name, $student?->middle_name, $student?->last_name, $student?->student_number, $deployment->partnerSchool?->school_name]))) }} {{ mb_strtolower(trim($student?->first_name . ' ' . $student?->last_name)) }}">
 
                     <div class="flex items-center gap-3 mb-3">
@@ -387,6 +401,7 @@
             { key: 'school',  el: document.getElementById('schoolFilter'),  label: (row) => row.dataset.schoolName },
             { key: 'program', el: document.getElementById('programFilter'), label: (row) => row.dataset.program === '__none__' ? 'No program' : row.dataset.program },
             { key: 'block',   el: document.getElementById('blockFilter'),   label: (row) => row.dataset.block === '__none__' ? 'No block' : 'Block ' + row.dataset.block },
+            { key: 'completion', el: document.getElementById('completionFilter'), label: (row) => row.dataset.completion },
         ];
 
         const matches = (row, list) => list.every((f) => f.el.value === '' || row.dataset[f.key] === f.el.value);

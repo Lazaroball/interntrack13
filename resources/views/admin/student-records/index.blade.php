@@ -169,6 +169,15 @@
                 </div>
 
                 <div class="w-48">
+                    <label class="block text-xs font-semibold text-slate-500 mb-1.5">Field Study</label>
+                    <select name="field_study" class="{{ $inputCls }}">
+                        <option value="">Any</option>
+                        <option value="completed"  @selected(request('field_study') === 'completed')>Completed</option>
+                        <option value="incomplete" @selected(request('field_study') === 'incomplete')>Not completed</option>
+                    </select>
+                </div>
+
+                <div class="w-48">
                     <label class="block text-xs font-semibold text-slate-500 mb-1.5">Internship</label>
                     <select name="internship" class="{{ $inputCls }}">
                         <option value="">Any</option>
@@ -295,7 +304,7 @@
                                     @php
                                         $columns = $archivedTab
                                             ? ['Student', 'Program', 'Year / Block', 'Archived as', 'Remarks', 'Archived', 'Actions']
-                                            : ['Student', 'Program', 'Year / Block', 'Internship', 'Actions'];
+                                            : ['Student', 'Program', 'Year / Block', 'Field Study', 'Internship', 'Actions'];
                                     @endphp
                                     @foreach($columns as $col)
                                         <th class="px-5 py-3.5 text-left text-[11px] font-bold uppercase tracking-widest text-slate-400">{{ $col }}</th>
@@ -330,6 +339,17 @@
                                         </td>
 
                                         @if(!$archivedTab)
+                                            <td class="px-5 py-4">
+                                                @if($student->field_study_completed_at)
+                                                    <span class="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2.5 py-1 text-[11px] font-semibold text-emerald-700">
+                                                        <span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>Completed
+                                                    </span>
+                                                    <p class="text-[11px] text-slate-400 mt-0.5">{{ $student->field_study_completed_at->format('M d, Y') }}</p>
+                                                @else
+                                                    <span class="text-xs text-slate-500">Not yet</span>
+                                                @endif
+                                            </td>
+
                                             <td class="px-5 py-4">
                                                 @if($student->internship_completed_at)
                                                     <span class="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2.5 py-1 text-[11px] font-semibold text-emerald-700">

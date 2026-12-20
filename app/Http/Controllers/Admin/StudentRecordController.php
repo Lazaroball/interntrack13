@@ -535,6 +535,12 @@ class StudentRecordController extends Controller
             }
         }
 
+        match ($request->input('field_study')) {
+            'completed'  => $query->whereNotNull('field_study_completed_at'),
+            'incomplete' => $query->whereNull('field_study_completed_at'),
+            default      => null,
+        };
+
         match ($request->input('internship')) {
             'completed' =>
                 $query->whereNotNull('internship_completed_at'),
@@ -587,6 +593,7 @@ class StudentRecordController extends Controller
             'year_level',
             'block',
             'internship',
+            'field_study',
         ];
 
         if ($archived) {

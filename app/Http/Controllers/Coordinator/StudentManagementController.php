@@ -64,6 +64,8 @@ class StudentManagementController extends Controller
 
         // Deployment state is derived from supervisor_id / completed_at
         // (same rules as the Deployments page), NOT from deployments.status.
+        $query->completion($request->input('completion'));
+
         if ($request->filled('deployment_status')) {
             match ($request->deployment_status) {
                 'not_deployed'

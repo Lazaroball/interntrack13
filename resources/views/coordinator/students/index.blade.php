@@ -136,7 +136,17 @@
                 <option value="completed"    {{ request('deployment_status') === 'completed'    ? 'selected' : '' }}>Completed</option>
             </select>
 
-            @if (request()->hasAny(['search','sort','program','program_type','block','deployment_status']))
+            {{-- Completed --}}
+            <select name="completion" onchange="autoSubmit()"
+                    class="px-3.5 py-2 rounded-xl border-2 border-slate-200 bg-white text-sm text-slate-700
+                           outline-none transition-all duration-200 focus:ring-2 focus:ring-blue-300 focus:border-blue-400">
+                <option value="">All Progress</option>
+                <option value="field_study" {{ request('completion') === 'field_study' ? 'selected' : '' }}>Field Study completed</option>
+                <option value="internship"  {{ request('completion') === 'internship'  ? 'selected' : '' }}>Internship completed</option>
+                <option value="none"        {{ request('completion') === 'none'        ? 'selected' : '' }}>Not completed yet</option>
+            </select>
+
+            @if (request()->hasAny(['search','sort','program','program_type','block','deployment_status','completion']))
                 <a href="{{ route('coordinator.students.index') }}"
                    class="px-4 py-2 rounded-xl border-2 border-slate-200 hover:bg-slate-100
                           text-slate-600 text-sm font-semibold transition-all duration-150 ml-auto">
@@ -168,6 +178,7 @@
                             <th class="text-left px-4 py-3 text-[11px] font-bold uppercase tracking-widest text-slate-400 whitespace-nowrap">Type</th>
                             <th class="text-left px-4 py-3 text-[11px] font-bold uppercase tracking-widest text-slate-400 whitespace-nowrap">Hours</th>
                             <th class="text-left px-4 py-3 text-[11px] font-bold uppercase tracking-widest text-slate-400 whitespace-nowrap">Deployment</th>
+                            <th class="text-left px-4 py-3 text-[11px] font-bold uppercase tracking-widest text-slate-400 whitespace-nowrap">Completed</th>
                             <th class="text-right px-6 py-3 text-[11px] font-bold uppercase tracking-widest text-slate-400">Actions</th>
                         </tr>
                     </thead>
@@ -255,6 +266,11 @@
                                             <span class="w-1.5 h-1.5 rounded-full bg-slate-400"></span>Not Deployed
                                         </span>
                                     @endif
+                                </td>
+
+                                {{-- Completed --}}
+                                <td class="px-4 py-4 whitespace-nowrap">
+                                    <x-completion-badges :student="$student" />
                                 </td>
 
                                 {{-- Action Buttons --}}

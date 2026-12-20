@@ -86,6 +86,8 @@ class ProgramHeadStudentController extends Controller
         }
 
         // Same rules as the coordinator: derived from supervisor_id / completed_at.
+        $query->completion($request->input('completion'));
+
         if ($request->filled('deployment_status')) {
             match ($request->deployment_status) {
                 'not_deployed'
