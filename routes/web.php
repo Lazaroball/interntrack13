@@ -29,7 +29,7 @@ use App\Http\Controllers\Coordinator\InternshipPassingController as CoordinatorI
 use App\Http\Controllers\Coordinator\SurpriseVisitRequestController;
 use App\Http\Controllers\StaffNotificationController;
 use App\Http\Controllers\Coordinator\StudentReportController;
-use App\Http\Controllers\Coordinator\GradingSystemController;
+use App\Http\Controllers\ProgramHead\GradingSystemController;
 
 // Supervisor
 use App\Http\Controllers\SupervisorDashboardController;
@@ -139,8 +139,6 @@ Route::middleware(['auth', 'role:admin'])->group(function () {
     Route::delete('/admin/programs/{program}', [\App\Http\Controllers\Admin\ProgramController::class, 'destroy'])->whereNumber('program')->name('admin.programs.destroy');
 
     // Change a student's block (reason required after acceptance)
-    Route::get('/admin/blocks', [\App\Http\Controllers\Admin\BlockController::class, 'index'])->name('admin.blocks.index');
-    Route::put('/admin/blocks', [\App\Http\Controllers\Admin\BlockController::class, 'update'])->name('admin.blocks.update');
     Route::get('/admin/student-blocks', [\App\Http\Controllers\Admin\StudentBlockController::class, 'index'])->name('admin.student-blocks.index');
     Route::put('/admin/student-blocks/{student}', [\App\Http\Controllers\Admin\StudentBlockController::class, 'update'])->whereNumber('student')->name('admin.student-blocks.update');
 });
@@ -241,12 +239,6 @@ Route::middleware(['auth', 'role:coordinator'])
 
             
 
-        // ── Grading System: percentages per batch (school year). Only new batches can change. ──
-        Route::get('/grading-system', [GradingSystemController::class, 'index'])->name('grading-system.index');
-        Route::put('/grading-system/{schoolYear}', [GradingSystemController::class, 'update'])
-            ->where('schoolYear', '\d{4}-\d{4}')->name('grading-system.update');
-        Route::delete('/grading-system/{schoolYear}', [GradingSystemController::class, 'destroy'])
-            ->where('schoolYear', '\d{4}-\d{4}')->name('grading-system.destroy');
 
         // ── Internship final evaluation: confirm, reopen, correct an evaluator grade ──
         Route::prefix('internship-evaluations')
@@ -654,6 +646,18 @@ Route::middleware(['auth', 'role:program_head'])
         // ── Move students between blocks (until accepted) ──
         Route::put('/students/{student}/block', [\App\Http\Controllers\ProgramHead\StudentBlockController::class, 'update'])->whereNumber('student')->name('students.block');
         Route::post('/students/block-bulk', [\App\Http\Controllers\ProgramHead\StudentBlockController::class, 'bulk'])->name('students.block-bulk');
+
+        // ── Grading System: percentages per batch (school year). Only new batches can change. ──
+        Route::get('/grading-system', [GradingSystemController::class, 'index'])->name('grading-system.index');
+        Route::put('/grading-system/{schoolYear}', [GradingSystemController::class, 'update'])
+            ->where('schoolYear', '\d{4}-\d{4}')->name('grading-system.update');
+        Route::delete('/grading-system/{schoolYear}', [GradingSystemController::class, 'destroy'])
+            ->where('schoolYear', '\d{4}-\d{4}')->name('grading-system.destroy');
+
+        // ── Blocks and their course codes (this head's programs only) ──
+        Route::get('/blocks', [\App\Http\Controllers\ProgramHead\BlockController::class, 'index'])->name('blocks.index');
+        Route::put('/blocks/{program}/count', [\App\Http\Controllers\ProgramHead\BlockController::class, 'count'])->name('blocks.count');
+        Route::put('/blocks/{program}/codes', [\App\Http\Controllers\ProgramHead\BlockController::class, 'codes'])->name('blocks.codes');
 
         // ── Student Import (limited to this head's programs) ──
         Route::get('/student-import', [ProgramHeadImportController::class, 'index'])->name('students.import');
