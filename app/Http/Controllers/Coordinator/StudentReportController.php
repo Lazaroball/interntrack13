@@ -70,4 +70,12 @@ class StudentReportController extends Controller
             ->setPaper('a4', 'portrait')
             ->stream('student-report-' . $student->student_number . '.pdf');
     }
+
+    /** GET /coordinator/student-reports/{student}/dtr?stage=&from=&to= */
+    public function dtr(Request $request, Student $student)
+    {
+        abort_if($student->archived_at !== null, 404);
+
+        return \App\Services\DtrReport::pdf($student, $request->query('stage'), $request->query('from'), $request->query('to'));
+    }
 }

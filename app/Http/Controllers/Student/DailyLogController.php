@@ -219,4 +219,14 @@ class DailyLogController extends Controller
 
         return back()->with('success', 'Report sent. Your coordinator will assign a new Student Head.');
     }
+
+    /** GET /student/teaching-hours/dtr?stage= : the student's own Daily Time Record. */
+    public function dtr(Request $request)
+    {
+        $student = $this->student();
+
+        abort_unless($student, 403, 'No student profile is linked to this account.');
+
+        return \App\Services\DtrReport::pdf($student, $request->query('stage'), $request->query('from'), $request->query('to'));
+    }
 }

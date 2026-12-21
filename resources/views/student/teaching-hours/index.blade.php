@@ -89,6 +89,8 @@
         <div>
             <p class="text-[11px] font-bold tracking-[0.2em] uppercase text-blue-500 mb-0.5">Student</p>
             <h1 class="text-2xl font-extrabold text-slate-800 leading-tight">Teaching Hours</h1>
+            <a href="{{ route('student.teaching-hours.dtr') }}" target="_blank"
+               class="inline-block mt-1 text-xs font-semibold text-blue-600 hover:text-blue-700">Download my Daily Time Record (DTR)</a>
             <p class="text-sm text-slate-400 mt-1">
                 {{ $programLabel }} attendance and rendered-hours tracking.
                 @if ($isHead)

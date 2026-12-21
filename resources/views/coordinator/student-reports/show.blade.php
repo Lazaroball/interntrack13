@@ -49,6 +49,8 @@
         </div>
         <div class="flex gap-2">
             <a href="{{ route('coordinator.students.show', $s) }}" class="px-4 py-2 rounded-lg border border-slate-200 hover:bg-slate-100 text-slate-600 text-sm font-semibold">Student profile</a>
+            <a href="{{ route('coordinator.student-reports.dtr', ['student' => $s, 'stage' => 'Field Study']) }}" target="_blank" class="px-4 py-2 rounded-lg border border-slate-200 hover:bg-slate-100 text-slate-700 text-sm font-bold">DTR · Field Study</a>
+            <a href="{{ route('coordinator.student-reports.dtr', ['student' => $s, 'stage' => 'Internship']) }}" target="_blank" class="px-4 py-2 rounded-lg border border-slate-200 hover:bg-slate-100 text-slate-700 text-sm font-bold">DTR · Internship</a>
             <a href="{{ route('coordinator.student-reports.pdf', $s) }}" target="_blank"
                class="px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-sm font-bold">Download PDF</a>
         </div>

@@ -6,8 +6,12 @@
     <div class="bg-white rounded-2xl border border-slate-100 shadow-sm shadow-blue-50 px-6 py-6">
         <div class="flex items-center justify-between gap-3 flex-wrap">
             <a href="{{ route('teacher.logs.index') }}" class="text-xs font-semibold text-blue-600 hover:text-blue-700">Back to Student Logs</a>
+            <div class="flex items-center gap-2">
+            <a href="{{ route('teacher.logs.student.dtr', ['student' => $student, 'stage' => $deployment?->program]) }}" target="_blank"
+               class="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold">Download DTR (to sign)</a>
             <a href="{{ route('teacher.logs.student.pdf', ['student' => $student] + request()->query()) }}" target="_blank"
                class="px-4 py-2 rounded-xl border border-slate-200 text-slate-700 hover:bg-slate-50 text-sm font-semibold">Download PDF</a>
+            </div>
         </div>
 
         <h1 class="text-2xl font-extrabold text-slate-800 leading-tight mt-2">{{ $student->full_name }}</h1>

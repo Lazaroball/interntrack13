@@ -215,4 +215,20 @@ class TeacherStudentLogController extends Controller
             'truncated'   => $logs->count() >= self::PDF_MAX_ROWS,
         ])->setPaper('a4', 'landscape')->stream('student-logs-' . $student->student_number . '.pdf');
     }
+
+    /** GET /teacher/student-logs/{student}/dtr?stage=&from=&to=  (the Daily Time Record the teacher signs) */
+    public function dtr(Request $request, Student $student)
+    {
+        $teacher = $this->teacher($request);
+
+        abort_unless($teacher->servesStudent($student), 403);
+
+        return \App\Services\DtrReport::pdf(
+            $student,
+            $request->query('stage'),
+            $request->query('from'),
+            $request->query('to'),
+            $teacher->partner_school_id
+        );
+    }
 }
