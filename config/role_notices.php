@@ -14,7 +14,7 @@ return [
     'head.blocks_changed'   => ['Your blocks were updated', 'The admin updated the blocks of {program}: {blocks}.'],
     'head.programs_changed' => ['Your programs were updated', 'The admin changed your programs. You now handle: {programs}.'],
     'head.students_added'   => ['Students added to {program} Block {block}', '{count} student(s) were added to {program} Block {block}.'],
-    'teacher.codes_changed'    => ['Your course codes were updated', 'The admin updated the course codes of {programs}. Open a student to see the code.'],
+    'teacher.codes_changed'    => ['Your course codes were updated', 'The Program Head updated the course codes of {programs}. Open a student to see the code.'],
     'teacher.programs_changed' => ['Your programs were updated', 'The admin changed your programs. You now handle: {programs}.'],
     'teacher.students_added'   => ['New students in {program} Block {block}', '{count} student(s) were added to {program} Block {block}.'],
 

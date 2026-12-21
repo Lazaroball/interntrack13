@@ -20,7 +20,6 @@
 
         ['label' => 'Programs', 'children' => [
             $link('Program List', 'admin.programs.index', 'admin.programs.*'),
-            $link('Blocks', 'admin.blocks.index', 'admin.blocks.*'),
         ]],
 
         ['label' => 'Settings', 'children' => [

@@ -29,8 +29,8 @@ class GradingSystemTest extends TestCase
         $this->withoutVite();
         GradingWeight::flushCache();
 
-        $this->coord = $this->user('coordinator');
-        DB::table('coordinators')->insert(['user_id' => $this->coord->id, 'first_name' => 'Cora', 'last_name' => 'Coord', 'created_at' => now(), 'updated_at' => now()]);
+        $this->coord = $this->user('program_head');
+        DB::table('program_heads')->insert(['user_id' => $this->coord->id, 'first_name' => 'Pat', 'last_name' => 'Head', 'created_at' => now(), 'updated_at' => now()]);
 
         $this->current = StagePeriod::currentSchoolYear();
         $y = (int) substr($this->current, 0, 4);
@@ -68,7 +68,7 @@ class GradingSystemTest extends TestCase
 
     private function save(string $year, array $values)
     {
-        return $this->actingAs($this->coord)->put(route('coordinator.grading-system.update', $year), $values);
+        return $this->actingAs($this->coord)->put(route('program-head.grading-system.update', $year), $values);
     }
 
     public function test_defaults_and_only_new_batches_can_change(): void
@@ -79,7 +79,7 @@ class GradingSystemTest extends TestCase
         $this->assertSame(['activities' => 0.5, 'school' => 0.5], GradingWeight::forStudent($inProgress, 'field_study_2'));
         $this->assertSame(['activities' => 1.0], GradingWeight::forStudent($inProgress, 'field_study_1'));
 
-        $this->actingAs($this->coord)->get(route('coordinator.grading-system.index'))
+        $this->actingAs($this->coord)->get(route('program-head.grading-system.index'))
             ->assertOk()->assertSee('Batch ' . $this->current)->assertSee('Batch ' . $this->next)
             ->assertSee('Locked · students in progress')->assertSee('Change percentages');
 
@@ -94,7 +94,7 @@ class GradingSystemTest extends TestCase
 
         // A new batch can be set.
         $this->save($this->next, ['fs2_activities' => 30, 'fs2_school' => 70, 'internship_activities' => 50, 'internship_evaluation' => 50])
-            ->assertRedirect(route('coordinator.grading-system.index'))->assertSessionHasNoErrors();
+            ->assertRedirect(route('program-head.grading-system.index'))->assertSessionHasNoErrors();
 
         // Students in progress keep the old percentages; the new batch and later ones use the new ones.
         GradingWeight::flushCache();
@@ -116,16 +116,19 @@ class GradingSystemTest extends TestCase
     {
         $s = $this->student('Field Study', $this->current);
 
-        $this->actingAs($this->coord)->get(route('coordinator.grades.field-study'))
+        $c = $this->user('coordinator');
+        DB::table('coordinators')->insert(['user_id' => $c->id, 'first_name' => 'Cora', 'last_name' => 'Coord', 'created_at' => now(), 'updated_at' => now()]);
+
+        $this->actingAs($c)->get(route('coordinator.grades.field-study'))
             ->assertOk()->assertSee('Field Study 2 is 50% activities');
-        $this->actingAs($this->coord)->get(route('coordinator.grading-system.index'))->assertOk();
+        $this->actingAs($this->coord)->get(route('program-head.grading-system.index'))->assertOk();
     }
 
-    public function test_only_the_coordinator_can_open_it(): void
+    public function test_only_the_program_head_can_open_it(): void
     {
         $sup = $this->user('supervisor');
-        $this->actingAs($sup)->get(route('coordinator.grading-system.index'))->assertForbidden();
-        $this->actingAs($sup)->put(route('coordinator.grading-system.update', $this->next), [])->assertForbidden();
+        $this->actingAs($sup)->get(route('program-head.grading-system.index'))->assertForbidden();
+        $this->actingAs($sup)->put(route('program-head.grading-system.update', $this->next), [])->assertForbidden();
     }
 
     public function test_internship_evaluation_uses_its_batch_percentages(): void

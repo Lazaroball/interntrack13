@@ -97,36 +97,63 @@ class ProgramBlocksTest extends TestCase
         $this->assertSame(['1', '2'], $this->blockNames($this->p1()));
 
         $this->actingAs($this->admin)->get(route('admin.users.edit', $head))
-            ->assertOk()->assertDontSee('name="block_counts[', false)->assertDontSee('name="blocks[', false)
-            ->assertSee(route('admin.blocks.index'), false);
+            ->assertOk()->assertDontSee('name="block_counts[', false)->assertDontSee('name="blocks[', false);
     }
 
-    public function test_blocks_page_changes_the_number_until_students_are_in_the_blocks(): void
+    private function makeHead(array $programs): User
     {
-        $set = fn (int $n) => $this->actingAs($this->admin)->put(route('admin.blocks.update'), ['program' => $this->p1(), 'count' => $n]);
+        $u = User::find(DB::table('users')->insertGetId([
+            'name' => 'Head', 'email' => uniqid() . '@h.local', 'password' => bcrypt('x'),
+            'role' => 'program_head', 'status' => 1, 'created_at' => now(), 'updated_at' => now(),
+        ]));
+        $id = DB::table('program_heads')->insertGetId(['user_id' => $u->id, 'first_name' => 'Pat', 'last_name' => 'Head', 'created_at' => now(), 'updated_at' => now()]);
+        foreach ($programs as $p) {
+            DB::table('program_head_programs')->insert(['program_head_id' => $id, 'program' => $p, 'created_at' => now(), 'updated_at' => now()]);
+        }
 
-        $set(4)->assertSessionHas('success');
+        return $u;
+    }
+
+    public function test_program_head_changes_the_number_of_blocks_of_his_program_only(): void
+    {
+        $head = $this->makeHead([$this->p1()]);
+        $set  = fn (string $p, int $n) => $this->actingAs($head)->put(route('program-head.blocks.count', $p), ['count' => $n]);
+
+        $set($this->p1(), 4)->assertSessionHas('success');
         $this->assertSame(['1', '2', '3', '4'], $this->blockNames($this->p1()));
 
-        $set(2)->assertSessionHas('success');
-        $this->assertSame(['1', '2'], $this->blockNames($this->p1()));
+        $set($this->p1(), 2)->assertSessionHas('success');
 
         $this->studentIn($this->p1(), '2');
-        $set(1)->assertSessionHas('error');
+        $set($this->p1(), 1)->assertSessionHas('error');
         $this->assertSame(['1', '2'], $this->blockNames($this->p1()), 'a block with students stays');
 
-        $set(-1)->assertSessionHasErrors('count');
-        $this->actingAs($this->admin)->put(route('admin.blocks.update'), ['program' => 'NOPE', 'count' => 2])->assertNotFound();
+        $set($this->p1(), -1)->assertSessionHasErrors('count');
+        $set($this->p2(), 2)->assertForbidden();
+        $this->assertSame([], $this->blockNames($this->p2()));
     }
 
-    public function test_blocks_page_opens_and_is_for_the_admin_only(): void
+    public function test_program_head_sets_course_codes_and_cannot_reuse_or_touch_other_programs(): void
     {
-        ProgramBlock::create(['program' => $this->p1(), 'name' => '1']);
+        $head = $this->makeHead([$this->p1()]);
+        $b1 = ProgramBlock::create(['program' => $this->p1(), 'name' => '1']);
+        $b2 = ProgramBlock::create(['program' => $this->p1(), 'name' => '2']);
+        $other = ProgramBlock::create(['program' => $this->p2(), 'name' => '1']);
 
-        $this->actingAs($this->admin)->get(route('admin.blocks.index'))
-            ->assertOk()->assertSee('Number of blocks')->assertDontSee('C211');
+        $url = route('program-head.blocks.codes', $this->p1());
 
-        $this->actingAs(User::factory()->create(['role' => 'student']))->get(route('admin.blocks.index'))->assertForbidden();
+        $this->actingAs($head)->put($url, ['codes' => [$b1->id => ['field_study_1' => 'c211'], $b2->id => ['field_study_1' => 'C212']]])
+            ->assertSessionDoesntHaveErrors();
+        $this->assertSame('C211', BlockCourseCode::where('program_block_id', $b1->id)->value('course_code'));
+
+        $this->actingAs($head)->put($url, ['codes' => [$b2->id => ['field_study_1' => 'C211']]])->assertSessionHasErrors('codes');
+        $this->assertSame('C212', BlockCourseCode::where('program_block_id', $b2->id)->value('course_code'));
+
+        $this->actingAs($head)->put($url, ['codes' => [$other->id => ['field_study_1' => 'ZZ1']]])->assertNotFound();
+        $this->actingAs($head)->put(route('program-head.blocks.codes', $this->p2()), ['codes' => []])->assertForbidden();
+
+        $this->actingAs($head)->get(route('program-head.blocks.index'))->assertOk()->assertSee('C211')->assertSee('Number of blocks');
+        $this->actingAs(User::factory()->create(['role' => 'student']))->get(route('program-head.blocks.index'))->assertForbidden();
     }
 
     public function test_admin_assigns_course_codes_per_block_and_stage_on_the_supervising_teacher_account(): void

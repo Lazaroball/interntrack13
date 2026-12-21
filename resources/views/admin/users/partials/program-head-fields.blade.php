@@ -78,7 +78,7 @@
                                     @else
                                         <p class="text-xs text-slate-500">
                                             Blocks: <span class="font-semibold text-slate-700">{{ count($blocks) ? count($blocks) : 'none yet' }}</span>.
-                                            Change them on the <a href="{{ route('admin.blocks.index') }}" class="font-semibold text-blue-600 hover:underline">Blocks</a> page.
+                                            The Program Head changes them on the Blocks page.
                                         </p>
                                     @endif
                                 </div>

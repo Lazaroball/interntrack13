@@ -21,6 +21,16 @@
             'url'    => route('program-head.students.import'),
             'active' => request()->routeIs('program-head.students.import*'),
         ],
+        [
+            'label'  => 'Blocks & Codes',
+            'url'    => route('program-head.blocks.index'),
+            'active' => request()->routeIs('program-head.blocks.*'),
+        ],
+        [
+            'label'  => 'Grading System',
+            'url'    => route('program-head.grading-system.index'),
+            'active' => request()->routeIs('program-head.grading-system.*'),
+        ],
     ];
 @endphp
 

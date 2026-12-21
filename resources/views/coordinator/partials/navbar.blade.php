@@ -43,7 +43,6 @@
             $link('Field Study Grades', 'coordinator.grades.field-study', 'coordinator.grades.field-study*'),
             $link('Internship Results', 'coordinator.grades.internship', 'coordinator.grades.internship*'),
             $link('Internship Passing', 'coordinator.internship-passing.index', 'coordinator.internship-passing.*'),
-            $link('Grading System', 'coordinator.grading-system.index', 'coordinator.grading-system.*'),
         ]],
 
         ['label' => 'Monitoring', 'children' => [

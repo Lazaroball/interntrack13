@@ -1,6 +1,6 @@
 <?php
 
-namespace App\Http\Controllers\Coordinator;
+namespace App\Http\Controllers\ProgramHead;
 
 use App\Helpers\ActivityLogger;
 use App\Http\Controllers\Controller;
@@ -10,7 +10,7 @@ use App\Models\StagePeriod;
 use Illuminate\Http\Request;
 
 /**
- * Grading System: the coordinator sets the percentages per batch (school year).
+ * Grading System: the Program Head sets the percentages per batch (school year).
  * Only new batches can be changed (no student deployed in that school year yet),
  * so grades of students already in progress never change.
  */
@@ -48,7 +48,7 @@ class GradingSystemController extends Controller
             ];
         });
 
-        return view('coordinator.grading-system.index', compact('batches', 'current'));
+        return view('program-head.grading-system.index', compact('batches', 'current'));
     }
 
     public function update(Request $request, string $schoolYear)
@@ -89,7 +89,7 @@ class GradingSystemController extends Controller
             GradingWeight::pct($row->internship_activities / 100), GradingWeight::pct($row->internship_evaluation / 100)
         ), $row);
 
-        return redirect()->route('coordinator.grading-system.index')
+        return redirect()->route('program-head.grading-system.index')
             ->with('success', "Percentages saved for the {$schoolYear} batch.");
     }
 
@@ -104,7 +104,7 @@ class GradingSystemController extends Controller
 
         GradingWeight::where('school_year', $schoolYear)->delete();
 
-        return redirect()->route('coordinator.grading-system.index')
+        return redirect()->route('program-head.grading-system.index')
             ->with('success', "The {$schoolYear} batch now uses the earlier percentages again.");
     }
 }

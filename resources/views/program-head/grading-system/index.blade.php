@@ -1,4 +1,4 @@
-{{-- resources/views/coordinator/grading-system/index.blade.php --}}
+{{-- resources/views/program-head/grading-system/index.blade.php --}}
 <!DOCTYPE html>
 <html lang="{{ str_replace('_', '-', app()->getLocale()) }}">
 <head>
@@ -18,12 +18,12 @@
 
 <body class="min-h-screen bg-slate-50 text-slate-900 antialiased">
 
-@include('coordinator.partials.navbar')
+@include('program-head.partials.navbar')
 
 <main class="max-w-screen-xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-6">
 
     <div>
-        <p class="text-[11px] font-bold tracking-[0.2em] uppercase text-blue-500 mb-0.5">Coordinator</p>
+        <p class="text-[11px] font-bold tracking-[0.2em] uppercase text-blue-500 mb-0.5">Program Head</p>
         <h1 class="text-2xl font-extrabold text-slate-800 leading-tight">Grading System</h1>
         <p class="text-sm text-slate-400 mt-0.5 max-w-3xl">
             How each final grade is computed, per batch (school year). You can change the percentages of a
@@ -80,7 +80,7 @@
                             <button type="button" @click="edit = true"
                                     class="px-4 py-2 rounded-xl text-xs font-bold text-white bg-blue-600 hover:bg-blue-700">Change percentages</button>
                             @if ($b['own'])
-                                <form method="POST" action="{{ route('coordinator.grading-system.destroy', $year) }}"
+                                <form method="POST" action="{{ route('program-head.grading-system.destroy', $year) }}"
                                       onsubmit="return confirm('Use the earlier percentages again for {{ $year }}?')">
                                     @csrf @method('DELETE')
                                     <button class="px-3 py-2 rounded-xl text-xs font-semibold text-slate-500 border border-slate-200 hover:bg-slate-100">Reset</button>
@@ -110,7 +110,7 @@
 
                 {{-- Edit form (new batches only) --}}
                 @unless ($b['locked'])
-                    <form x-show="edit" x-cloak method="POST" action="{{ route('coordinator.grading-system.update', $year) }}" class="px-6 py-5 space-y-5">
+                    <form x-show="edit" x-cloak method="POST" action="{{ route('program-head.grading-system.update', $year) }}" class="px-6 py-5 space-y-5">
                         @csrf @method('PUT')
                         <input type="hidden" name="_year" value="{{ $year }}">
 

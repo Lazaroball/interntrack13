@@ -194,8 +194,6 @@ class RoleNotificationsTest extends TestCase
         ]);
 
         $edit(['BPED'])->assertSessionDoesntHaveErrors();
-        $this->actingAs($this->admin)->put(route('admin.blocks.update'), ['program' => 'BPED', 'count' => 3])->assertSessionHas('success');
-        $this->assertTrue($this->has($this->headUser, 'Your blocks were updated'));
 
         $edit(['BPED', 'BECED'])->assertSessionDoesntHaveErrors();
         $this->assertTrue($this->has($this->headUser, 'Your programs were updated'));
