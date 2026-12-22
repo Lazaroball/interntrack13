@@ -18,6 +18,11 @@ return [
     'teacher.programs_changed' => ['Your programs were updated', 'The admin changed your programs. You now handle: {programs}.'],
     'teacher.students_added'   => ['New students in {program} Block {block}', '{count} student(s) were added to {program} Block {block}.'],
 
+    // ── Daily Time Record (DTR) ──
+    'dtr.submitted' => ['DTR to check: {student}', '{teacher} signed the {stage} DTR of {student}. Please check the hours.'],
+    'dtr.returned'  => ['DTR returned: {student}', 'The {stage} DTR of {student} was returned. Reason: {reason}'],
+    'dtr.validated' => ['Your hours were validated', 'Your {stage} Daily Time Record ({hours}) was checked and your hours are validated.'],
+
     // ── Stage dates set by the admin ──
     'coordinator.dates_changed' => ['Admin set the {stage} dates', 'The {stage} dates are now {start} to {end}. Your Requirements and Activities dates must stay inside them.'],
     'coordinator.dates_outside' => ['Your stage dates need fixing', '{label} ({kind}) is outside the admin\'s {stage} dates ({start} to {end}). Please change it.'],

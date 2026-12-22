@@ -106,6 +106,24 @@
         @endif
     </div>
 
+    @php $dtrs = \App\Models\DtrSubmission::where('student_id', auth()->user()->student?->id)->whereNotNull('submitted_at')->get(); @endphp
+    @if ($dtrs->isNotEmpty())
+        <div class="flex flex-wrap gap-3">
+            @foreach ($dtrs as $d)
+                <div class="rounded-xl border px-4 py-3 text-sm {{ $d->isConfirmed() ? 'bg-emerald-50 border-emerald-200 text-emerald-800' : ($d->isReturned() ? 'bg-red-50 border-red-200 text-red-700' : 'bg-amber-50 border-amber-200 text-amber-800') }}">
+                    <span class="font-bold">{{ $d->stage }} DTR:</span>
+                    @if ($d->isConfirmed())
+                        hours validated ({{ \App\Models\Student::hm($d->validated_hours) }}), {{ $d->confirmed_at->format('M d, Y') }}
+                    @elseif ($d->isReturned())
+                        returned to your Cooperating Teacher
+                    @else
+                        signed by your Cooperating Teacher, waiting to be checked
+                    @endif
+                </div>
+            @endforeach
+        </div>
+    @endif
+
     @if (session('success'))
         <div class="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800">{{ session('success') }}</div>
     @endif

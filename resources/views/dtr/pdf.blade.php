@@ -93,11 +93,24 @@
             <div class="role">Student</div>
         </td>
         <td>
-            <div class="sigline">{{ $teacher ?: ' ' }}</div>
+            @if ($signature ?? null)
+                <img src="{{ $signature }}" alt="" style="height:38px; margin-bottom:-6px">
+            @endif
+            <div class="sigline">{{ ($submission->cooperating_teacher_name ?? null) ?: ($teacher ?: ' ') }}</div>
             <div class="role">Cooperating Teacher<br>Verified as to the hours rendered</div>
+            @if ($submission && $submission->submitted_at)
+                <div class="small">{{ $signature ?? null ? 'Signed digitally' : 'Submitted' }} {{ $submission->submitted_at->timezone('Asia/Manila')->format('M j, Y g:i A') }}</div>
+            @endif
         </td>
     </tr>
 </table>
+
+@if ($submission && $submission->isConfirmed())
+    <p style="margin-top:14px; font-size:9.5px; border:1px solid #16a34a; color:#166534; padding:5px 8px">
+        Hours validated: {{ \App\Models\Student::hm($submission->validated_hours) }} checked by {{ $submission->confirmed_by_name }}
+        on {{ $submission->confirmed_at->timezone('Asia/Manila')->format('M j, Y g:i A') }}.
+    </p>
+@endif
 
 <p class="small" style="margin-top:22px">Generated {{ now('Asia/Manila')->format('M j, Y g:i A') }}. Only attendance that was checked and counted is listed.</p>
 </body>

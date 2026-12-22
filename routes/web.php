@@ -240,6 +240,16 @@ Route::middleware(['auth', 'role:coordinator'])
             
 
 
+        // ── Daily Time Records signed by the Cooperating Teachers: Internship is checked here, Field Study is view only ──
+        Route::prefix('dtr')->name('dtr.')->group(function () {
+            Route::get('/', [\App\Http\Controllers\Coordinator\DtrReviewController::class, 'index'])->name('index');
+            Route::get('/{student}', [\App\Http\Controllers\Coordinator\DtrReviewController::class, 'show'])->whereNumber('student')->name('show');
+            Route::post('/{student}/confirm', [\App\Http\Controllers\Coordinator\DtrReviewController::class, 'confirm'])->whereNumber('student')->name('confirm');
+            Route::post('/{student}/return', [\App\Http\Controllers\Coordinator\DtrReviewController::class, 'returnForChanges'])->whereNumber('student')->name('return');
+            Route::get('/{student}/photo', [\App\Http\Controllers\Coordinator\DtrReviewController::class, 'photo'])->whereNumber('student')->name('photo');
+            Route::get('/{student}/pdf', [\App\Http\Controllers\Coordinator\DtrReviewController::class, 'pdf'])->whereNumber('student')->name('pdf');
+        });
+
         // ── Course codes of every block, with the Supervising Teacher and Program Head of the program (read only) ──
         Route::get('/course-codes', [\App\Http\Controllers\Coordinator\CourseCodeController::class, 'index'])->name('course-codes.index');
 
@@ -572,6 +582,10 @@ Route::middleware(['auth', 'role:supervisor'])
                 Route::get('/{student}/photo', [FieldStudySchoolGradeController::class, 'photo'])->name('photo');
             });
 
+        // ── Daily Time Record: the date it opens for each school's Cooperating Teacher (per stage) ──
+        Route::get('/dtr-dates', [\App\Http\Controllers\Supervisor\DtrDateController::class, 'index'])->name('dtr-dates.index');
+        Route::put('/dtr-dates', [\App\Http\Controllers\Supervisor\DtrDateController::class, 'save'])->name('dtr-dates.save');
+
         // ── Internship Passing Requests (the coordinator passed first, the supervisor gives the final pass) ──
         Route::prefix('internship-passing-requests')
             ->name('internship-passing-requests.')
@@ -699,6 +713,16 @@ Route::middleware(['auth', 'role:supervising_teacher'])
             Route::post('/students/{student}/scores', [StActivityController::class, 'saveScores'])->name('scores');
             Route::post('/submissions/{submission}/send-back', [StActivityController::class, 'reject'])->name('submissions.send-back');
             Route::get('/submissions/{submission}/file', [StActivityController::class, 'file'])->name('submissions.file');
+        });
+
+        // ── Daily Time Records: Field Study is checked here, Internship is view only ──
+        Route::prefix('dtr')->name('dtr.')->group(function () {
+            Route::get('/', [\App\Http\Controllers\SupervisingTeacher\DtrReviewController::class, 'index'])->name('index');
+            Route::get('/{student}', [\App\Http\Controllers\SupervisingTeacher\DtrReviewController::class, 'show'])->whereNumber('student')->name('show');
+            Route::post('/{student}/confirm', [\App\Http\Controllers\SupervisingTeacher\DtrReviewController::class, 'confirm'])->whereNumber('student')->name('confirm');
+            Route::post('/{student}/return', [\App\Http\Controllers\SupervisingTeacher\DtrReviewController::class, 'returnForChanges'])->whereNumber('student')->name('return');
+            Route::get('/{student}/photo', [\App\Http\Controllers\SupervisingTeacher\DtrReviewController::class, 'photo'])->whereNumber('student')->name('photo');
+            Route::get('/{student}/pdf', [\App\Http\Controllers\SupervisingTeacher\DtrReviewController::class, 'pdf'])->whereNumber('student')->name('pdf');
         });
 
         Route::prefix('field-study-forms')->name('field-study-forms.')->group(function () {
@@ -883,6 +907,13 @@ Route::middleware(['auth', 'role:cooperating_teacher', 'cooperating.teacher'])
         Route::get('/students/{student}', [TeacherStudentController::class, 'show'])->whereNumber('student')->name('students.show');
 
         // Student Logs (read only)
+// Daily Time Record: the Cooperating Teacher signs and submits it for checking
+Route::prefix('dtr')->name('dtr.')->group(function () {
+    Route::get('/{student}', [\App\Http\Controllers\Teacher\TeacherDtrController::class, 'form'])->whereNumber('student')->name('form');
+    Route::post('/{student}', [\App\Http\Controllers\Teacher\TeacherDtrController::class, 'submit'])->whereNumber('student')->name('submit');
+    Route::get('/{student}/photo', [\App\Http\Controllers\Teacher\TeacherDtrController::class, 'photo'])->whereNumber('student')->name('photo');
+});
+
 Route::prefix('student-logs')->name('logs.')->group(function () {
     Route::get('/', [TeacherStudentLogController::class, 'index'])->name('index');
     Route::get('/pdf', [TeacherStudentLogController::class, 'pdf'])->name('pdf');

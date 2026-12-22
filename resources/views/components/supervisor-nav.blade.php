@@ -24,12 +24,14 @@
         ['label' => 'Field Study', 'children' => [
             $link('Evaluation Form', 'supervisor.field-study-forms.template', 'supervisor.field-study-forms.template*'),
             $link('Form Dates & Grades', 'supervisor.field-study-forms.index', ['supervisor.field-study-forms.index', 'supervisor.field-study-forms.schedule', 'supervisor.field-study-forms.photo']),
+            $link('DTR Dates', 'supervisor.dtr-dates.index', 'supervisor.dtr-dates.*'),
         ]],
 
         ['label' => 'Internship', 'children' => [
             $link('Evaluation Form', 'supervisor.evaluation-form.index', 'supervisor.evaluation-form.*'),
             $link('Final Observation & Evaluation', 'supervisor.evaluations.index', ['supervisor.evaluations.*', 'supervisor.final-observations.*']),
             $link('Internship Passing', 'supervisor.internship-passing-requests.index', 'supervisor.internship-passing-requests.*'),
+            $link('DTR Dates', 'supervisor.dtr-dates.index', 'supervisor.dtr-dates.*'),
         ]],
     ];
 

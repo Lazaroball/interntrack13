@@ -48,6 +48,7 @@
 
         ['label' => 'Monitoring', 'children' => [
             $link('School Reports', 'coordinator.reports.index', ['coordinator.reports.*', 'coordinator.surprise-visits.*']),
+            $link('Daily Time Records', 'coordinator.dtr.index', 'coordinator.dtr.*'),
             $link('Expired Attendance', 'coordinator.expired.index', 'coordinator.expired.*'),
         ]],
 

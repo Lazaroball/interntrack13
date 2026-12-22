@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Models\CooperatingTeacher;
 use App\Models\DailyLog;
 use App\Models\Deployment;
+use App\Models\DtrSubmission;
 use App\Models\Student;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Carbon\Carbon;
@@ -74,7 +75,11 @@ class DtrReport
         $required = (int) config('ojt.required_hours.' . ($stage === 'Internship' ? 'internship' : 'field_study'));
         $total    = round((float) $logs->sum('hours_rendered'), 2);
 
+        $submission = DtrSubmission::forStudent($student, $stage);
+
         return [
+            'submission' => $submission,
+            'signature'  => $submission?->signatureDataUrl(),
             'student'  => $student,
             'stage'    => $stage,
             'school'   => $school?->school_name,
@@ -86,6 +91,26 @@ class DtrReport
             'required' => $required,
             'hei'      => config('ojt.hei_name') ?: 'Urdaneta City University',
         ];
+    }
+
+    /** The counted hours of one student and stage (all schools, whole stage). */
+    public static function countedHours(Student $student, string $stage): float
+    {
+        $ids = Deployment::where('student_id', $student->id)->where('program', $stage)
+            ->where('status', '!=', 'cancelled')->pluck('id');
+
+        return round((float) DailyLog::where('student_id', $student->id)
+            ->where('status', DailyLog::STATUS_COMPLETED)->whereIn('deployment_id', $ids)->sum('hours_rendered'), 2);
+    }
+
+    /** Number of counted days of one student and stage. */
+    public static function countedDays(Student $student, string $stage): int
+    {
+        $ids = Deployment::where('student_id', $student->id)->where('program', $stage)
+            ->where('status', '!=', 'cancelled')->pluck('id');
+
+        return DailyLog::where('student_id', $student->id)
+            ->where('status', DailyLog::STATUS_COMPLETED)->whereIn('deployment_id', $ids)->count();
     }
 
     public static function pdf(Student $student, ?string $stage = null, ?string $from = null, ?string $to = null, ?int $schoolId = null)

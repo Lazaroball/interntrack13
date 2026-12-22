@@ -7,8 +7,10 @@
         <div class="flex items-center justify-between gap-3 flex-wrap">
             <a href="{{ route('teacher.logs.index') }}" class="text-xs font-semibold text-blue-600 hover:text-blue-700">Back to Student Logs</a>
             <div class="flex items-center gap-2">
+            <a href="{{ route('teacher.dtr.form', ['student' => $student, 'stage' => $deployment?->program]) }}"
+               class="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-semibold">Sign &amp; submit DTR</a>
             <a href="{{ route('teacher.logs.student.dtr', ['student' => $student, 'stage' => $deployment?->program]) }}" target="_blank"
-               class="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold">Download DTR (to sign)</a>
+               class="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold">Print DTR</a>
             <a href="{{ route('teacher.logs.student.pdf', ['student' => $student] + request()->query()) }}" target="_blank"
                class="px-4 py-2 rounded-xl border border-slate-200 text-slate-700 hover:bg-slate-50 text-sm font-semibold">Download PDF</a>
             </div>

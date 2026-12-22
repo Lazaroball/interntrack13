@@ -20,6 +20,11 @@
             'url'    => route('supervising-teacher.field-study-forms.index'),
             'active' => request()->routeIs('supervising-teacher.field-study-forms.*'),
         ],
+        [
+            'label'  => 'Daily Time Records',
+            'url'    => route('supervising-teacher.dtr.index'),
+            'active' => request()->routeIs('supervising-teacher.dtr.*'),
+        ],
     ];
 @endphp
 
