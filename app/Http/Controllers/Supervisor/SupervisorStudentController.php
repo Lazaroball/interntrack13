@@ -47,10 +47,48 @@ class SupervisorStudentController extends Controller
             ->latest('deployment_date')
             ->get();
 
+        $results = $this->finalResults($deployments);
+
         return view(
             'supervisor.students.index',
-            compact('supervisor', 'deployments')
+            compact('supervisor', 'deployments', 'results')
         );
+    }
+
+    /**
+     * Passed / failed per deployment, only once the grade is final:
+     * Internship = the coordinator-confirmed final evaluation;
+     * Field Study = the latest graded Field Study level.
+     *
+     * @return array<int, string> deployment id => 'passed'|'failed'
+     */
+    private function finalResults($deployments): array
+    {
+        $studentIds = $deployments->pluck('student_id')->unique();
+
+        $evals = \App\Models\Evaluation::whereIn('student_id', $studentIds)
+            ->whereNotNull('coordinator_confirmed_at')
+            ->whereNotNull('result')
+            ->orderBy('coordinator_confirmed_at')
+            ->get()->groupBy('student_id');
+
+        $grades = \App\Models\FieldStudyGrade::whereIn('student_id', $studentIds)
+            ->whereNotNull('result')
+            ->orderBy('level')
+            ->get()->groupBy('student_id');
+
+        $out = [];
+        foreach ($deployments as $d) {
+            $r = $d->program === 'Internship'
+                ? $evals->get($d->student_id)?->last()?->result
+                : $grades->get($d->student_id)?->last()?->result;
+
+            if ($r) {
+                $out[$d->id] = $r;
+            }
+        }
+
+        return $out;
     }
 
     /**

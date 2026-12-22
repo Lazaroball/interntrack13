@@ -123,7 +123,7 @@
                             <th class="text-left px-4 py-3 text-[11px] font-bold uppercase tracking-widest text-slate-400 whitespace-nowrap">Deployment Date</th>
                             <th class="text-left px-4 py-3 text-[11px] font-bold uppercase tracking-widest text-slate-400 whitespace-nowrap">Academic Year</th>
                             <th class="text-left px-4 py-3 text-[11px] font-bold uppercase tracking-widest text-slate-400 whitespace-nowrap">Semester</th>
-                            <th class="text-left px-4 py-3 text-[11px] font-bold uppercase tracking-widest text-slate-400 whitespace-nowrap">Status</th>
+                            <th class="text-left px-4 py-3 text-[11px] font-bold uppercase tracking-widest text-slate-400 whitespace-nowrap">Result</th>
                             <th class="text-left px-4 py-3 text-[11px] font-bold uppercase tracking-widest text-slate-400 whitespace-nowrap">Completed</th>
                             <th class="text-right px-6 py-3 text-[11px] font-bold uppercase tracking-widest text-slate-400">Actions</th>
                         </tr>
@@ -193,34 +193,9 @@
                                     {{ $deployment->semester ?? '—' }}
                                 </td>
 
-                                {{-- Status --}}
+                                {{-- Result: only once the grade is final --}}
                                 <td class="px-4 py-4 whitespace-nowrap">
-                                    @php $status = $deployment->status; @endphp
-                                    @if ($status === 'deployed')
-                                        <span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-teal-50 text-teal-700 text-[11px] font-semibold">
-                                            <span class="w-1.5 h-1.5 rounded-full bg-teal-500 animate-pulse"></span>Deployed
-                                        </span>
-                                    @elseif ($status === 'pending')
-                                        <span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-amber-50 text-amber-700 text-[11px] font-semibold">
-                                            <span class="w-1.5 h-1.5 rounded-full bg-amber-500"></span>Pending
-                                        </span>
-                                    @elseif ($status === 'completed')
-                                        <span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-blue-50 text-blue-700 text-[11px] font-semibold">
-                                            <span class="w-1.5 h-1.5 rounded-full bg-blue-500"></span>Completed
-                                        </span>
-                                    @elseif ($status === 'cancelled')
-                                        <span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-rose-50 text-rose-600 text-[11px] font-semibold">
-                                            <span class="w-1.5 h-1.5 rounded-full bg-rose-400"></span>Cancelled
-                                        </span>
-                                    @elseif ($status)
-                                        <span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-slate-100 text-slate-600 text-[11px] font-semibold">
-                                            <span class="w-1.5 h-1.5 rounded-full bg-slate-400"></span>{{ ucfirst($status) }}
-                                        </span>
-                                    @else
-                                        <span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-slate-100 text-slate-500 text-[11px] font-semibold">
-                                            <span class="w-1.5 h-1.5 rounded-full bg-slate-400"></span>Unknown
-                                        </span>
-                                    @endif
+                                    <x-final-result-badge :result="$results[$deployment->id] ?? null" />
                                 </td>
 
                                 {{-- Completed --}}
@@ -257,7 +232,7 @@
         {{-- Mobile stacked cards --}}
         <div class="md:hidden space-y-3" id="studentCardList">
             @foreach ($deployments as $deployment)
-                @php $student = $deployment->student; $status = $deployment->status; @endphp
+                @php $student = $deployment->student; @endphp
                 <div class="bg-white rounded-2xl border border-slate-100 shadow-sm shadow-blue-50 p-4"
                      data-stage="{{ $deployment->program }}"
                      data-school="{{ $deployment->partner_school_id }}"
@@ -314,34 +289,8 @@
                             <dd class="text-slate-700 font-medium">{{ $deployment->semester ?? '—' }}</dd>
                         </div>
                         <div>
-                            <dt class="text-slate-400 font-semibold uppercase tracking-wide text-[10px]">Status</dt>
-                            <dd class="mt-0.5">
-                                @if ($status === 'deployed')
-                                    <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-teal-50 text-teal-700 text-[10px] font-semibold">
-                                        <span class="w-1.5 h-1.5 rounded-full bg-teal-500"></span>Deployed
-                                    </span>
-                                @elseif ($status === 'pending')
-                                    <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-50 text-amber-700 text-[10px] font-semibold">
-                                        <span class="w-1.5 h-1.5 rounded-full bg-amber-500"></span>Pending
-                                    </span>
-                                @elseif ($status === 'completed')
-                                    <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-blue-50 text-blue-700 text-[10px] font-semibold">
-                                        <span class="w-1.5 h-1.5 rounded-full bg-blue-500"></span>Completed
-                                    </span>
-                                @elseif ($status === 'cancelled')
-                                    <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-rose-50 text-rose-600 text-[10px] font-semibold">
-                                        <span class="w-1.5 h-1.5 rounded-full bg-rose-400"></span>Cancelled
-                                    </span>
-                                @elseif ($status)
-                                    <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 text-[10px] font-semibold">
-                                        <span class="w-1.5 h-1.5 rounded-full bg-slate-400"></span>{{ ucfirst($status) }}
-                                    </span>
-                                @else
-                                    <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-slate-100 text-slate-500 text-[10px] font-semibold">
-                                        <span class="w-1.5 h-1.5 rounded-full bg-slate-400"></span>Unknown
-                                    </span>
-                                @endif
-                            </dd>
+                            <dt class="text-slate-400 font-semibold uppercase tracking-wide text-[10px]">Result</dt>
+                            <dd class="mt-0.5"><x-final-result-badge :result="$results[$deployment->id] ?? null" /></dd>
                         </div>
                     </dl>
 
