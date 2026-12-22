@@ -93,7 +93,7 @@
             @endif
 
             {{-- ── Filters ── --}}
-            <form method="GET" action="{{ route('admin.users.index') }}"
+            <form method="GET" action="{{ route('admin.users.index') }}" data-autofilter
                   class="flex flex-wrap gap-3 items-end bg-white rounded-xl border border-slate-100
                          shadow-sm px-5 py-4">
 
@@ -147,11 +147,7 @@
                 </div>
 
                 <div class="flex gap-2">
-                    <button type="submit"
-                            class="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-4 py-2.5
-                                   text-sm font-semibold text-white hover:bg-blue-700 transition-colors duration-150">
-                        Filter
-                    </button>
+                    <button type="submit" class="sr-only" tabindex="-1">Filter</button>
                     @if(request()->hasAny(['search','role','status']))
                         <a href="{{ route('admin.users.index') }}"
                            class="inline-flex items-center gap-1.5 rounded-lg border border-slate-200
@@ -162,6 +158,7 @@
                     @endif
                 </div>
             </form>
+            @include('admin.partials.autofilter')
 
             {{-- ── Table card ── --}}
             <div class="bg-white rounded-xl border border-slate-100 shadow-sm overflow-hidden">

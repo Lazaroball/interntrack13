@@ -11,8 +11,7 @@ use Illuminate\Support\Facades\DB;
 use Tests\TestCase;
 
 /**
- * The admin gives the number of blocks when adding a Program Head, and changes it later on the Blocks page.
- * Course codes (per block and stage) are assigned by the admin on the Supervising Teacher account.
+ * The Program Head sets the number of blocks and the course codes (Blocks & Codes page).
  * Needs MySQL/MariaDB (some older migrations use MySQL-only SQL).
  */
 class ProgramBlocksTest extends TestCase
@@ -62,42 +61,6 @@ class ProgramBlocksTest extends TestCase
             'last_name' => 'Student', 'program' => $program, 'block' => $block, 'program_type' => 'Field Study',
             'created_at' => now(), 'updated_at' => now(),
         ]);
-    }
-
-    public function test_admin_gives_the_number_of_blocks_when_adding_a_program_head(): void
-    {
-        $this->account('program_head', [$this->p1()], ['block_counts' => [$this->p1() => '3']])->assertSessionDoesntHaveErrors();
-
-        $this->assertSame(['1', '2', '3'], $this->blockNames($this->p1()));
-    }
-
-    public function test_an_empty_number_keeps_the_blocks_and_a_bad_number_is_refused(): void
-    {
-        ProgramBlock::create(['program' => $this->p1(), 'name' => '1']);
-
-        $this->account('program_head', [$this->p1()], ['block_counts' => [$this->p1() => '']])->assertSessionDoesntHaveErrors();
-        $this->assertSame(['1'], $this->blockNames($this->p1()));
-
-        $this->account('program_head', [$this->p2()], ['block_counts' => [$this->p2() => 'abc']], 'Bad')->assertSessionHasErrors('blocks');
-        $this->assertSame(1, User::where('role', 'program_head')->count(), 'nothing is created for the bad number');
-        $this->assertSame([], $this->blockNames($this->p2()));
-    }
-
-    public function test_editing_a_user_no_longer_changes_blocks(): void
-    {
-        $this->account('program_head', [$this->p1()], ['block_counts' => [$this->p1() => '2']]);
-        $head = User::where('role', 'program_head')->first();
-
-        $this->actingAs($this->admin)->put(route('admin.users.update', $head), [
-            'first_name' => 'Pat', 'last_name' => 'Tester', 'email' => $head->email, 'role' => 'program_head',
-            'program_title' => 'Human Kinetics', 'programs' => [$this->p1()], 'status' => 1,
-            'block_counts' => [$this->p1() => '5'], 'blocks' => [$this->p1() => '1, 2, 3, 4'],
-        ])->assertSessionDoesntHaveErrors();
-
-        $this->assertSame(['1', '2'], $this->blockNames($this->p1()));
-
-        $this->actingAs($this->admin)->get(route('admin.users.edit', $head))
-            ->assertOk()->assertDontSee('name="block_counts[', false)->assertDontSee('name="blocks[', false);
     }
 
     private function makeHead(array $programs): User
@@ -156,71 +119,6 @@ class ProgramBlocksTest extends TestCase
         $this->actingAs(User::factory()->create(['role' => 'student']))->get(route('program-head.blocks.index'))->assertForbidden();
     }
 
-    public function test_admin_assigns_course_codes_per_block_and_stage_on_the_supervising_teacher_account(): void
-    {
-        $b1 = ProgramBlock::create(['program' => $this->p1(), 'name' => '1']);
-        $b2 = ProgramBlock::create(['program' => $this->p1(), 'name' => '2']);
-
-        $this->account('supervising_teacher', [$this->p1()], ['codes' => [
-            $b1->id => ['field_study_1' => 'c211', 'field_study_2' => 'C212', 'internship' => 'C213'],
-            $b2->id => ['field_study_1' => 'C221', 'field_study_2' => '', 'internship' => ''],
-        ]])->assertSessionDoesntHaveErrors();
-
-        $this->assertSame('C211', ProgramBlock::courseCodeFor($this->p1(), '1', 'field_study_1'));
-        $this->assertSame('C213', ProgramBlock::courseCodeFor($this->p1(), '1', 'internship'));
-        $this->assertSame('C221', ProgramBlock::courseCodeFor($this->p1(), ' 2 ', 'field_study_1'));
-        $this->assertNull(ProgramBlock::courseCodeFor($this->p1(), '2', 'field_study_2'));
-        $this->assertSame(4, BlockCourseCode::count());
-    }
-
-    public function test_course_codes_must_be_unique_and_belong_to_the_chosen_programs(): void
-    {
-        $b1 = ProgramBlock::create(['program' => $this->p1(), 'name' => '1']);
-        $b2 = ProgramBlock::create(['program' => $this->p1(), 'name' => '2']);
-        $other = ProgramBlock::create(['program' => $this->p2(), 'name' => '1']);
-
-        $this->account('supervising_teacher', [$this->p1()], ['codes' => [
-            $b1->id => ['field_study_1' => 'C211'], $b2->id => ['field_study_1' => 'C211'],
-        ]])->assertSessionHasErrors('codes');
-
-        $this->account('supervising_teacher', [$this->p1()], ['codes' => [$other->id => ['field_study_1' => 'C999']]])
-            ->assertSessionHasErrors('codes');
-
-        $this->account('supervising_teacher', [$this->p1()], ['codes' => [$b1->id => ['field_study_1' => 'C 2/1']]])
-            ->assertSessionHasErrors('codes');
-
-        $this->assertSame(0, User::where('role', 'supervising_teacher')->count());
-        $this->assertSame(0, BlockCourseCode::count());
-    }
-
-    public function test_a_code_used_elsewhere_is_refused_but_codes_can_be_swapped_cleared_and_changed(): void
-    {
-        $b1 = ProgramBlock::create(['program' => $this->p1(), 'name' => '1']);
-        $b2 = ProgramBlock::create(['program' => $this->p1(), 'name' => '2']);
-        $this->account('supervising_teacher', [$this->p1()], ['codes' => [
-            $b1->id => ['field_study_1' => 'C211'], $b2->id => ['field_study_1' => 'C221'],
-        ]]);
-        $teacher = User::where('role', 'supervising_teacher')->first();
-
-        $edit = fn (array $codes) => $this->actingAs($this->admin)->put(route('admin.users.update', $teacher), [
-            'first_name' => 'Pat', 'last_name' => 'Tester', 'email' => $teacher->email, 'role' => 'supervising_teacher',
-            'programs' => [$this->p1()], 'status' => 1, 'codes' => $codes,
-        ]);
-
-        // Block 1 / Field Study 2 may not take Block 2's code.
-        $edit([$b1->id => ['field_study_2' => 'C221']])->assertSessionHasErrors('codes');
-
-        // Swapping two codes in one save is fine.
-        $edit([$b1->id => ['field_study_1' => 'C221'], $b2->id => ['field_study_1' => 'C211']])->assertSessionDoesntHaveErrors();
-        $this->assertSame('C221', ProgramBlock::courseCodeFor($this->p1(), '1', 'field_study_1'));
-        $this->assertSame('C211', ProgramBlock::courseCodeFor($this->p1(), '2', 'field_study_1'));
-
-        // An empty box clears the code.
-        $edit([$b2->id => ['field_study_1' => '']])->assertSessionDoesntHaveErrors();
-        $this->assertNull(ProgramBlock::courseCodeFor($this->p1(), '2', 'field_study_1'));
-        $this->assertSame('C221', ProgramBlock::courseCodeFor($this->p1(), '1', 'field_study_1'), 'blocks not sent stay as they were');
-    }
-
     public function test_course_codes_are_removed_together_with_their_block(): void
     {
         $b1 = ProgramBlock::create(['program' => $this->p1(), 'name' => '1']);
@@ -231,18 +129,43 @@ class ProgramBlocksTest extends TestCase
         $this->assertSame(0, BlockCourseCode::count());
     }
 
-    public function test_the_account_forms_open_and_show_blocks_and_codes(): void
+    public function test_the_admin_forms_have_no_block_or_course_code_boxes_and_ignore_them(): void
+    {
+        $b1 = ProgramBlock::create(['program' => $this->p1(), 'name' => '1']);
+
+        $this->actingAs($this->admin)->get(route('admin.users.create'))
+            ->assertOk()->assertDontSee('name="block_counts[', false)->assertDontSee('name="codes[', false);
+
+        $this->account('program_head', [$this->p1()], ['block_counts' => [$this->p1() => '5']])->assertSessionDoesntHaveErrors();
+        $this->assertSame(['1'], $this->blockNames($this->p1()), 'the admin form no longer sets blocks');
+
+        $this->account('supervising_teacher', [$this->p2()], ['codes' => [$b1->id => ['field_study_1' => 'ZZ9']]], 'Tess')
+            ->assertSessionDoesntHaveErrors();
+        $this->assertSame(0, BlockCourseCode::count(), 'the admin form no longer sets course codes');
+
+        $teacher = User::where('role', 'supervising_teacher')->first();
+        $this->actingAs($this->admin)->get(route('admin.users.edit', $teacher))
+            ->assertOk()->assertDontSee('name="codes[', false)->assertSee('Blocks and course codes are set by the Program Head');
+    }
+
+    public function test_the_coordinator_sees_every_course_code_with_the_supervising_teacher_and_program_head(): void
     {
         $b1 = ProgramBlock::create(['program' => $this->p1(), 'name' => '1']);
         $b1->courseCodes()->create(['stage_key' => 'field_study_1', 'course_code' => 'C211']);
 
-        $this->actingAs($this->admin)->get(route('admin.users.create'))->assertOk()->assertSee('name="block_counts[' . $this->p1() . ']"', false);
+        $this->account('supervising_teacher', [$this->p1()], [], 'Tessa');
+        $this->makeHead([$this->p2()]);
 
-        $this->account('supervising_teacher', [$this->p1()]);
-        $teacher = User::where('role', 'supervising_teacher')->first();
+        $c = User::find(DB::table('users')->insertGetId([
+            'name' => 'Coord', 'email' => uniqid() . '@c.local', 'password' => bcrypt('x'),
+            'role' => 'coordinator', 'status' => 1, 'created_at' => now(), 'updated_at' => now(),
+        ]));
+        DB::table('coordinators')->insert(['user_id' => $c->id, 'first_name' => 'Cora', 'last_name' => 'Coord', 'created_at' => now(), 'updated_at' => now()]);
 
-        $this->actingAs($this->admin)->get(route('admin.users.edit', $teacher))
-            ->assertOk()->assertSee('name="codes[' . $b1->id . '][field_study_1]"', false)->assertSee('C211');
+        $this->actingAs($c)->get(route('coordinator.course-codes.index'))
+            ->assertOk()->assertSee('C211')->assertSee('Tessa Tester')->assertSee($this->p1());
+
+        $this->actingAs($this->admin)->get(route('coordinator.course-codes.index'))->assertForbidden();
     }
 
     public function test_student_blocks_page_can_be_filtered_by_program_and_block(): void

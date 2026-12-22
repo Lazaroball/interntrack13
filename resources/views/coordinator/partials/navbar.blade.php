@@ -35,6 +35,7 @@
         ['label' => 'Placement', 'children' => [
             $link('Partner Schools', 'coordinator.partner-schools.index', 'coordinator.partner-schools.*'),
             $link('Deployments', 'coordinator.deployments.index', 'coordinator.deployments.*'),
+            $link('Course Codes', 'coordinator.course-codes.index', 'coordinator.course-codes.*'),
         ]],
 
         ['label' => 'Grading', 'children' => [

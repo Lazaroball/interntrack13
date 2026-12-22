@@ -158,14 +158,11 @@ class RoleNotificationsTest extends TestCase
         $this->assertTrue($this->has($this->headUser, 'Students added to BPED Block 2'));
     }
 
-    /* ------------------------------------------------- admin account edits */
+    /* ----------------------------------- course codes (Program Head) and account edits */
 
     private function editTeacher(array $codes, array $programs = ['BPED'])
     {
-        return $this->actingAs($this->admin)->put(route('admin.users.update', $this->teacherUser), [
-            'first_name' => 'Tess', 'last_name' => 'Teacher', 'email' => $this->teacherUser->email, 'role' => 'supervising_teacher',
-            'programs' => $programs, 'status' => 1, 'codes' => $codes,
-        ]);
+        return $this->actingAs($this->headUser)->put(route('program-head.blocks.codes', $programs[0]), ['codes' => $codes]);
     }
 
     public function test_changing_course_codes_tells_the_teacher_and_the_students_of_that_block(): void

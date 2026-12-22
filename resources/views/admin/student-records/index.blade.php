@@ -114,7 +114,7 @@
             </div>
 
             {{-- ── Filters ── --}}
-            <form method="GET" action="{{ route('admin.student-records.index') }}"
+            <form method="GET" action="{{ route('admin.student-records.index') }}" data-autofilter
                   class="{{ $card }} flex flex-wrap gap-3 items-end px-5 py-4">
                 <input type="hidden" name="tab" value="{{ $tab }}">
 
@@ -220,10 +220,7 @@
                 </div>
 
                 <div class="flex gap-2">
-                    <button type="submit"
-                            class="rounded-lg bg-blue-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-blue-700 transition-colors duration-150">
-                        Filter
-                    </button>
+                    <button type="submit" class="sr-only" tabindex="-1">Filter</button>
                     @if($hasFilter)
                         <a href="{{ route('admin.student-records.index', ['tab' => $tab]) }}"
                            class="rounded-lg border border-slate-200 bg-white px-4 py-2.5 text-sm font-semibold text-slate-600 hover:bg-slate-50 transition-colors duration-150">
@@ -232,6 +229,7 @@
                     @endif
                 </div>
             </form>
+            @include('admin.partials.autofilter')
 
             {{-- ── Selection bar ── --}}
             <div x-show="selected.length > 0 || allMatching" x-transition style="display:none"

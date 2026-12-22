@@ -104,7 +104,7 @@ class AdminProgramsTest extends TestCase
         $this->assertNull($p->fresh()->group_label);
     }
 
-    public function test_a_new_program_can_be_given_to_a_new_program_head_with_blocks(): void
+    public function test_a_new_program_can_be_given_to_a_new_program_head_who_then_makes_the_blocks(): void
     {
         $admin = $this->user('admin');
         $this->actingAs($admin)->post(route('admin.programs.store'), ['name' => 'BSEd MAPEH', 'group_label' => 'Arts and Sports']);
@@ -113,9 +113,13 @@ class AdminProgramsTest extends TestCase
 
         $this->actingAs($admin)->post(route('admin.users.store'), [
             'first_name' => 'Mae', 'last_name' => 'Head', 'email' => 'mae@test.local', 'role' => 'program_head',
-            'programs' => ['BSED MAPEH'], 'program_title' => 'Arts and Sports', 'block_counts' => ['BSED MAPEH' => '2'],
+            'programs' => ['BSED MAPEH'], 'program_title' => 'Arts and Sports',
             'password' => 'password123', 'password_confirmation' => 'password123',
         ])->assertSessionDoesntHaveErrors();
+
+        // The new Program Head then makes the blocks of the new program himself.
+        $head = \App\Models\User::where('email', 'mae@test.local')->first();
+        $this->actingAs($head)->put(route('program-head.blocks.count', 'BSED MAPEH'), ['count' => 2])->assertSessionHas('success');
 
         $this->assertSame(['1', '2'], DB::table('program_blocks')->where('program', 'BSED MAPEH')->orderBy('name')->pluck('name')->all());
         $this->assertTrue(DB::table('program_head_programs')->where('program', 'BSED MAPEH')->exists());

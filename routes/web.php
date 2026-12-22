@@ -240,6 +240,9 @@ Route::middleware(['auth', 'role:coordinator'])
             
 
 
+        // ── Course codes of every block, with the Supervising Teacher and Program Head of the program (read only) ──
+        Route::get('/course-codes', [\App\Http\Controllers\Coordinator\CourseCodeController::class, 'index'])->name('course-codes.index');
+
         // ── Internship final evaluation: confirm, reopen, correct an evaluator grade ──
         Route::prefix('internship-evaluations')
             ->name('internship-evaluations.')

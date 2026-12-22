@@ -88,7 +88,6 @@ class AdminUserController extends Controller
         return view('admin.users.create', [
             'schools' => $this->availableSchools(),
             'catalog' => ProgramHead::catalog(),
-            'blockData' => $this->blockData(),
         ]);
     }
 
@@ -137,11 +136,8 @@ class AdminUserController extends Controller
             ? $this->checkPrograms($validated['programs'] ?? [], null, $validated['role'])
             : [];
 
-        // Blocks (Program Head) and course codes (Supervising Teacher) are checked BEFORE saving too.
-        $blocks = $validated['role'] === 'program_head' ? $this->checkBlocks($request, $programs) : null;
-        $codes  = $validated['role'] === 'supervising_teacher' ? $this->checkCodes($request, $programs) : null;
 
-        DB::transaction(function () use ($validated, $programs, $blocks, $codes) {
+        DB::transaction(function () use ($validated, $programs) {
 
             /*
             |--------------------------------------------------------------------------
@@ -213,7 +209,6 @@ class AdminUserController extends Controller
                 ]);
 
                 $head->syncPrograms($programs);
-                $this->saveBlocks($blocks);
             }
 
             /*
@@ -231,7 +226,6 @@ class AdminUserController extends Controller
                 ]);
 
                 $st->syncPrograms($programs);
-                $this->saveCodes($codes);
             }
 
             /*
@@ -279,7 +273,6 @@ class AdminUserController extends Controller
             'user'    => $user,
             'schools' => $this->availableSchools($user->cooperatingTeacher?->partner_school_id),
             'catalog' => ProgramHead::catalog($this->currentPrograms($user)),
-            'blockData' => $this->blockData(),
         ]);
     }
 
@@ -334,9 +327,6 @@ class AdminUserController extends Controller
             default               => [],
         };
 
-        // Blocks are no longer edited here. They have their own page (Admin > Blocks).
-        $blocks = null;
-        $codes  = $validated['role'] === 'supervising_teacher' ? $this->checkCodes($request, $programs) : null;
 
         // Also checked BEFORE anything is saved.
         $this->guardTeacherChange($user, $validated['role'], $validated['partner_school_id'] ?? null);
@@ -440,7 +430,6 @@ class AdminUserController extends Controller
                 ]);
 
                 $st->syncPrograms($programs);
-                $this->saveCodes($codes);
             }
 
             // Create Cooperating Teacher profile
@@ -513,7 +502,6 @@ class AdminUserController extends Controller
 
                 $before = $user->supervisingTeacher->programList();
                 $user->supervisingTeacher->syncPrograms($programs);
-                $this->saveCodes($codes, $user->supervisingTeacher);
 
                 $after = $user->supervisingTeacher->fresh()->programList();
                 if ($before !== $after) {
@@ -816,203 +804,6 @@ class AdminUserController extends Controller
             throw ValidationException::withMessages([
                 'partner_school_id' => 'The current school still has waiting attendance entries. Clear them before moving this teacher to another school.',
             ]);
-        }
-    }
-
-    /**
-     * Blocks and their course codes for the forms:
-     * ['BPED' => [['id' => 1, 'name' => '1', 'codes' => ['field_study_1' => 'C211']], ...]]
-     */
-    private function blockData(): array
-    {
-        return ProgramBlock::with('courseCodes')->get()
-            ->sort(fn ($a, $b) => strnatcasecmp($a->program . ' ' . $a->name, $b->program . ' ' . $b->name))
-            ->groupBy('program')
-            ->map(fn ($rows) => $rows->map(fn ($b) => [
-                'id'    => $b->id,
-                'name'  => $b->name,
-                'codes' => $b->courseCodes->pluck('course_code', 'stage_key')->all(),
-            ])->values()->all())
-            ->all();
-    }
-
-    /**
-     * New Program Head form: block_counts[PROGRAM] = 3 (how many blocks that program has).
-     * Returns [program => names] for the programs that were sent with a number. A program with an
-     * empty box keeps the blocks it has.
-     */
-    private function checkBlocks(Request $request, array $programs): array
-    {
-        $input  = (array) $request->input('block_counts', []);
-        $result = [];
-
-        foreach ($programs as $program) {
-            $raw = $input[$program] ?? null;
-
-            if ($raw === null || trim((string) $raw) === '') {
-                continue;
-            }
-
-            if (! ctype_digit(trim((string) $raw)) || (int) $raw > ProgramBlock::MAX_BLOCKS) {
-                throw ValidationException::withMessages([
-                    'blocks' => "Number of blocks for {$program} must be a whole number from 0 to " . ProgramBlock::MAX_BLOCKS . '.',
-                ]);
-            }
-
-            $names = ProgramBlock::namesForCount($program, (int) $raw);
-
-            if ($stuck = ProgramBlock::removalsWithStudents($program, $names)) {
-                throw ValidationException::withMessages([
-                    'blocks' => "{$program}: Block " . implode(', ', $stuck) . ' still has students, so it cannot be removed.',
-                ]);
-            }
-
-            $result[$program] = $names;
-        }
-
-        return $result;
-    }
-
-    private function saveBlocks(?array $blocks, bool $notify = false): void
-    {
-        foreach ($blocks ?? [] as $program => $names) {
-            $before = ProgramBlock::where('program', $program)->orderBy('name')->pluck('name')->all();
-
-            ProgramBlock::syncProgram($program, $names);
-
-            $after = ProgramBlock::where('program', $program)->orderBy('name')->pluck('name')->all();
-
-            // Tell the Program Head only when the blocks really changed (not when a new account is created).
-            if ($notify && $before !== $after) {
-                Notices::programHeads((string) $program, 'head.blocks_changed', [
-                    'program' => $program,
-                    'blocks'  => implode(', ', $after) ?: 'none',
-                ], route('program-head.students.index'));
-            }
-        }
-    }
-
-    /**
-     * Supervising Teacher form: codes[BLOCK_ID][stage] = "C211". Only blocks of the chosen
-     * programs. Returns [[blockId, stage, code|null], ...]; an empty code removes that code.
-     */
-    private function checkCodes(Request $request, array $programs): array
-    {
-        $input = (array) $request->input('codes', []);
-
-        if ($input === []) {
-            return [];
-        }
-
-        $blocks  = ProgramBlock::whereIn('program', $programs)->get()->keyBy('id');
-        $stages  = array_keys(ProgramBlock::stages());
-        $entries = [];
-        $slots   = [];
-
-        foreach ($input as $blockId => $byStage) {
-            $block = $blocks->get((int) $blockId);
-
-            if (! $block) {
-                throw ValidationException::withMessages(['codes' => 'A course code was sent for a block that is not in the chosen programs.']);
-            }
-
-            foreach ((array) $byStage as $stage => $code) {
-                if (! in_array($stage, $stages, true)) {
-                    throw ValidationException::withMessages(['codes' => 'A course code was sent for an unknown stage.']);
-                }
-
-                $code = strtoupper(trim((string) $code));
-
-                if ($code !== '' && ! preg_match('/^[A-Z0-9\-]{1,20}$/', $code)) {
-                    throw ValidationException::withMessages(['codes' => "Course code {$code} can only use letters, numbers and dashes, up to 20 characters."]);
-                }
-
-                $entries[] = [$block->id, $stage, $code === '' ? null : $code];
-                $slots[$block->id . "|" . $stage] = true;
-            }
-        }
-
-        $seen = [];
-
-        foreach ($entries as [$blockId, $stage, $code]) {
-            if ($code === null) {
-                continue;
-            }
-
-            if (isset($seen[$code])) {
-                throw ValidationException::withMessages(['codes' => "Course code {$code} is used twice. Each block and stage needs its own code."]);
-            }
-
-            $seen[$code] = true;
-
-            // Used by a slot that is NOT part of this save? (A swap inside one save is fine.)
-            $usedElsewhere = BlockCourseCode::where('course_code', $code)->get()
-                ->contains(fn ($row) => ! isset($slots[$row->program_block_id . '|' . $row->stage_key]));
-
-            if ($usedElsewhere) {
-                throw ValidationException::withMessages(['codes' => "Course code {$code} is already used by another block or stage."]);
-            }
-        }
-
-        return $entries;
-    }
-
-    private function saveCodes(?array $entries, ?\App\Models\SupervisingTeacher $notifyTeacher = null): void
-    {
-        if (! $entries) {
-            return;
-        }
-
-        // Remember the old codes to tell who is affected by a real change.
-        $old = BlockCourseCode::whereIn('program_block_id', collect($entries)->pluck(0))->get()
-            ->mapWithKeys(fn ($c) => [$c->program_block_id . '|' . $c->stage_key => $c->course_code]);
-
-        DB::transaction(function () use ($entries) {
-            foreach ($entries as [$blockId, $stage]) {
-                BlockCourseCode::where(['program_block_id' => $blockId, 'stage_key' => $stage])->delete();
-            }
-
-            foreach ($entries as [$blockId, $stage, $code]) {
-                if ($code !== null) {
-                    BlockCourseCode::create(['program_block_id' => $blockId, 'stage_key' => $stage, 'course_code' => $code]);
-                }
-            }
-        });
-
-        if (! $notifyTeacher) {
-            return;   // a new account: nobody to tell yet
-        }
-
-        // Students of a block whose code for their CURRENT stage changed get the new code.
-        $changedPrograms = [];
-
-        foreach ($entries as [$blockId, $stage, $code]) {
-            if ($code === null || ($old[$blockId . '|' . $stage] ?? null) === $code) {
-                continue;
-            }
-
-            $block = ProgramBlock::find($blockId);
-
-            if (! $block) {
-                continue;
-            }
-
-            $changedPrograms[$block->program] = true;
-
-            Student::where('program', $block->program)->where('block', $block->name)->get()
-                ->filter(fn ($s) => $s->currentStageKey() === $stage)
-                ->each(fn ($s) => Notices::student($s, 'student.code_assigned', [
-                    'stage'   => ProgramBlock::stages()[$stage] ?? $stage,
-                    'code'    => $code,
-                    'program' => $block->program,
-                    'block'   => $block->name,
-                ], route('student.notifications')));
-        }
-
-        if ($changedPrograms) {
-            Notices::supervisingTeacher($notifyTeacher, 'teacher.codes_changed', [
-                'programs' => implode(', ', array_keys($changedPrograms)),
-            ], route('supervising-teacher.students.index'));
         }
     }
 
