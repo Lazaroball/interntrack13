@@ -12,6 +12,12 @@ class StudentReportController extends Controller
 {
     public function __construct(private StudentReportBuilder $builder) {}
 
+    /** Route prefix, menu and heading of the page. The Admin version extends this class. */
+    protected function ctx(): array
+    {
+        return ['rp' => 'coordinator', 'navbar' => 'coordinator.partials.navbar', 'roleLabel' => 'Coordinator'];
+    }
+
     /** GET /coordinator/student-reports?search=&stage=&program=&block=&year= */
     public function index(Request $request)
     {
@@ -50,7 +56,7 @@ class StudentReportController extends Controller
             'blocks'   => $distinct('block'),
             'years'    => $distinct('year_level'),
             'search'   => $search, 'stage' => $stage, 'program' => $program, 'block' => $block, 'year' => $year,
-        ]);
+        ] + $this->ctx());
     }
 
     /** GET /coordinator/student-reports/{student} */
@@ -58,7 +64,16 @@ class StudentReportController extends Controller
     {
         abort_if($student->archived_at !== null, 404);
 
-        return view('coordinator.student-reports.show', ['r' => $this->builder->build($student)]);
+        $report = $this->builder->build($student);
+
+        // Only the stage the student is in: a Field Study student shows Field Study, an Internship student Internship.
+        $dtrs = collect([$report['stage']])->map(fn ($stage) => [
+            'stage'      => $stage,
+            'submission' => \App\Models\DtrSubmission::forStudent($student, $stage),
+            'hours'      => \App\Services\DtrReport::countedHours($student, $stage),
+        ]);
+
+        return view('coordinator.student-reports.show', ['r' => $report, 'dtrs' => $dtrs] + $this->ctx());
     }
 
     /** GET /coordinator/student-reports/{student}/pdf */

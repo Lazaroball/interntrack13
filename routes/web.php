@@ -144,6 +144,31 @@ Route::middleware(['auth', 'role:admin'])->group(function () {
 });
 
 // Student record controller (admin only)
+// ── Reports (the same as the Coordinator's): Student Reports with the DTR, and the InternTrack Reports ──
+Route::middleware(['auth', 'role:admin'])
+    ->prefix('admin')
+    ->name('admin.')
+    ->group(function () {
+        $sr = \App\Http\Controllers\Admin\StudentReportController::class;
+        Route::prefix('student-reports')->name('student-reports.')->group(function () use ($sr) {
+            Route::get('/', [$sr, 'index'])->name('index');
+            Route::get('/{student}', [$sr, 'show'])->whereNumber('student')->name('show');
+            Route::get('/{student}/pdf', [$sr, 'pdf'])->whereNumber('student')->name('pdf');
+            Route::get('/{student}/dtr', [$sr, 'dtr'])->whereNumber('student')->name('dtr');
+        });
+
+        $ir = \App\Http\Controllers\Admin\InternReportController::class;
+        Route::prefix('intern-reports')->name('intern-reports.')->group(function () use ($ir) {
+            Route::get('/', [$ir, 'index'])->name('index');
+            Route::get('/hte-interns', [$ir, 'hteInterns'])->name('hte-interns');
+            Route::get('/hte-moa', [$ir, 'hteMoa'])->name('hte-moa');
+            Route::get('/moa-files', [$ir, 'moaFiles'])->name('moa-files');
+            Route::get('/coordinators', [$ir, 'coordinators'])->name('coordinators');
+            Route::get('/annex-c', [$ir, 'annexC'])->name('annex-c');
+            Route::get('/annex-d', [$ir, 'annexD'])->name('annex-d');
+        });
+    });
+
 Route::middleware(['auth', 'role:admin'])
     ->prefix('admin/student-records')
     ->name('admin.student-records.')

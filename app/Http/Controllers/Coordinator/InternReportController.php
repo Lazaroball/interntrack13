@@ -16,6 +16,12 @@ class InternReportController extends Controller
 {
     public function __construct(private InternReportBuilder $builder) {}
 
+    /** Route prefix, menu and heading of the page. The Admin version extends this class. */
+    protected function ctx(): array
+    {
+        return ['rp' => 'coordinator', 'navbar' => 'coordinator.partials.navbar', 'roleLabel' => 'Coordinator'];
+    }
+
     /** GET /coordinator/intern-reports?school_year=&stage= */
     public function index(Request $request)
     {
@@ -32,7 +38,7 @@ class InternReportController extends Controller
             'hteCount'    => $placements->pluck('partner_school_id')->unique()->count(),
             'moaCount'    => PartnerSchool::whereNotNull('moa_file')->count(),
             'allHtes'     => PartnerSchool::count(),
-        ]);
+        ] + $this->ctx());
     }
 
     /** Report 3: list of HTEs and the student interns in each. */
@@ -63,7 +69,7 @@ class InternReportController extends Controller
             ->filter(fn ($s) => $disk->exists($s->moa_file));
 
         if ($schools->isEmpty()) {
-            return redirect()->route('coordinator.intern-reports.index')
+            return redirect()->route($this->ctx()['rp'] . '.intern-reports.index')
                 ->withErrors(['moa' => 'No MOA files are uploaded yet.']);
         }
 

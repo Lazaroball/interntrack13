@@ -17,30 +17,36 @@
 
     $cards = [
         ['title' => 'Student Reports', 'note' => 'One report per student: profile, requirements, activities, grades and hours.',
-         'extra' => null, 'links' => [['Open Student Reports', route('coordinator.student-reports.index'), false]]],
+         'extra' => null, 'links' => [['Open Student Reports', route($rp . '.student-reports.index'), false]]],
         ['title' => 'List of HTEs and Student Interns', 'note' => 'Each Host Training Establishment with its student interns for the school year.',
-         'extra' => "{$hteCount} HTEs · {$internCount} students", 'links' => [['Download PDF', route('coordinator.intern-reports.hte-interns', $q), true]]],
+         'extra' => "{$hteCount} HTEs · {$internCount} students", 'links' => [['Download PDF', route($rp . '.intern-reports.hte-interns', $q), true]]],
         ['title' => 'Updated List of HTEs with MOA', 'note' => 'All HTEs with MOA status, start and expiry dates and number of interns (landscape).',
-         'extra' => "{$allHtes} HTEs recorded", 'links' => [['Download PDF', route('coordinator.intern-reports.hte-moa', $q), true]]],
+         'extra' => "{$allHtes} HTEs recorded", 'links' => [['Download PDF', route($rp . '.intern-reports.hte-moa', $q), true]]],
         ['title' => 'Annex B: MOA Files', 'note' => 'All signed MOA PDFs of the HTEs, numbered, in one zip.',
-         'extra' => "{$moaCount} MOA files", 'links' => [['Download zip', route('coordinator.intern-reports.moa-files'), true]]],
+         'extra' => "{$moaCount} MOA files", 'links' => [['Download zip', route($rp . '.intern-reports.moa-files'), true]]],
         ['title' => 'Program Internship Coordinators', 'note' => 'Coordinators, and the Program Heads and Supervising Teachers of each program.',
-         'extra' => null, 'links' => [['Download PDF', route('coordinator.intern-reports.coordinators', $q), true]]],
+         'extra' => null, 'links' => [['Download PDF', route($rp . '.intern-reports.coordinators', $q), true]]],
         ['title' => 'Annex C: Annual Report', 'note' => 'Student interns per program and sex, HTEs by type and MOA status (landscape).',
-         'extra' => null, 'links' => [['Download PDF', route('coordinator.intern-reports.annex-c', $q), true]]],
+         'extra' => null, 'links' => [['Download PDF', route($rp . '.intern-reports.annex-c', $q), true]]],
         ['title' => 'Annex D: HTEs and Student Interns', 'note' => 'One line per student intern with HTE address and supervisor contact (landscape).',
-         'extra' => null, 'links' => [['Download PDF', route('coordinator.intern-reports.annex-d', $q), true]]],
+         'extra' => null, 'links' => [['Download PDF', route($rp . '.intern-reports.annex-d', $q), true]]],
     ];
+@endphp
+
+@php
+    $rp = $rp ?? 'coordinator';
+    $navbar = $navbar ?? 'coordinator.partials.navbar';
+    $roleLabel = $roleLabel ?? 'Coordinator';
 @endphp
 
 <body class="min-h-screen bg-slate-50 text-slate-900 antialiased">
 
-@include('coordinator.partials.navbar')
+@include($navbar)
 
 <main class="max-w-screen-xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-6">
 
     <div>
-        <p class="text-[11px] font-bold tracking-[0.2em] uppercase text-blue-500 mb-0.5">Coordinator</p>
+        <p class="text-[11px] font-bold tracking-[0.2em] uppercase text-blue-500 mb-0.5">{{ $roleLabel }}</p>
         <h1 class="text-2xl font-extrabold text-slate-800 leading-tight">InternTrack Reports</h1>
         <p class="text-sm text-slate-500 mt-0.5">
             Printable PDF reports for the school year. Students archived after finishing are included.

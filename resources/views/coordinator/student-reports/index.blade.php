@@ -15,14 +15,20 @@
     $th  = 'text-left px-4 py-3 text-[11px] font-bold uppercase tracking-widest text-slate-500';
 @endphp
 
+@php
+    $rp = $rp ?? 'coordinator';
+    $navbar = $navbar ?? 'coordinator.partials.navbar';
+    $roleLabel = $roleLabel ?? 'Coordinator';
+@endphp
+
 <body class="min-h-screen bg-slate-50 text-slate-900 antialiased">
 
-@include('coordinator.partials.navbar')
+@include($navbar)
 
 <main class="max-w-screen-xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-6">
 
     <div>
-        <p class="text-[11px] font-bold tracking-[0.2em] uppercase text-blue-500 mb-0.5">Coordinator</p>
+        <p class="text-[11px] font-bold tracking-[0.2em] uppercase text-blue-500 mb-0.5">{{ $roleLabel }}</p>
         <h1 class="text-2xl font-extrabold text-slate-800 leading-tight">Student Reports</h1>
         <p class="text-sm text-slate-500 mt-0.5">
             One report per student: profile, missing requirements, activities, grades and hours for the stage they are in.
@@ -76,7 +82,7 @@
             </select>
         </div>
         @if ($hasFilters)
-            <a href="{{ route('coordinator.student-reports.index') }}"
+            <a href="{{ route($rp . '.student-reports.index') }}"
                class="px-4 py-2 rounded-lg border border-slate-200 hover:bg-slate-100 text-slate-600 text-sm font-semibold transition-colors">Reset</a>
         @endif
     </form>
@@ -101,7 +107,7 @@
                             @php($r = $rows[$student->id])
                             <tr class="hover:bg-blue-50/40 transition-colors">
                                 <td class="px-5 py-4">
-                                    <a href="{{ route('coordinator.student-reports.show', $student) }}" class="font-semibold text-slate-800 hover:text-blue-600 whitespace-nowrap">{{ $student->last_name }}, {{ $student->first_name }}</a>
+                                    <a href="{{ route($rp . '.student-reports.show', $student) }}" class="font-semibold text-slate-800 hover:text-blue-600 whitespace-nowrap">{{ $student->last_name }}, {{ $student->first_name }}</a>
                                     <div class="mt-1"><span class="text-xs font-mono font-semibold text-slate-500 bg-slate-100 px-1.5 py-0.5 rounded-md">{{ $student->student_number }}</span></div>
                                 </td>
                                 <td class="px-4 py-4 whitespace-nowrap text-slate-700">
@@ -135,9 +141,9 @@
                                     @endif
                                 </td>
                                 <td class="px-6 py-4 text-right whitespace-nowrap">
-                                    <a href="{{ route('coordinator.student-reports.show', $student) }}"
+                                    <a href="{{ route($rp . '.student-reports.show', $student) }}"
                                        class="inline-flex px-3 py-1.5 rounded-lg text-xs font-bold bg-blue-50 text-blue-700 border border-blue-200/60 hover:bg-blue-600 hover:text-white transition-all">View</a>
-                                    <a href="{{ route('coordinator.student-reports.pdf', $student) }}" target="_blank"
+                                    <a href="{{ route($rp . '.student-reports.pdf', $student) }}" target="_blank"
                                        class="inline-flex px-3 py-1.5 rounded-lg text-xs font-bold bg-slate-50 text-slate-700 border border-slate-200 hover:bg-slate-700 hover:text-white transition-all">PDF</a>
                                 </td>
                             </tr>

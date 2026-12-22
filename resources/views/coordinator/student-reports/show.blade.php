@@ -30,16 +30,22 @@
     $totalMissing = $r['counts']['missing_requirements'] + $r['counts']['missing_ongoing'];
 @endphp
 
+@php
+    $rp = $rp ?? 'coordinator';
+    $navbar = $navbar ?? 'coordinator.partials.navbar';
+    $roleLabel = $roleLabel ?? 'Coordinator';
+@endphp
+
 <body class="min-h-screen bg-slate-50 text-slate-900 antialiased">
 
-@include('coordinator.partials.navbar')
+@include($navbar)
 
 <main class="max-w-screen-xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-6">
 
     {{-- Header --}}
     <div class="flex flex-wrap items-start justify-between gap-3">
         <div>
-            <a href="{{ route('coordinator.student-reports.index') }}" class="text-xs font-bold text-blue-600 hover:underline">← All student reports</a>
+            <a href="{{ route($rp . '.student-reports.index') }}" class="text-xs font-bold text-blue-600 hover:underline">← All student reports</a>
             <h1 class="text-2xl font-extrabold text-slate-800 leading-tight mt-1">{{ $s->full_name }}</h1>
             <p class="text-sm text-slate-500">
                 {{ $s->student_number }} · {{ $s->program ?: '—' }}
@@ -48,10 +54,9 @@
             </p>
         </div>
         <div class="flex gap-2">
-            <a href="{{ route('coordinator.students.show', $s) }}" class="px-4 py-2 rounded-lg border border-slate-200 hover:bg-slate-100 text-slate-600 text-sm font-semibold">Student profile</a>
-            <a href="{{ route('coordinator.student-reports.dtr', ['student' => $s, 'stage' => 'Field Study']) }}" target="_blank" class="px-4 py-2 rounded-lg border border-slate-200 hover:bg-slate-100 text-slate-700 text-sm font-bold">DTR · Field Study</a>
-            <a href="{{ route('coordinator.student-reports.dtr', ['student' => $s, 'stage' => 'Internship']) }}" target="_blank" class="px-4 py-2 rounded-lg border border-slate-200 hover:bg-slate-100 text-slate-700 text-sm font-bold">DTR · Internship</a>
-            <a href="{{ route('coordinator.student-reports.pdf', $s) }}" target="_blank"
+            @if ($rp === 'coordinator')<a href="{{ route('coordinator.students.show', $s) }}" class="px-4 py-2 rounded-lg border border-slate-200 hover:bg-slate-100 text-slate-600 text-sm font-semibold">Student profile</a>@endif
+            <a href="{{ route($rp . '.student-reports.dtr', ['student' => $s, 'stage' => $r['stage']]) }}" target="_blank" class="px-4 py-2 rounded-lg border border-slate-200 hover:bg-slate-100 text-slate-700 text-sm font-bold">DTR</a>
+            <a href="{{ route($rp . '.student-reports.pdf', $s) }}" target="_blank"
                class="px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-sm font-bold">Download PDF</a>
         </div>
     </div>
@@ -87,6 +92,42 @@
             @else
                 <p class="text-xs text-slate-500">Not final yet</p>
             @endif
+        </div>
+    </div>
+
+    {{-- Daily Time Records (signed by the Cooperating Teacher, checked by the stage's reviewer) --}}
+    <div class="{{ $card }}">
+        <p class="{{ $h2 }}">Daily Time Records</p>
+        <div class="divide-y divide-slate-100">
+            @foreach ($dtrs as $d)
+                @php $sub = $d['submission']; @endphp
+                <div class="px-5 py-3 flex flex-wrap items-center justify-between gap-3 text-sm">
+                    <div>
+                        <p class="font-semibold text-slate-800">{{ $d['stage'] }}
+                            <span class="font-normal text-slate-500">· {{ \App\Models\Student::hm($d['hours']) }} counted</span></p>
+                        <p class="text-xs text-slate-500">
+                            @if (! $sub || ! $sub->submitted_at)
+                                Not signed by the Cooperating Teacher yet.
+                            @elseif ($sub->isConfirmed())
+                                Hours validated ({{ \App\Models\Student::hm($sub->validated_hours) }}) · signed by {{ $sub->cooperating_teacher_name }} · checked by {{ $sub->confirmed_by_name }} on {{ $sub->confirmed_at->format('M d, Y') }}
+                            @elseif ($sub->isReturned())
+                                Returned to the Cooperating Teacher: {{ $sub->return_reason }}
+                            @else
+                                Signed by {{ $sub->cooperating_teacher_name }} on {{ $sub->submitted_at->format('M d, Y') }} · waiting to be checked{{ $sub->isOutdated() ? ' (hours changed since)' : '' }}
+                            @endif
+                        </p>
+                    </div>
+                    <div class="flex items-center gap-3">
+                        @if ($sub && $sub->isConfirmed())
+                            <span class="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 text-[11px] font-bold">Validated</span>
+                        @endif
+                        @if ($rp === 'coordinator' && $sub && $sub->submitted_at)
+                            <a href="{{ route('coordinator.dtr.show', ['student' => $s, 'stage' => $d['stage']]) }}" class="text-xs font-bold text-blue-600 hover:underline">Open</a>
+                        @endif
+                        <a href="{{ route($rp . '.student-reports.dtr', ['student' => $s, 'stage' => $d['stage']]) }}" target="_blank" class="text-xs font-bold text-blue-600 hover:underline">DTR (PDF)</a>
+                    </div>
+                </div>
+            @endforeach
         </div>
     </div>
 

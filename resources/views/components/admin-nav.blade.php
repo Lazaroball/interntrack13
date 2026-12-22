@@ -18,6 +18,11 @@
             $link('Student Blocks', 'admin.student-blocks.index', 'admin.student-blocks.*'),
         ]],
 
+        ['label' => 'Reports', 'children' => [
+            $link('Student Reports', 'admin.student-reports.index', 'admin.student-reports.*'),
+            $link('InternTrack Reports', 'admin.intern-reports.index', 'admin.intern-reports.*'),
+        ]],
+
         ['label' => 'Programs', 'children' => [
             $link('Program List', 'admin.programs.index', 'admin.programs.*'),
         ]],
