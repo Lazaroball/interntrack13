@@ -20,6 +20,11 @@
     'url' => route('teacher.logs.index'),
     'active' => request()->routeIs('teacher.logs.*'),
 ],
+        [
+            'label' => 'Daily Time Records',
+            'url' => route('teacher.dtr.index'),
+            'active' => request()->routeIs('teacher.dtr.*'),
+        ],
     ];
 
     // Only display Field Study Form if the route exists.

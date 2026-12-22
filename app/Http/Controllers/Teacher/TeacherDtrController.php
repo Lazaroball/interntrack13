@@ -52,6 +52,142 @@ class TeacherDtrController extends Controller
         return $stage;
     }
 
+    /** Why this DTR cannot be signed right now, or null when it can. */
+    private function blockedReason(Student $student, string $stage, CooperatingTeacher $teacher, ?DtrSubmission $current): ?string
+    {
+        $schedule = DtrSchedule::forSchool($teacher->partner_school_id, $stage);
+
+        if (! $schedule) {
+            return 'The supervisor has not set the opening date yet';
+        }
+        if (! $schedule->isOpen()) {
+            return 'Opens ' . $schedule->opens_on->format('M j, Y');
+        }
+        if ($current?->isConfirmed()) {
+            return 'Already confirmed';
+        }
+        if (DtrReport::countedDays($student, $stage) === 0) {
+            return 'No confirmed attendance yet';
+        }
+
+        return null;
+    }
+
+    /** GET /teacher/dtr  (every student and stage at this school, to sign several at once) */
+    public function index(Request $request)
+    {
+        $teacher = $this->teacher($request);
+        $stage   = in_array($request->query('stage'), DtrReport::STAGES, true) ? $request->query('stage') : null;
+
+        $rows = [];
+
+        $deployments = Deployment::with('student')
+            ->where('partner_school_id', $teacher->partner_school_id)->where('status', '!=', 'cancelled')
+            ->whereIn('program', DtrReport::STAGES)
+            ->when($stage, fn ($q) => $q->where('program', $stage))
+            ->whereIn('student_id', $teacher->studentsQuery()->select('id'))
+            ->get()
+            ->unique(fn ($d) => $d->student_id . '|' . $d->program);
+
+        foreach ($deployments as $d) {
+            $current = DtrSubmission::forStudent($d->student, $d->program);
+
+            $rows[] = [
+                'student' => $d->student,
+                'stage'   => $d->program,
+                'hours'   => DtrReport::countedHours($d->student, $d->program),
+                'current' => $current,
+                'blocked' => $this->blockedReason($d->student, $d->program, $teacher, $current),
+            ];
+        }
+
+        usort($rows, fn ($a, $b) => [$a['stage'], $a['student']->last_name, $a['student']->first_name] <=> [$b['stage'], $b['student']->last_name, $b['student']->first_name]);
+
+        return view('teacher.dtr.index', ['rows' => $rows, 'stage' => $stage, 'teacher' => $teacher]);
+    }
+
+    /** POST /teacher/dtr/sign-all  (one signature for the chosen students) */
+    public function bulk(Request $request)
+    {
+        $teacher = $this->teacher($request);
+
+        $data = $request->validate([
+            'items'             => ['required', 'array', 'min:1', 'max:200'],
+            'items.*'           => ['string', 'regex:/^\d+\|(Field Study|Internship)$/'],
+            'teacher_signature' => ['required', 'string'],
+            'confirm'           => ['accepted'],
+        ], [
+            'items.required'            => 'Select at least one student.',
+            'teacher_signature.required' => 'Please sign in the box.',
+            'confirm.accepted'          => 'Please confirm that the hours listed are correct.',
+        ]);
+
+        $png = $this->decodeSignature($data['teacher_signature'], 'teacher_signature');
+
+        $signed  = 0;
+        $skipped = [];
+
+        foreach (array_unique($data['items']) as $item) {
+            [$studentId, $stage] = explode('|', $item, 2);
+
+            $student = Student::find((int) $studentId);
+
+            if (! $student || ! $teacher->servesStudent($student)
+                || ! Deployment::where('student_id', $student->id)->where('program', $stage)
+                    ->where('partner_school_id', $teacher->partner_school_id)->where('status', '!=', 'cancelled')->exists()) {
+                continue;
+            }
+
+            $current = DtrSubmission::forStudent($student, $stage);
+
+            if ($reason = $this->blockedReason($student, $stage, $teacher, $current)) {
+                $skipped[] = $student->full_name . ' (' . $stage . '): ' . $reason;
+                continue;
+            }
+
+            $path = self::SIGNATURES . '/' . Str::uuid() . '.png';
+            Storage::disk('local')->put($path, $png);
+            $oldSig = $current?->teacher_signature_path;
+
+            try {
+                DtrSubmission::updateOrCreate(['student_id' => $student->id, 'stage' => $stage], [
+                    'partner_school_id'           => $teacher->partner_school_id,
+                    'cooperating_teacher_id'      => $teacher->id,
+                    'cooperating_teacher_user_id' => $teacher->user_id,
+                    'cooperating_teacher_name'    => $teacher->full_name,
+                    'total_hours'                 => DtrReport::countedHours($student, $stage),
+                    'days'                        => DtrReport::countedDays($student, $stage),
+                    'teacher_signature_path'      => $path,
+                    'submitted_at'                => now(),
+                    'returned_at'                 => null,
+                    'return_reason'               => null,
+                    'returned_by_name'            => null,
+                ]);
+            } catch (\Throwable $e) {
+                Storage::disk('local')->delete($path);
+                throw $e;
+            }
+
+            if ($oldSig) {
+                Storage::disk('local')->delete($oldSig);
+            }
+
+            $this->notifyChecker($student, $stage, $teacher);
+            ActivityLog::record('Submitted DTR', $stage, "Signed and submitted the DTR of {$student->full_name}.", $student);
+            $signed++;
+        }
+
+        $message = $signed . ' DTR' . ($signed === 1 ? '' : 's') . ' signed and submitted for checking.';
+
+        $redirect = redirect()->route('teacher.dtr.index', array_filter(['stage' => $request->input('stage')]));
+
+        if ($skipped) {
+            $redirect->with('error', 'Not signed: ' . implode('; ', $skipped) . '.');
+        }
+
+        return $signed > 0 ? $redirect->with('success', $message) : $redirect->with('error', 'No DTR was signed. ' . implode('; ', $skipped));
+    }
+
     /** GET /teacher/dtr/{student}?stage= */
     public function form(Request $request, Student $student)
     {

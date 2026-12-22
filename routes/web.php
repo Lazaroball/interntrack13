@@ -909,6 +909,8 @@ Route::middleware(['auth', 'role:cooperating_teacher', 'cooperating.teacher'])
         // Student Logs (read only)
 // Daily Time Record: the Cooperating Teacher signs and submits it for checking
 Route::prefix('dtr')->name('dtr.')->group(function () {
+    Route::get('/', [\App\Http\Controllers\Teacher\TeacherDtrController::class, 'index'])->name('index');
+    Route::post('/sign-all', [\App\Http\Controllers\Teacher\TeacherDtrController::class, 'bulk'])->name('bulk');
     Route::get('/{student}', [\App\Http\Controllers\Teacher\TeacherDtrController::class, 'form'])->whereNumber('student')->name('form');
     Route::post('/{student}', [\App\Http\Controllers\Teacher\TeacherDtrController::class, 'submit'])->whereNumber('student')->name('submit');
     Route::get('/{student}/photo', [\App\Http\Controllers\Teacher\TeacherDtrController::class, 'photo'])->whereNumber('student')->name('photo');

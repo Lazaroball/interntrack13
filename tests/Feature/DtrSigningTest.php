@@ -301,4 +301,67 @@ class DtrSigningTest extends TestCase
         $this->actingAs($su)->put(route('supervisor.dtr-dates.save'), ['partner_school_id' => $this->fs->partner_school_id, 'stage' => 'Field Study', 'opens_on' => $date])
             ->assertSessionHas('error');
     }
+
+    public function test_one_signature_signs_all_the_chosen_students_and_skips_the_ones_that_cannot_be_signed(): void
+    {
+        Storage::fake('local');
+        $st = $this->st();
+
+        // A second student with counted hours, a third with none.
+        $mk = function (string $no, bool $hours) {
+            $u = $this->user('student');
+            $s = Student::create([
+                'user_id' => $u->id, 'student_number' => $no, 'reference_number' => $no, 'first_name' => 'Ben', 'last_name' => 'Cruz' . $no,
+                'program' => 'BPED', 'course_code' => 'X', 'program_type' => 'Field Study', 'year_level' => 4, 'block' => '1',
+                'field_study_hours' => 0, 'internship_hours' => 0, 'is_eligible' => false, 'internship_status' => 'locked',
+                'status' => 'active', 'registration_status' => 'accepted',
+            ]);
+            $d = Deployment::create([
+                'student_id' => $s->id, 'partner_school_id' => $this->fs->partner_school_id, 'supervisor_id' => $this->fs->supervisor_id, 'program' => 'Field Study',
+                'school_year' => '2026-2027', 'semester' => '1st Semester', 'deployment_date' => '2026-09-01',
+                'start_date' => '2026-09-07', 'end_date' => '2027-01-15', 'status' => 'deployed',
+            ]);
+            if ($hours) {
+                DailyLog::create(['student_id' => $s->id, 'deployment_id' => $d->id, 'date' => '2026-09-08', 'time_in' => '08:00:00', 'time_out' => '16:00:00', 'hours_rendered' => 8, 'status' => 'completed']);
+            }
+
+            return $s;
+        };
+        $ben = $mk('2021-0002', true);
+        $none = $mk('2021-0003', false);
+
+        $this->actingAs($this->teacherUser)->get(route('teacher.dtr.index'))->assertOk()->assertSee('Ana Reyes')->assertSee('Cruz2021-0002')->assertSee('No confirmed attendance yet');
+
+        $items = [$this->student->id . '|Field Study', $ben->id . '|Field Study', $none->id . '|Field Study'];
+
+        // Needs a signature, the confirmation and at least one student.
+        $this->actingAs($this->teacherUser)->post(route('teacher.dtr.bulk'), ['items' => $items, 'confirm' => 1])->assertSessionHasErrors('teacher_signature');
+        $this->actingAs($this->teacherUser)->post(route('teacher.dtr.bulk'), ['teacher_signature' => $this->png(), 'confirm' => 1])->assertSessionHasErrors('items');
+        $this->assertSame(0, DtrSubmission::count());
+
+        $this->actingAs($this->teacherUser)->post(route('teacher.dtr.bulk'), ['items' => $items, 'teacher_signature' => $this->png(), 'confirm' => 1])
+            ->assertSessionHas('success')->assertSessionHas('error');
+
+        $this->assertSame(2, DtrSubmission::count());
+        $a = DtrSubmission::forStudent($this->student, 'Field Study');
+        $b = DtrSubmission::forStudent($ben, 'Field Study');
+        $this->assertEquals(15.5, (float) $a->total_hours);
+        $this->assertEquals(8, (float) $b->total_hours);
+        $this->assertNotSame($a->teacher_signature_path, $b->teacher_signature_path, 'each DTR keeps its own copy');
+        Storage::disk('local')->assertExists($a->teacher_signature_path);
+        $this->assertNull(DtrSubmission::forStudent($none, 'Field Study'));
+
+        // Another school's student cannot be slipped in.
+        $other = PartnerSchool::create([
+            'school_name' => 'South Academy', 'school_type' => 'Public', 'address' => '2 St', 'principal_name' => 'P',
+            'contact_number' => '09170000002', 'max_slots' => 5, 'available_slots' => 5, 'moa_status' => 'active',
+        ]);
+        $u = $this->user('cooperating_teacher');
+        CooperatingTeacher::create(['user_id' => $u->id, 'partner_school_id' => $other->id, 'first_name' => 'Olga', 'last_name' => 'Other', 'status' => true]);
+        $this->actingAs($u)->post(route('teacher.dtr.bulk'), ['items' => [$ben->id . '|Field Study'], 'teacher_signature' => $this->png(), 'confirm' => 1])->assertSessionHas('error');
+        $this->assertSame(2, DtrSubmission::count());
+
+        // The checker gets them and can confirm one by one.
+        $this->actingAs($st)->post(route('supervising-teacher.dtr.confirm', $ben), ['stage' => 'Field Study'])->assertSessionHas('success');
+    }
 }
